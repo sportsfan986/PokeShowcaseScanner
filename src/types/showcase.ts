@@ -1,0 +1,160 @@
+export type SizeClass = 'XXS' | 'XS' | 'Normal' | 'XL' | 'XXL';
+
+export type NamingOrder = 'symbol-score-name' | 'score-symbol-name' | 'name-symbol-score';
+
+export type NameCaseMode = 'title' | 'upper' | 'lower';
+
+export type ShowcaseComparisonMode = 'species' | 'baseline';
+
+export interface PokemonSpecies {
+  id: string; // e.g. "0143-snorlax" or "0710-pumpkaboo-super"
+  dexNumber: number;
+  pokemonId?: string;
+  form?: string;
+  name: string; // e.g. "Snorlax", "Exeggutor (Alolan)", "Pumpkaboo (Super)"
+  types: string[];
+  baseHeight: number; // Pokédex height in meters
+  baseWeight: number; // Pokédex weight in kilograms
+  heightStdDev?: number;
+  weightStdDev?: number;
+  baseAttack?: number;
+  baseDefense?: number;
+  baseStamina?: number;
+  xxlThresholdRatio?: number; // Height ratio where XXL starts (typically 1.50)
+  xxlMaxRatio?: number; // Game Master XXL ceiling multiplier k (typically 1.55, 1.75, or 2.00)
+  xxsThresholdRatio?: number; // Default 0.5 unless overridden by species sizeSettings
+}
+
+export interface SpeciesDatabaseMeta {
+  version: string;
+  lastSyncedAt: string;
+  speciesCount: number;
+  formsCount: number;
+  sources: Array<{
+    name: string;
+    url: string;
+    status: 'synced' | 'bundled' | 'fallback';
+    recordCount: number;
+  }>;
+}
+
+export interface SpeciesDatabasePayload {
+  meta: SpeciesDatabaseMeta;
+  species: PokemonSpecies[];
+}
+
+export interface ScanInput {
+  speciesName: string;
+  baseHeight: number;
+  baseWeight: number;
+  xxlMaxRatio?: number; // Species XXL ceiling factor k (1.55, 1.75, 2.00, etc.)
+  height: number; // meters
+  weight: number; // kg
+  sizeClass: SizeClass;
+  ivAttack: number; // 0-15
+  ivDefense: number; // 0-15
+  ivHp: number; // 0-15
+  cp?: number;
+  comparisonMode?: ShowcaseComparisonMode;
+  baselineSpeciesName?: string;
+  baselineHeight?: number;
+  baselineWeight?: number;
+  baselineXxlMaxRatio?: number;
+}
+
+export interface ScoreBreakdown {
+  heightPoints: number;
+  weightPoints: number;
+  ivPoints: number;
+  xxlBonus: number;
+  totalScore: number;
+  minScore: number; // Lower bound from ±0.005m / ±0.005kg display rounding
+  maxScore: number; // Upper bound from ±0.005m / ±0.005kg display rounding
+  heightRatio: number;
+  weightRatio: number;
+  ivTotal: number;
+  ivPercent: number;
+  effectiveBaseHeight: number;
+  effectiveBaseWeight: number;
+  effectiveXxlMaxRatio: number;
+  tier: 'Outlier Giant' | 'Top-Tier Winner' | 'Strong Contender' | 'Solid Entry' | 'Below Average';
+}
+
+export interface NamingConfig {
+  maxLength: number; // Pokémon GO default is 12
+  scoreDigits: number; // 0-padded digits, default 4 (e.g., 0000-9999)
+  order: NamingOrder;
+  separator: '' | ' ' | '·' | '-';
+  lettersOnly: boolean; // strip spaces/punctuation from species name
+  nameCase: NameCaseMode;
+  symbols: Record<SizeClass, string>;
+}
+
+export interface FormattedNickname {
+  text: string;
+  symbolPart: string;
+  scorePart: string;
+  namePart: string;
+  length: number;
+  maxLength: number;
+  isTruncated: boolean;
+  slots: Array<{
+    char: string;
+    kind: 'symbol' | 'score' | 'name' | 'separator';
+  }>;
+}
+
+export interface SavedScan extends ScanInput {
+  id: string;
+  createdAt: string;
+  score: ScoreBreakdown;
+  source: 'ocr' | 'manual' | 'sample';
+  notes?: string;
+}
+
+export interface SampleScanPreset {
+  id: string;
+  label: string;
+  summary: string;
+  input: ScanInput;
+}
+
+export interface ScanValidationResult {
+  valid: boolean;
+  errors: Partial<Record<'speciesName' | 'height' | 'weight' | 'baseHeight' | 'baseWeight' | 'ivs', string>>;
+}
+
+export interface LocalScanResult {
+  speciesName: string;
+  matchedSpecies?: PokemonSpecies;
+  height: number;
+  weight: number;
+  sizeClass: SizeClass;
+  ivAttack: number;
+  ivDefense: number;
+  ivHp: number;
+  ivVisible: boolean;
+  cp?: number;
+  confidence: 'high' | 'medium' | 'low';
+  rawOcrText: string;
+  notes: string;
+}
+
+export interface PokeScaleAndroidBridge {
+  isNativeApk: () => boolean;
+  hasOverlayPermission: () => boolean;
+  isAccessibilityPasteEnabled: () => boolean;
+  isOverlayRunning: () => boolean;
+  openOverlaySettings: () => void;
+  openAccessibilitySettings: () => void;
+  syncNamingConfig: (json: string) => void;
+  startRealtimeOverlay: () => void;
+  stopRealtimeOverlay: () => void;
+}
+
+declare global {
+  interface Window {
+    PokeScaleAndroid?: PokeScaleAndroidBridge;
+  }
+}
+

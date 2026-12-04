@@ -1,0 +1,375 @@
+import React from 'react';
+import { RotateCcw } from 'lucide-react';
+import type { NamingConfig, NamingOrder, SizeClass } from '../types/showcase';
+import {
+  DEFAULT_NAMING_CONFIG,
+  POKEMON_GO_MAX_NAME_LENGTH,
+  SIZE_CLASSES,
+  XXL_SYMBOL_PRESETS,
+  formatShowcaseNickname,
+} from '../utils/showcase';
+
+interface NamingConfigPanelProps {
+  config: NamingConfig;
+  onChange: (next: NamingConfig) => void;
+}
+
+const PREVIEW_SAMPLES: Array<{
+  species: string;
+  size: SizeClass;
+  score: number;
+  note: string;
+}> = [
+  { species: 'Snorlax', size: 'XXL', score: 1064, note: 'Typical XXL' },
+  { species: 'Dragonite', size: 'XXL', score: 1085, note: 'Long name truncation' },
+  { species: 'Pikachu', size: 'XXL', score: 895, note: 'Zero-padded < 1,000' },
+  { species: 'Wailord', size: 'XXL', score: 1312, note: 'Large outlier' },
+  { species: 'Mr. Mime', size: 'XXL', score: 1012, note: 'Punctuation handling' },
+  { species: 'Zorua', size: 'XXL', score: 10420, note: '5-digit extreme outlier' },
+  { species: 'Eevee', size: 'Normal', score: 512, note: 'Non-XXL comparison' },
+];
+
+export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) {
+  function updateSymbol(size: SizeClass, value: string) {
+    onChange({
+      ...config,
+      symbols: {
+        ...config.symbols,
+        [size]: value.slice(0, 3),
+      },
+    });
+  }
+
+  const orderOptions: Array<{ value: NamingOrder; label: string; example: string }> = [
+    { value: 'symbol-score-name', label: 'Symbol · Score · Name', example: 'X1064Snorlax' },
+    { value: 'score-symbol-name', label: 'Score · Symbol · Name', example: '1064XSnorlax' },
+    { value: 'name-symbol-score', label: 'Name · Symbol · Score', example: 'SnorlaxX1064' },
+  ];
+
+  const separatorOptions: Array<{ value: NamingConfig['separator']; label: string }> = [
+    { value: '', label: 'None' },
+    { value: ' ', label: 'Space' },
+    { value: '·', label: 'Dot ·' },
+    { value: '-', label: 'Hyphen -' },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left: Configuration Controls */}
+      <section
+        aria-label="Naming Convention Settings"
+        className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-6"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Rename String Convention</h2>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Customize symbols, zero-padding, order, and abbreviation rules. Changes update your
+              entire Showcase Box automatically.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange(DEFAULT_NAMING_CONFIG)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            Reset to X####Name
+          </button>
+        </div>
+
+        {/* XXL Symbol Primary Setting */}
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="flex-1">
+              <label
+                htmlFor="xxl-symbol-input"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                XXL Prefix Symbol
+              </label>
+              <input
+                id="xxl-symbol-input"
+                type="text"
+                maxLength={3}
+                value={config.symbols.XXL}
+                onChange={(e) => updateSymbol('XXL', e.target.value)}
+                placeholder="e.g. X"
+                className="w-full sm:w-44 h-11 px-3.5 text-base font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-slate-500 mr-1">Quick symbols:</span>
+              {XXL_SYMBOL_PRESETS.map((sym) => {
+                const active = config.symbols.XXL === sym;
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => updateSymbol('XXL', sym)}
+                    aria-label={`Set XXL symbol to ${sym}`}
+                    className={`min-w-[38px] h-9 px-2.5 rounded-lg font-mono text-sm font-semibold border transition-colors ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {sym}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Optional symbols for other size classes */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            {SIZE_CLASSES.filter((s) => s !== 'XXL').map((size) => (
+              <div key={size}>
+                <label
+                  htmlFor={`symbol-${size}`}
+                  className="block text-xs font-medium text-slate-600 mb-1"
+                >
+                  {size} Symbol
+                </label>
+                <input
+                  id={`symbol-${size}`}
+                  type="text"
+                  maxLength={3}
+                  value={config.symbols[size]}
+                  onChange={(e) => updateSymbol(size, e.target.value)}
+                  placeholder="None"
+                  className="w-full h-10 px-3 text-sm font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <hr className="border-slate-200/80" />
+
+        {/* Score Padding & Max Length */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Score Zero-Padding
+            </span>
+            <div
+              role="group"
+              aria-label="Score zero padding digits"
+              className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl h-11"
+            >
+              {[
+                { digits: 0, label: 'None' },
+                { digits: 3, label: '3 (###)' },
+                { digits: 4, label: '4 (####)' },
+                { digits: 5, label: '5' },
+              ].map((opt) => (
+                <button
+                  key={opt.digits}
+                  type="button"
+                  aria-pressed={config.scoreDigits === opt.digits}
+                  onClick={() => onChange({ ...config, scoreDigits: opt.digits })}
+                  className={`rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    config.scoreDigits === opt.digits
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500 mt-1.5">
+              4 digits pads 895 to <span className="font-mono">0895</span> so A–Z sorting ranks
+              scores accurately.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-baseline justify-between mb-1.5">
+              <label htmlFor="max-length-input" className="text-xs font-semibold text-slate-700">
+                Character Limit
+              </label>
+              <span className="text-xs font-mono text-slate-500 tabular-nums">
+                Pokémon GO max: {POKEMON_GO_MAX_NAME_LENGTH}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="max-length-input"
+                type="number"
+                min={6}
+                max={16}
+                value={config.maxLength}
+                onChange={(e) =>
+                  onChange({
+                    ...config,
+                    maxLength: Math.min(16, Math.max(6, Number(e.target.value) || 12)),
+                  })
+                }
+                className="w-24 h-11 px-3.5 text-base font-mono font-semibold tabular-nums text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600"
+              />
+              {config.maxLength !== POKEMON_GO_MAX_NAME_LENGTH && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...config, maxLength: POKEMON_GO_MAX_NAME_LENGTH })}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                >
+                  Restore 12
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Segment Order */}
+        <div>
+          <span className="block text-xs font-semibold text-slate-700 mb-1.5">Token Order</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {orderOptions.map((opt) => {
+              const active = config.order === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChange({ ...config, order: opt.value })}
+                  className={`p-3 rounded-xl border text-left transition-colors ${
+                    active
+                      ? 'border-blue-600 bg-blue-50/60 text-slate-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">{opt.label}</span>
+                  <span className="block text-xs font-mono text-slate-500 mt-1">{opt.example}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Separator & Name Formatting */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Token Separator
+            </span>
+            <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl h-11">
+              {separatorOptions.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  aria-pressed={config.separator === opt.value}
+                  onClick={() => onChange({ ...config, separator: opt.value })}
+                  className={`rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    config.separator === opt.value
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Species Name Style
+            </span>
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl h-11">
+              {(
+                [
+                  { value: 'title', label: 'Capitalized' },
+                  { value: 'upper', label: 'UPPER' },
+                  { value: 'lower', label: 'lower' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={config.nameCase === opt.value}
+                  onClick={() => onChange({ ...config, nameCase: opt.value })}
+                  className={`rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    config.nameCase === opt.value
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-3 cursor-pointer select-none pt-1">
+          <input
+            type="checkbox"
+            checked={config.lettersOnly}
+            onChange={(e) => onChange({ ...config, lettersOnly: e.target.checked })}
+            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+          />
+          <span className="text-sm text-slate-700">
+            Letters only — strip spaces, hyphens, and punctuation (e.g.{' '}
+            <span className="font-mono text-xs text-slate-500">Mr. Mime → MrMime</span>)
+          </span>
+        </label>
+      </section>
+
+      {/* Right: Live Preview Matrix */}
+      <aside
+        aria-label="Live Rename Format Preview"
+        className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-4"
+      >
+        <div>
+          <h3 className="text-base font-bold text-slate-900">Live Format Preview</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Verifies standard XXL scores, long names, and 5-digit outliers within your{' '}
+            {config.maxLength}-character budget.
+          </p>
+        </div>
+
+        <div className="divide-y divide-slate-100">
+          {PREVIEW_SAMPLES.map((sample) => {
+            const formatted = formatShowcaseNickname(
+              sample.species,
+              sample.size,
+              sample.score,
+              config
+            );
+            return (
+              <div
+                key={`${sample.species}-${sample.score}`}
+                className="py-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 truncate">
+                    {sample.species}{' '}
+                    <span className="text-xs font-normal text-slate-500">
+                      · {sample.size} · {sample.score.toLocaleString()}
+                    </span>
+                  </p>
+                  <p className="text-xs text-slate-500">{sample.note}</p>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <code
+                    data-testid={`preview-${sample.species.toLowerCase().replace(/[^a-z]/g, '')}`}
+                    className="block font-mono text-sm font-bold text-slate-900"
+                  >
+                    {formatted.text}
+                  </code>
+                  <span className="block font-mono text-[11px] text-slate-400 tabular-nums">
+                    {formatted.length}/{formatted.maxLength} chars
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </aside>
+    </div>
+  );
+}

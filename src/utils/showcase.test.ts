@@ -1,0 +1,652 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { POKEMON_SPECIES, findSpeciesByName } from '../data/pokemonSpecies';
+import type { NamingConfig, ScanInput } from '../types/showcase';
+import {
+  analyzeAppraisalBarsFromImageData,
+  parsePokemonScreenshotText,
+} from './localScanner';
+import { parseGameMasterSpecies } from './openSourceSync';
+import {
+  INITIAL_LINKED_SCAN_STATE,
+  applyScannedFrameToLinker,
+  applyScannedFrameToScrollQueue,
+  type ScrollQueueEntry,
+} from './scanLinker';
+import {
+  DEFAULT_NAMING_CONFIG,
+  calculateShowcaseScore,
+  formatShowcaseNickname,
+  inferSizeClassFromRatio,
+  validateScanInput,
+} from './showcase';
+
+test('bundled open-source species database contains all 1,025 National Dex species plus regional/size forms', () => {
+  assert.ok(POKEMON_SPECIES.length >= 1100);
+  const distinctDex = new Set(POKEMON_SPECIES.map((s) => s.dexNumber));
+  assert.equal(distinctDex.size, 1025);
+
+  const alolanExeggutor = findSpeciesByName('Exeggutor (Alolan)');
+  assert.ok(alolanExeggutor);
+  assert.equal(alolanExeggutor.baseHeight, 10.9);
+  assert.equal(alolanExeggutor.baseWeight, 415.6);
+  assert.equal(alolanExeggutor.xxlMaxRatio, 2);
+
+  const superPumpkaboo = findSpeciesByName('Pumpkaboo (Super)');
+  assert.ok(superPumpkaboo);
+  assert.equal(superPumpkaboo.baseHeight, 0.8);
+  assert.equal(superPumpkaboo.baseWeight, 15);
+
+  const jigglypuff = findSpeciesByName('Jigglypuff');
+  assert.ok(jigglypuff);
+  assert.equal(jigglypuff.baseHeight, 0.5);
+  assert.equal(jigglypuff.baseWeight, 5.5);
+  assert.equal(jigglypuff.xxlMaxRatio, 1.75);
+
+  const oddish = findSpeciesByName('Oddish');
+  assert.ok(oddish);
+  assert.equal(oddish.xxlMaxRatio, 1.55);
+
+  const wailord = findSpeciesByName('Wailord');
+  assert.ok(wailord);
+  assert.equal(wailord.xxlMaxRatio, 2);
+});
+
+test('parseGameMasterSpecies deduplicates event costumes, retains regional forms, and extracts EXTENDED sizeSettings', () => {
+  const sampleGm = [
+    {
+      templateId: 'V0039_POKEMON_JIGGLYPUFF',
+      data: {
+        pokemonSettings: {
+          pokemonId: 'JIGGLYPUFF',
+          type: 'POKEMON_TYPE_NORMAL',
+          type2: 'POKEMON_TYPE_FAIRY',
+          pokedexHeightM: 0.5,
+          pokedexWeightKg: 5.5,
+        },
+      },
+    },
+    {
+      templateId: 'EXTENDED_V0039_POKEMON_JIGGLYPUFF',
+      data: {
+        pokemonExtendedSettings: {
+          uniqueId: 'JIGGLYPUFF',
+          sizeSettings: {
+            xxsLowerBound: 0.245,
+            xsLowerBound: 0.25,
+            mLowerBound: 0.375,
+            xlLowerBound: 0.625,
+            xxlLowerBound: 0.75,
+            xxlUpperBound: 0.875,
+          },
+        },
+      },
+    },
+    {
+      templateId: 'V0025_POKEMON_PIKACHU',
+      data: {
+        pokemonSettings: {
+          pokemonId: 'PIKACHU',
+          type: 'POKEMON_TYPE_ELECTRIC',
+          pokedexHeightM: 0.4,
+          pokedexWeightKg: 6.0,
+        },
+      },
+    },
+    {
+      templateId: 'V0025_POKEMON_PIKACHU_GOFEST_2026',
+      data: {
+        pokemonSettings: {
+          pokemonId: 'PIKACHU',
+          form: 'PIKACHU_GOFEST_2026',
+          type: 'POKEMON_TYPE_ELECTRIC',
+          pokedexHeightM: 0.4,
+          pokedexWeightKg: 6.0,
+        },
+      },
+    },
+    {
+      templateId: 'V0026_POKEMON_RAICHU',
+      data: {
+        pokemonSettings: {
+          pokemonId: 'RAICHU',
+          type: 'POKEMON_TYPE_ELECTRIC',
+          pokedexHeightM: 0.8,
+          pokedexWeightKg: 30.0,
+        },
+      },
+    },
+    {
+      templateId: 'V0026_POKEMON_RAICHU_ALOLA',
+      data: {
+        pokemonSettings: {
+          pokemonId: 'RAICHU',
+          form: 'RAICHU_ALOLA',
+          type: 'POKEMON_TYPE_ELECTRIC',
+          type2: 'POKEMON_TYPE_PSYCHIC',
+          pokedexHeightM: 0.7,
+          pokedexWeightKg: 21.0,
+        },
+      },
+    },
+  ];
+
+  const parsed = parseGameMasterSpecies(sampleGm);
+  assert.equal(parsed.length, 4);
+  assert.deepEqual(
+    parsed.map((p) => p.name),
+    ['Pikachu', 'Raichu', 'Raichu (Alolan)', 'Jigglypuff']
+  );
+  const parsedJiggly = parsed.find((p) => p.name === 'Jigglypuff');
+  assert.equal(parsedJiggly?.xxlMaxRatio, 1.75);
+  assert.equal(parsedJiggly?.xxlThresholdRatio, 1.5);
+});
+
+test('calculateShowcaseScore matches CalcyIV (1008) on XXL 0.79m 8.01kg 3-1-6 Jigglypuff', () => {
+  const jigglyResult = calculateShowcaseScore({
+    speciesName: 'Jigglypuff',
+    baseHeight: 0.5,
+    baseWeight: 5.5,
+    xxlMaxRatio: 1.75,
+    height: 0.79,
+    weight: 8.01,
+    sizeClass: 'XXL',
+    ivAttack: 3,
+    ivDefense: 1,
+    ivHp: 6,
+  });
+
+  assert.equal(jigglyResult.totalScore, 1008);
+  assert.equal(jigglyResult.minScore, 1004);
+  assert.equal(jigglyResult.maxScore, 1013);
+  assert.equal(jigglyResult.xxlBonus, 178);
+
+  const nick = formatShowcaseNickname(
+    'Jigglypuff',
+    'XXL',
+    jigglyResult.totalScore,
+    DEFAULT_NAMING_CONFIG
+  );
+  assert.equal(nick.text, 'X1008Jigglyp');
+  assert.equal(nick.length, 12);
+});
+
+test('calculateShowcaseScore matches exact theoretical max standard XXL (1178) across 1.55x, 1.75x, and 2.00x classes and baseline mode', () => {
+  const snorlax175 = calculateShowcaseScore({
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 2.1 * 1.75,
+    weight: 460 * 2.25,
+    sizeClass: 'XXL',
+    ivAttack: 15,
+    ivDefense: 15,
+    ivHp: 15,
+  });
+  assert.equal(snorlax175.heightPoints, 800);
+  assert.equal(snorlax175.weightPoints, 150);
+  assert.equal(snorlax175.ivPoints, 50);
+  assert.equal(snorlax175.xxlBonus, 178);
+  assert.equal(snorlax175.totalScore, 1178);
+
+  const wailord200 = calculateShowcaseScore({
+    speciesName: 'Wailord',
+    baseHeight: 14.5,
+    baseWeight: 398,
+    xxlMaxRatio: 2.0,
+    height: 29.0,
+    weight: 995.0,
+    sizeClass: 'XXL',
+    ivAttack: 15,
+    ivDefense: 15,
+    ivHp: 15,
+  });
+  assert.equal(wailord200.totalScore, 1178);
+
+  const oddish155 = calculateShowcaseScore({
+    speciesName: 'Oddish',
+    baseHeight: 0.5,
+    baseWeight: 5.4,
+    xxlMaxRatio: 1.55,
+    height: 0.5 * 1.55,
+    weight: 5.4 * 2.05,
+    sizeClass: 'XXL',
+    ivAttack: 15,
+    ivDefense: 15,
+    ivHp: 15,
+  });
+  assert.equal(oddish155.totalScore, 1178);
+
+  // Category Baseline Mode (comparing Wailord against a smaller category reference baseline)
+  const baselineResult = calculateShowcaseScore({
+    speciesName: 'Wailord',
+    baseHeight: 14.5,
+    baseWeight: 398,
+    xxlMaxRatio: 2.0,
+    height: 18.0,
+    weight: 500,
+    sizeClass: 'XXL',
+    ivAttack: 15,
+    ivDefense: 15,
+    ivHp: 15,
+    comparisonMode: 'baseline',
+    baselineSpeciesName: 'Lapras',
+    baselineHeight: 2.5,
+    baselineWeight: 220,
+    baselineXxlMaxRatio: 1.75,
+  });
+  assert.ok(baselineResult.totalScore > 3000);
+});
+
+test('formatShowcaseNickname enforces default X####Name and strips parenthetical form labels cleanly', () => {
+  const snorlax = formatShowcaseNickname('Snorlax', 'XXL', 1064, DEFAULT_NAMING_CONFIG);
+  assert.equal(snorlax.text, 'X1064Snorlax');
+  assert.equal(snorlax.length, 12);
+
+  const pumpkabooSuper = formatShowcaseNickname(
+    'Pumpkaboo (Super)',
+    'XXL',
+    1022,
+    DEFAULT_NAMING_CONFIG
+  );
+  assert.equal(pumpkabooSuper.text, 'X1022Pumpkab');
+  assert.equal(pumpkabooSuper.length, 12);
+
+  const customConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    symbols: {
+      ...DEFAULT_NAMING_CONFIG.symbols,
+      XXL: '♛',
+    },
+  };
+  const mrMime = formatShowcaseNickname('Mr. Mime', 'XXL', 1012, customConfig);
+  assert.equal(mrMime.text, '♛1012MrMime');
+});
+
+test('parsePokemonScreenshotText extracts species, height, weight, XXL badge, and CP from OCR text', () => {
+  const rawOcr = `
+    CP 3842
+    Garchomp
+    212.8 kg   3.46 m  XXL
+    WEIGHT     HEIGHT
+  `;
+  const parsed = parsePokemonScreenshotText(rawOcr, POKEMON_SPECIES, {
+    detected: true,
+    ivAttack: 15,
+    ivDefense: 14,
+    ivHp: 15,
+  });
+
+  assert.equal(parsed.speciesName, 'Garchomp');
+  assert.equal(parsed.cp, 3842);
+  assert.equal(parsed.height, 3.46);
+  assert.equal(parsed.weight, 212.8);
+  assert.equal(parsed.sizeClass, 'XXL');
+  assert.equal(parsed.ivAttack, 15);
+  assert.equal(parsed.ivDefense, 14);
+  assert.equal(parsed.ivHp, 15);
+  assert.equal(parsed.confidence, 'high');
+});
+
+test('analyzeAppraisalBarsFromImageData accurately measures 0-15 IV bars from synthetic RGBA pixel buffer', () => {
+  const width = 300;
+  const height = 400;
+  const buf = new Uint8ClampedArray(width * height * 4);
+  buf.fill(255); // white card background
+
+  const drawBar = (yTop: number, ivVal: number) => {
+    const left = 50;
+    const barW = 180; // 12px per IV point
+    const fillW = Math.round((ivVal / 15) * barW);
+    for (let y = yTop; y < yTop + 10; y++) {
+      for (let x = left; x < left + barW; x++) {
+        const idx = (y * width + x) * 4;
+        if (x - left < fillW) {
+          if (ivVal === 15) {
+            buf[idx] = 226;
+            buf[idx + 1] = 85;
+            buf[idx + 2] = 107;
+          } else {
+            buf[idx] = 238;
+            buf[idx + 1] = 146;
+            buf[idx + 2] = 25;
+          }
+        } else {
+          buf[idx] = 220;
+          buf[idx + 1] = 226;
+          buf[idx + 2] = 234;
+        }
+        buf[idx + 3] = 255;
+      }
+    }
+  };
+
+  drawBar(220, 14);
+  drawBar(260, 15);
+  drawBar(300, 10);
+
+  const res = analyzeAppraisalBarsFromImageData(buf, width, height);
+  assert.equal(res.detected, true);
+  assert.equal(res.ivAttack, 14);
+  assert.equal(res.ivDefense, 15);
+  assert.equal(res.ivHp, 10);
+});
+
+test('validateScanInput and inferSizeClassFromRatio enforce domain bounds', () => {
+  const bad = validateScanInput({
+    speciesName: '',
+    height: 0,
+    weight: -5,
+    baseHeight: 2.1,
+    baseWeight: 460,
+    ivAttack: 16,
+    ivDefense: 10,
+    ivHp: 10,
+  });
+  assert.equal(bad.valid, false);
+  assert.equal(inferSizeClassFromRatio(1.65), 'XXL');
+});
+
+test('2-step scanLinker auto-links Summary (height + weight + XXL) and Appraisal (IVs + height) in either order and rejects mismatched heights', () => {
+
+  const initialInput = {
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 3.6,
+    weight: 950,
+    sizeClass: 'XXL' as const,
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+
+  // Step 1: Summary screen (Jigglypuff 0.79m, 8.01kg, XXL, no IV bars)
+  const summaryOcr = parsePokemonScreenshotText(
+    'CP 418\nJigglypuff\n8.01 kg   .79 m  XXL\nWEIGHT   HEIGHT',
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(summaryOcr.height, 0.79);
+  assert.equal(summaryOcr.weight, 8.01);
+  assert.equal(summaryOcr.ivVisible, false);
+
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    summaryOcr,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  assert.equal(step1.completedFullPokemon, false);
+  assert.equal(step1.nextLinkState.statusKind, 'awaiting-appraisal');
+  assert.equal(step1.nextInput.speciesName, 'Jigglypuff');
+  assert.equal(step1.nextInput.height, 0.79);
+  assert.equal(step1.nextInput.weight, 8.01);
+
+  // Step 2: Appraisal screen (Weight occluded by Team Leader, Height 0.79m visible + 3/1/6 IV bars)
+  const appraisalOcr = parsePokemonScreenshotText(
+    'CP 418\nJigglypuff\n0.79 m  XXL\nHEIGHT',
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 3, ivDefense: 1, ivHp: 6 }
+  );
+  assert.equal(appraisalOcr.weight, 0);
+  assert.equal(appraisalOcr.height, 0.79);
+  assert.equal(appraisalOcr.ivVisible, true);
+
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    appraisalOcr,
+    POKEMON_SPECIES,
+    { now: 5000 }
+  );
+  assert.equal(step2.completedFullPokemon, true);
+  assert.equal(step2.nextLinkState.isLinked, true);
+  assert.equal(step2.nextLinkState.linkedHeightM, 0.79);
+  assert.equal(step2.nextInput.weight, 8.01);
+  assert.equal(step2.nextInput.ivAttack, 3);
+  assert.equal(step2.nextInput.ivDefense, 1);
+  assert.equal(step2.nextInput.ivHp, 6);
+  assert.equal(calculateShowcaseScore(step2.nextInput).totalScore, 1008);
+
+  // Reverse order: Appraisal scanned first -> Summary scanned second
+  const rev1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    appraisalOcr,
+    POKEMON_SPECIES,
+    { now: 10000 }
+  );
+  assert.equal(rev1.completedFullPokemon, false);
+  assert.equal(rev1.nextLinkState.statusKind, 'awaiting-summary');
+
+  const rev2 = applyScannedFrameToLinker(
+    rev1.nextLinkState,
+    rev1.nextInput,
+    summaryOcr,
+    POKEMON_SPECIES,
+    { now: 14000 }
+  );
+  assert.equal(rev2.completedFullPokemon, true);
+  assert.equal(rev2.nextLinkState.isLinked, true);
+  assert.equal(calculateShowcaseScore(rev2.nextInput).totalScore, 1008);
+
+  // Height mismatch safety: Summary for 0.79m Jigglypuff followed by Appraisal for 3.46m Garchomp must NOT link
+  const mismatchedAppraisal = parsePokemonScreenshotText(
+    'CP 3842\nGarchomp\n3.46 m XXL\nHEIGHT',
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 15, ivDefense: 14, ivHp: 15 }
+  );
+  const mismatch = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    mismatchedAppraisal,
+    POKEMON_SPECIES,
+    { now: 6000 }
+  );
+  assert.equal(mismatch.completedFullPokemon, false);
+  assert.equal(mismatch.nextLinkState.isLinked, false);
+  assert.equal(mismatch.nextLinkState.statusKind, 'awaiting-summary');
+});
+
+test('applyScannedFrameToScrollQueue tracks scrolling across multiple Pokémon, deduplicates dwell frames, and upgrades IVs in-place when appraised', () => {
+
+  let linkState = INITIAL_LINKED_SCAN_STATE;
+  let curInput: ScanInput = {
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 3.6,
+    weight: 950,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+  let queue: ScrollQueueEntry[] = [];
+
+  // 1. Scroll onto Jigglypuff Summary -> added immediately as #1 (estimated IVs)
+  const jigglySummary = parsePokemonScreenshotText(
+    'CP 418\nJigglypuff\n8.01 kg   0.79 m  XXL\nWEIGHT   HEIGHT',
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  const r1 = applyScannedFrameToScrollQueue(linkState, curInput, queue, jigglySummary, POKEMON_SPECIES, {
+    now: 1000,
+  });
+  linkState = r1.nextLinkState;
+  curInput = r1.nextInput;
+  queue = r1.nextQueue;
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].ivStatus, 'estimated');
+
+  // 1b. Duplicate dwell frame on Jigglypuff Summary -> must NOT duplicate #1
+  const r1Dup = applyScannedFrameToScrollQueue(
+    linkState,
+    curInput,
+    queue,
+    jigglySummary,
+    POKEMON_SPECIES,
+    { now: 1800 }
+  );
+  assert.equal(r1Dup.nextQueue.length, 1);
+
+  // 2. Tap Appraise on Jigglypuff (3/1/6 IVs + 0.79m) -> upgrades #1 in-place to 'linked' (1008 pts)
+  const jigglyAppraisal = parsePokemonScreenshotText(
+    'CP 418\nJigglypuff\n0.79 m  XXL\nHEIGHT',
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 3, ivDefense: 1, ivHp: 6 }
+  );
+  const r2 = applyScannedFrameToScrollQueue(
+    linkState,
+    curInput,
+    queue,
+    jigglyAppraisal,
+    POKEMON_SPECIES,
+    { now: 3000 }
+  );
+  linkState = r2.nextLinkState;
+  curInput = r2.nextInput;
+  queue = r2.nextQueue;
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].ivStatus, 'linked');
+  assert.equal(queue[0].score.totalScore, 1008);
+
+  // 3. Swipe right to Snorlax Summary WITHOUT appraising -> appended as #2 (estimated IVs)
+  const snorlaxSummary = parsePokemonScreenshotText(
+    'CP 2941\nSnorlax\n920.5 kg   3.44 m  XXL\nWEIGHT   HEIGHT',
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  const r3 = applyScannedFrameToScrollQueue(
+    linkState,
+    curInput,
+    queue,
+    snorlaxSummary,
+    POKEMON_SPECIES,
+    { now: 5000 }
+  );
+  linkState = r3.nextLinkState;
+  curInput = r3.nextInput;
+  queue = r3.nextQueue;
+  assert.equal(queue.length, 2);
+  assert.equal(queue[1].input.speciesName, 'Snorlax');
+  assert.equal(queue[1].ivStatus, 'estimated');
+
+  // 4. Swipe right to Wailord Summary + Appraisal -> #2 Snorlax stays preserved and #3 Wailord links!
+  const wailordSummary = parsePokemonScreenshotText(
+    'CP 1988\nWailord\n884.2 kg   26.80 m  XXL\nWEIGHT   HEIGHT',
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  const r4 = applyScannedFrameToScrollQueue(
+    linkState,
+    curInput,
+    queue,
+    wailordSummary,
+    POKEMON_SPECIES,
+    { now: 7000 }
+  );
+  linkState = r4.nextLinkState;
+  curInput = r4.nextInput;
+  queue = r4.nextQueue;
+  assert.equal(queue.length, 3);
+  assert.equal(queue[2].ivStatus, 'estimated');
+
+  const wailordAppraisal = parsePokemonScreenshotText(
+    'CP 1988\nWailord\n26.80 m  XXL\nHEIGHT',
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 15, ivDefense: 14, ivHp: 15 }
+  );
+  const r5 = applyScannedFrameToScrollQueue(
+    linkState,
+    curInput,
+    queue,
+    wailordAppraisal,
+    POKEMON_SPECIES,
+    { now: 8500 }
+  );
+  queue = r5.nextQueue;
+  assert.equal(queue.length, 3);
+  assert.equal(queue[0].score.totalScore, 1008);
+  assert.equal(queue[1].input.speciesName, 'Snorlax');
+  assert.equal(queue[2].input.speciesName, 'Wailord');
+  assert.equal(queue[2].ivStatus, 'linked');
+});
+
+test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotlin overlay + auto-paste files satisfy Android 14 contracts', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const zlib = await import('node:zlib');
+  const { buildZipArchive, crc32Buffer } = await import('./zipBuilder');
+
+  const sampleText = 'PokeScale Real-Time Android APK Test Payload '.repeat(25);
+  const zip = buildZipArchive([
+    { path: 'android/README.txt', content: sampleText },
+    { path: 'tiny.txt', content: 'abc' },
+  ]);
+
+  // Verify Local File Header signature PK\x03\x04
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  const method = zip.readUInt16LE(8);
+  assert.equal(method, 8); // DEFLATE on compressible text
+  const expectedCrc = crc32Buffer(Buffer.from(sampleText, 'utf8'));
+  assert.equal(zip.readUInt32LE(14), expectedCrc);
+  const compressedSize = zip.readUInt32LE(18);
+  const uncompressedSize = zip.readUInt32LE(22);
+  const nameLen = zip.readUInt16LE(26);
+  const compressedPayload = zip.subarray(30 + nameLen, 30 + nameLen + compressedSize);
+  const inflated = zlib.inflateRawSync(compressedPayload).toString('utf8');
+  assert.equal(inflated.length, uncompressedSize);
+  assert.equal(inflated, sampleText);
+
+  // Verify End of Central Directory signature PK\x05\x06 at tail
+  const eocdOffset = zip.length - 22;
+  assert.equal(zip.readUInt32LE(eocdOffset), 0x06054b50);
+  assert.equal(zip.readUInt16LE(eocdOffset + 8), 2);
+
+  // Verify required native Android Kotlin project & GitHub Actions workflow files exist and implement Android 14 + Auto-Paste
+  const root = process.cwd();
+  const manifest = fs.readFileSync(
+    path.join(root, 'android/app/src/main/AndroidManifest.xml'),
+    'utf8'
+  );
+  assert.ok(manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'));
+  assert.ok(manifest.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION'));
+  assert.ok(manifest.includes('android.permission.BIND_ACCESSIBILITY_SERVICE'));
+
+  const overlayKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(overlayKt.includes('FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION'));
+  assert.ok(overlayKt.includes('registerCallback'));
+  assert.ok(overlayKt.includes('TYPE_APPLICATION_OVERLAY'));
+
+  const pasteKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/paste/PokeScalePasteAccessibilityService.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(pasteKt.includes('ACTION_SET_TEXT'));
+  assert.ok(pasteKt.includes('ACTION_PASTE'));
+  assert.ok(pasteKt.includes('com.nianticlabs.pokemongo'));
+
+  const workflow = fs.readFileSync(
+    path.join(root, '.github/workflows/build-android-apk.yml'),
+    'utf8'
+  );
+  assert.ok(workflow.includes('assembleDebug'));
+});
+
+
+

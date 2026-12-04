@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PokeScale</string>
+    <string name="accessibility_service_label">PokeScale Real-Time Nickname Auto-Paste</string>
+    <string name="accessibility_service_description">Automatically pastes your computed Pokémon GO Showcase nickname (e.g. X1008Jigglyp) into Pokémon GO\'s rename text field as soon as you tap the rename pencil icon. Never reads passwords or leaves your device.</string>
+</resources>

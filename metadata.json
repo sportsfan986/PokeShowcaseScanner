@@ -1,0 +1,6 @@
+{
+  "name": "PokeScale — Showcase Scanner & Renamer",
+  "description": "Scan Pokémon height, weight, XXL status, and IVs to calculate PokéStop Showcase scores and generate configurable 12-character pasteable rename strings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
