@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Allows launching Pokémon GO directly when starting the floating overlay on Android 11+ -->
+    <queries>
+        <package android:name="com.nianticlabs.pokemongo" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_pokescale_logo"

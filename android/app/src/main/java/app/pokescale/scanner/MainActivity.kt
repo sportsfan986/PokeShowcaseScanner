@@ -1,6 +1,5 @@
 package app.pokescale.scanner
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -14,9 +13,6 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.webkit.JavascriptInterface
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -41,16 +37,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnStartStopOverlay: TextView
-    private var webView: WebView? = null
+    private lateinit var tvNamingPreview: TextView
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
             val serviceIntent = Intent(this, PokeScaleOverlayService::class.java).apply {
                 action = PokeScaleOverlayService.ACTION_START
                 putExtra(PokeScaleOverlayService.EXTRA_RESULT_CODE, result.resultCode)
-                putExtra(PokeScaleOverlayService.EXTRA_RESULT_DATA, result.data)
+                putExtra(PokeScaleOverlayService.EXTRA_RESULT_DATA, data)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
             refreshStatusLabels()
@@ -60,10 +57,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ShowcaseEngine.loadSpeciesCatalog(this)
+        val catalog = ShowcaseEngine.loadSpeciesCatalog(this)
 
         val rootScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F6F7F9"))
@@ -82,7 +78,7 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         val subtitle = TextView(this).apply {
-            text = "100% offline ML Kit OCR + IV bar scanner + real-time Pokémon GO nickname auto-paste."
+            text = "100% offline ML Kit OCR + IV bar scanner + real-time Pokémon GO auto-paste (${catalog.size} species loaded)."
             setTextColor(Color.parseColor("#475569"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(4), 0, dp(18))
@@ -133,31 +129,79 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(btnStartStopOverlay)
 
-        // Embedded WebView for Full Naming Format Studio & Showcase Box (when online or synced)
-        val wv = WebView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(520)
-            ).apply {
-                topMargin = dp(18)
-            }
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            webViewClient = WebViewClient()
-            addJavascriptInterface(PokeScaleJsBridge(), "PokeScaleAndroid")
+        // Native Naming Convention Card (XXL Symbol Selector + Live Preview)
+        val namingCard = createCardLayout().apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
         }
-        webView = wv
-        container.addView(wv)
+        val namingTitle = TextView(this).apply {
+            text = "XXL Nickname Symbol (12-char limit)"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        tvNamingPreview = TextView(this).apply {
+            setTextColor(Color.parseColor("#2563EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        val symbolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val symbols = listOf("X", "♛", "★", "▲", "Ω")
+        for (sym in symbols) {
+            val chip = TextView(this).apply {
+                text = sym
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor("#F1F5F9"))
+                    setStroke(dp(1), Color.parseColor("#CBD5E1"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    saveXxlSymbolPreference(sym)
+                    refreshNamingPreview()
+                }
+            }
+            symbolRow.addView(chip)
+        }
+        namingCard.addView(namingTitle)
+        namingCard.addView(tvNamingPreview)
+        namingCard.addView(symbolRow)
+        container.addView(namingCard)
 
         rootScroll.addView(container)
         setContentView(rootScroll)
         refreshStatusLabels()
+        refreshNamingPreview()
+    }
+
+    private fun saveXxlSymbolPreference(symbol: String) {
+        val safeSym = symbol.replace("\\", "\\\\").replace("\"", "\\\"")
+        val json = """{"maxLength":12,"scoreDigits":4,"order":"symbol-score-name","separator":"","lettersOnly":true,"nameCase":"title","symbols":{"XXL":"$safeSym","XL":"","Normal":"","XS":"","XXS":""}}"""
+        getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("naming_config_json", json)
+            .apply()
+    }
+
+    private fun refreshNamingPreview() {
+        val prefs = ShowcaseEngine.loadNamingPreferences(this)
+        val sample = ShowcaseEngine.formatShowcaseNickname("Jigglypuff", "XXL", 1008, prefs)
+        tvNamingPreview.text = "Preview: $sample (${sample.length}/12)"
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatusLabels()
+        refreshNamingPreview()
     }
 
     private fun requestAndStartOverlay() {

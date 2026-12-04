@@ -641,11 +641,29 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(pasteKt.includes('ACTION_PASTE'));
   assert.ok(pasteKt.includes('com.nianticlabs.pokemongo'));
 
+  const showcaseKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(!showcaseKt.includes('uppercaseChar() +'));
+
+  const appGradle = fs.readFileSync(
+    path.join(root, 'android/app/build.gradle.kts'),
+    'utf8'
+  );
+  assert.ok(!appGradle.includes('tasks.named("preBuild")'));
+  assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
+
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
     'utf8'
   );
   assert.ok(workflow.includes('assembleDebug'));
+  assert.ok(workflow.includes('platforms;android-34'));
+  assert.ok(workflow.includes('speciesSeed.json'));
 });
 
 

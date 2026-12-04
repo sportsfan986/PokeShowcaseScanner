@@ -14,14 +14,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Stage 1,148-species offline database into Android assets
+        run: |
+          mkdir -p android/app/src/main/assets
+          if [ -f src/data/speciesSeed.json ]; then
+            cp src/data/speciesSeed.json android/app/src/main/assets/speciesSeed.json
+          fi
+
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK 34
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 platform-tools build-tools;34.0.0'
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4

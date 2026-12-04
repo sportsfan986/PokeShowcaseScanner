@@ -1,5 +1,6 @@
 package app.pokescale.scanner.overlay
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -56,6 +57,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
@@ -394,11 +396,11 @@ class PokeScaleOverlayService : Service() {
                 val pasted = PokeScalePasteAccessibilityService.instance?.pasteIntoFocusedFieldNow() ?: false
                 val nick = PokeScalePasteAccessibilityService.latestNickname
                 if (nick.isNotBlank()) {
-                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val cb = this@PokeScaleOverlayService.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cb?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", nick))
                 }
-                text = if (pasted) "Pasted ✓" else "Copied ✓"
-                mainHandler.postDelayed({ text = "Paste / Copy" }, 1200L)
+                this@apply.text = if (pasted) "Pasted ✓" else "Copied ✓"
+                mainHandler.postDelayed({ this@apply.text = "Paste / Copy" }, 1200L)
             }
         }
         actionRow.addView(autoPasteBtn)
@@ -463,6 +465,7 @@ class PokeScaleOverlayService : Service() {
             "Est IVs"
         }
         tvMeta?.text = String.format(
+            Locale.US,
             "%s (%s) · %.2fm · %.1fkg · %s",
             scan.speciesName,
             scan.sizeClass,
@@ -473,6 +476,7 @@ class PokeScaleOverlayService : Service() {
         refreshAutoPasteButtonStyle()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun enableDragGesture(view: View, params: WindowManager.LayoutParams) {
         var initialX = 0
         var initialY = 0

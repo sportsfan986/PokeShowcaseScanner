@@ -2,9 +2,9 @@ package app.pokescale.scanner.engine
 
 import android.content.Context
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class PokemonSpeciesEntry(
@@ -256,16 +256,16 @@ object ShowcaseEngine {
             withoutParens.split(Regex("[^A-Za-zÀ-ÖØ-öø-ÿ]+"))
                 .filter { it.isNotEmpty() }
                 .joinToString("") { part ->
-                    part.first().uppercaseChar() + part.drop(1).lowercase()
+                    part.first().uppercase() + part.drop(1).lowercase()
                 }
         } else {
             val squashed = withoutParens.replace(Regex("\\s+"), "")
-            if (squashed.isNotEmpty()) squashed.first().uppercaseChar() + squashed.drop(1) else ""
+            if (squashed.isNotEmpty()) squashed.first().uppercase() + squashed.drop(1) else ""
         }
         return when (caseMode) {
-            "upper" -> cleaned.uppercase()
-            "lower" -> cleaned.lowercase()
-            else -> if (cleaned.isNotEmpty()) cleaned.first().uppercaseChar() + cleaned.drop(1) else ""
+            "upper" -> cleaned.uppercase(Locale.US)
+            "lower" -> cleaned.lowercase(Locale.US)
+            else -> if (cleaned.isNotEmpty()) cleaned.first().uppercase() + cleaned.drop(1) else ""
         }
     }
 
@@ -427,7 +427,7 @@ class TwoStepScanLinker {
         return true
     }
 
-    private fun formatH(h: Double): String = String.format("%.2fm", h)
+    private fun formatH(h: Double): String = String.format(Locale.US, "%.2fm", h)
 
     private fun buildActiveScan(
         summary: ParsedFrameResult,
