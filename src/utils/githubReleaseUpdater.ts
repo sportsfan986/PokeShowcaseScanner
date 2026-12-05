@@ -46,6 +46,18 @@ export function normalizeGithubRepoSlug(rawInput: string): string {
   return REPO_SLUG_REGEX.test(candidate) ? candidate : '';
 }
 
+export function buildDirectLatestApkUrl(rawInput: string): string {
+  const slug = normalizeGithubRepoSlug(rawInput);
+  if (!slug) return '';
+  return `https://github.com/${slug}/releases/latest/download/PokeScale.apk`;
+}
+
+export function buildReleasesPageUrl(rawInput: string): string {
+  const slug = normalizeGithubRepoSlug(rawInput);
+  if (!slug) return '';
+  return `https://github.com/${slug}/releases/latest`;
+}
+
 export function isTrustedGithubDownloadUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);

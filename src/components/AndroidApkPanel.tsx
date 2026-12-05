@@ -20,6 +20,8 @@ import {
 import type { NamingConfig, ScanInput } from '../types/showcase';
 import {
   type GithubReleaseCheckResult,
+  buildDirectLatestApkUrl,
+  buildReleasesPageUrl,
   checkGithubLatestRelease,
   normalizeGithubRepoSlug,
 } from '../utils/githubReleaseUpdater';
@@ -577,17 +579,18 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Built-In GitHub Auto-Updater &amp; In-Place APK Installer (v1.2.9)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.9)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
-                      <strong>Automatic startup check + 1-tap in-app install:</strong> Because
-                      PokeScale is sideloaded outside Google Play, Android allows checking{' '}
-                      <code className="font-mono">releases/latest</code> on startup, downloading{' '}
-                      <code className="font-mono">PokeScale.apk</code> directly inside the app, and
-                      opening Android&apos;s native 1-tap <strong>Update</strong> prompt via{' '}
-                      <code className="font-mono">REQUEST_INSTALL_PACKAGES</code> +{' '}
-                      <code className="font-mono">FileProvider</code>.
+                      <strong>Direct GitHub download link inside the app:</strong> No background
+                      auto-updater or extra install permissions needed—PokeScale gives you a direct
+                      one-tap link to{' '}
+                      <code className="font-mono">
+                        github.com/&lt;owner&gt;/&lt;repo&gt;/releases/latest/download/PokeScale.apk
+                      </code>{' '}
+                      (plus an optional <strong>Check</strong> button) to download updates straight
+                      from GitHub whenever you want.
                     </li>
                     <li>
                       <strong>Zero-config repo baking:</strong> GitHub Actions automatically stamps{' '}
@@ -606,23 +609,21 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                 </div>
               </div>
 
-              {/* Live GitHub Release Update Checker */}
+              {/* Direct GitHub Release APK Download Card */}
               <form
                 onSubmit={(e) => void handleCheckGithubRelease(e)}
-                aria-label="GitHub Release Update Checker"
+                aria-label="Direct GitHub APK Download"
                 className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 flex flex-col gap-3"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-900">
-                      Check Latest GitHub Release APK
-                    </h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Mirrors the native Android <code className="font-mono">GithubApkUpdater</code>{' '}
-                      card — enter your <code className="font-mono">owner/repo</code> to verify or
-                      grab the latest signed build.
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900">
+                    Download Latest APK from GitHub
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Enter your <code className="font-mono">owner/repo</code> for a direct{' '}
+                    <code className="font-mono">PokeScale.apk</code> download link (or tap{' '}
+                    <strong>Check Version</strong> to see the latest release tag).
+                  </p>
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -646,9 +647,37 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       className={`w-3.5 h-3.5 ${checkingRelease ? 'animate-spin' : ''}`}
                       aria-hidden="true"
                     />
-                    {checkingRelease ? 'Checking…' : 'Check Updates'}
+                    {checkingRelease ? 'Checking…' : 'Check Version'}
                   </button>
                 </div>
+
+                {buildDirectLatestApkUrl(githubRepoInput) && (
+                  <div className="rounded-lg bg-white border border-slate-200 p-3 flex flex-col gap-2 text-xs">
+                    <p className="font-mono text-[11px] text-blue-700 break-all">
+                      {releaseResult?.apkDownloadUrl ?? buildDirectLatestApkUrl(githubRepoInput)}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={releaseResult?.apkDownloadUrl ?? buildDirectLatestApkUrl(githubRepoInput)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        Download {releaseResult?.apkFileName ?? 'PokeScale.apk'} Directly
+                      </a>
+                      <a
+                        href={releaseResult?.htmlUrl ?? buildReleasesPageUrl(githubRepoInput)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        GitHub Releases
+                      </a>
+                    </div>
+                  </div>
+                )}
 
                 {releaseCheckError && (
                   <p role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
@@ -657,42 +686,19 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                 )}
 
                 {releaseResult && (
-                  <div className="rounded-lg bg-white border border-slate-200 p-3 flex flex-col gap-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 font-mono">
-                        {releaseResult.tagName || `v${releaseResult.remoteVersionName}`}
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          releaseResult.isUpdateAvailable ? 'text-emerald-700' : 'text-slate-600'
-                        }`}
-                      >
-                        {releaseResult.isUpdateAvailable
-                          ? `Newer than v1.2.9`
-                          : 'Matches latest Release'}
-                      </span>
-                    </div>
-                    <p className="text-slate-600 line-clamp-2">{releaseResult.releaseTitle}</p>
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      {releaseResult.apkDownloadUrl && (
-                        <a
-                          href={releaseResult.apkDownloadUrl}
-                          className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5"
-                        >
-                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                          Download {releaseResult.apkFileName ?? 'PokeScale.apk'}
-                        </a>
-                      )}
-                      <a
-                        href={releaseResult.htmlUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                        Release Notes
-                      </a>
-                    </div>
+                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-900 font-mono">
+                      {releaseResult.tagName || `v${releaseResult.remoteVersionName}`}
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        releaseResult.isUpdateAvailable ? 'text-emerald-700' : 'text-slate-600'
+                      }`}
+                    >
+                      {releaseResult.isUpdateAvailable
+                        ? `Newer than v1.2.9`
+                        : 'Matches latest Release'}
+                    </span>
                   </div>
                 )}
               </form>

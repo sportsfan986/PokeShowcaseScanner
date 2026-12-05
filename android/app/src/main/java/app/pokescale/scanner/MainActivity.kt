@@ -28,7 +28,6 @@ import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -70,13 +69,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvNamingPreview: TextView
     private var suppressSwitchCallback: Boolean = false
 
-    // GitHub Releases Auto-Update Checker & 1-Tap APK Installer State
+    // GitHub Releases Direct APK Download & Optional Version Check State
     private lateinit var updateCardRoot: LinearLayout
     private lateinit var tvUpdateStatus: TextView
+    private lateinit var tvDirectDownloadLink: TextView
     private lateinit var etGithubRepo: EditText
-    private lateinit var pbUpdateDownload: ProgressBar
-    private lateinit var btnCheckOrInstallUpdate: TextView
-    private lateinit var switchAutoCheckUpdates: SwitchCompat
+    private lateinit var btnDownloadFromGithub: TextView
+    private lateinit var btnCheckGithubVersion: TextView
     private var latestReleaseInfo: GithubApkUpdater.ReleaseUpdateInfo? = null
     private var isUpdateBusy: Boolean = false
 
@@ -219,7 +218,7 @@ class MainActivity : AppCompatActivity() {
         modeTabBar.addView(tabBtnManual)
         container.addView(modeTabBar)
 
-        // In-App GitHub Releases Auto-Update & Update Checker Card
+        // Direct GitHub APK Download Card
         container.addView(buildGithubUpdateCard())
 
         // Prominent Main-App Auto-Paste ON / OFF Toggle Card
@@ -391,65 +390,38 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootScroll)
         refreshStatusLabels()
         refreshNamingPreview()
-
-        if (GithubApkUpdater.shouldRunStartupAutoCheck(this)) {
-            GithubApkUpdater.markAutoChecked(this)
-            performGithubUpdateCheck(manual = false)
-        }
     }
 
     private fun buildGithubUpdateCard(): LinearLayout {
         val card = createCardLayout()
         updateCardRoot = card
 
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
         val titleView = TextView(this).apply {
-            text = "GitHub Releases Auto-Update"
+            text = "Download Latest APK from GitHub"
             setTextColor(Color.parseColor("#0F172A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val autoLbl = TextView(this).apply {
-            text = "Auto-check"
-            setTextColor(Color.parseColor("#64748B"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, 0, dp(4), 0)
-        }
-        switchAutoCheckUpdates = SwitchCompat(this).apply {
-            isChecked = GithubApkUpdater.isAutoCheckEnabled(this@MainActivity)
-            setOnCheckedChangeListener { _, checked ->
-                GithubApkUpdater.setAutoCheckEnabled(this@MainActivity, checked)
-            }
-        }
-        headerRow.addView(titleView)
-        headerRow.addView(autoLbl)
-        headerRow.addView(switchAutoCheckUpdates)
 
         val effectiveRepo = GithubApkUpdater.getEffectiveRepo(this)
         val (verName, verCode) = getInstalledVersionPair()
         tvUpdateStatus = TextView(this).apply {
             text = if (effectiveRepo.isNotEmpty()) {
-                "Repo: $effectiveRepo · Installed v$verName (#$verCode)"
+                "Installed v$verName (#$verCode) · Tap below to download the latest signed PokeScale.apk"
             } else {
-                "Enter your GitHub owner/repo below to pull signed APK updates directly"
+                "Enter your GitHub owner/repo below for a direct PokeScale.apk download link"
             }
             setTextColor(Color.parseColor("#475569"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(4), 0, dp(8))
+            setPadding(0, dp(4), 0, dp(6))
         }
 
-        pbUpdateDownload = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+        tvDirectDownloadLink = TextView(this).apply {
+            setTextColor(Color.parseColor("#2563EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, 0, dp(8))
+            setOnClickListener { openDirectGithubApkDownload() }
         }
 
         etGithubRepo = EditText(this).apply {
@@ -469,7 +441,7 @@ class MainActivity : AppCompatActivity() {
             addTextChangedListener(simpleWatcher { raw ->
                 GithubApkUpdater.saveRepoOverride(this@MainActivity, raw)
                 latestReleaseInfo = null
-                refreshUpdateButtonAppearance()
+                refreshGithubDownloadCardUi()
             })
         }
 
@@ -477,24 +449,35 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        btnCheckOrInstallUpdate = TextView(this).apply {
+        btnDownloadFromGithub = TextView(this).apply {
+            text = "Download Latest APK ↗"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(11), dp(12), dp(11))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
                 marginEnd = dp(6)
             }
-            setOnClickListener {
-                if (isUpdateBusy) return@setOnClickListener
-                val info = latestReleaseInfo
-                if (info != null && info.isUpdateAvailable && !info.apkDownloadUrl.isNullOrBlank()) {
-                    performDownloadAndInstallUpdate(info)
-                } else {
-                    performGithubUpdateCheck(manual = true)
-                }
+            setOnClickListener { openDirectGithubApkDownload() }
+        }
+        btnCheckGithubVersion = TextView(this).apply {
+            text = "Check"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(11).toFloat()
+                setColor(Color.parseColor("#F1F5F9"))
+                setStroke(dp(1), Color.parseColor("#CBD5E1"))
             }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+            setOnClickListener { performGithubUpdateCheck() }
         }
         val btnReleasesWeb = TextView(this).apply {
             text = "Releases ↗"
@@ -502,88 +485,111 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setPadding(dp(11), dp(11), dp(11), dp(11))
             background = GradientDrawable().apply {
                 cornerRadius = dp(11).toFloat()
                 setColor(Color.parseColor("#F1F5F9"))
                 setStroke(dp(1), Color.parseColor("#CBD5E1"))
             }
             setOnClickListener {
-                val repo = GithubApkUpdater.normalizeRepoSlug(etGithubRepo.text.toString())
-                    .ifEmpty { GithubApkUpdater.getEffectiveRepo(this@MainActivity) }
+                val repo = resolveActiveGithubRepo()
                 if (repo.isEmpty()) {
                     Toast.makeText(this@MainActivity, "Enter owner/repo first", Toast.LENGTH_SHORT).show()
                 } else {
-                    val url = latestReleaseInfo?.htmlUrl ?: "https://github.com/$repo/releases"
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    val url = latestReleaseInfo?.htmlUrl ?: GithubApkUpdater.buildReleasesPageUrl(repo)
+                    GithubApkUpdater.openDirectApkDownload(this@MainActivity, url)
                 }
             }
         }
-        actionRow.addView(btnCheckOrInstallUpdate)
+        actionRow.addView(btnDownloadFromGithub)
+        actionRow.addView(btnCheckGithubVersion)
         actionRow.addView(btnReleasesWeb)
 
-        card.addView(headerRow)
+        card.addView(titleView)
         card.addView(tvUpdateStatus)
-        card.addView(pbUpdateDownload)
+        card.addView(tvDirectDownloadLink)
         card.addView(etGithubRepo)
         card.addView(actionRow)
-        refreshUpdateButtonAppearance()
+        refreshGithubDownloadCardUi()
         return card
     }
 
-    private fun refreshUpdateButtonAppearance() {
-        if (!::btnCheckOrInstallUpdate.isInitialized) return
-        val info = latestReleaseInfo
-        val hasDirectUpdate = info != null && info.isUpdateAvailable && !info.apkDownloadUrl.isNullOrBlank()
-        btnCheckOrInstallUpdate.text = when {
-            isUpdateBusy -> "Working…"
-            hasDirectUpdate -> "Download & Install v${info!!.remoteVersionName}"
-            else -> "Check GitHub for Updates"
+    private fun resolveActiveGithubRepo(): String {
+        val typed = if (::etGithubRepo.isInitialized) etGithubRepo.text.toString().trim() else ""
+        return GithubApkUpdater.normalizeRepoSlug(typed).ifEmpty {
+            GithubApkUpdater.getEffectiveRepo(this)
         }
-        btnCheckOrInstallUpdate.background = GradientDrawable().apply {
+    }
+
+    private fun openDirectGithubApkDownload() {
+        val repo = resolveActiveGithubRepo()
+        if (repo.isEmpty()) {
+            tvUpdateStatus.text = "Enter your GitHub repository as owner/repo first."
+            tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
+            Toast.makeText(this, "Enter owner/repo first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val directUrl = latestReleaseInfo?.apkDownloadUrl ?: GithubApkUpdater.buildDirectLatestApkUrl(repo)
+        if (!GithubApkUpdater.openDirectApkDownload(this, directUrl)) {
+            Toast.makeText(this, "Could not open browser for GitHub download link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshGithubDownloadCardUi() {
+        if (!::btnDownloadFromGithub.isInitialized) return
+        val repo = resolveActiveGithubRepo()
+        val info = latestReleaseInfo
+        val directUrl = info?.apkDownloadUrl ?: GithubApkUpdater.buildDirectLatestApkUrl(repo)
+        val hasNewer = info?.isUpdateAvailable == true
+
+        if (directUrl.isNotEmpty()) {
+            tvDirectDownloadLink.text = directUrl
+            tvDirectDownloadLink.visibility = View.VISIBLE
+        } else {
+            tvDirectDownloadLink.visibility = View.GONE
+        }
+
+        btnDownloadFromGithub.text = when {
+            hasNewer -> "Download v${info!!.remoteVersionName} APK ↗"
+            else -> "Download Latest APK ↗"
+        }
+        btnDownloadFromGithub.background = GradientDrawable().apply {
             cornerRadius = dp(11).toFloat()
             setColor(
                 Color.parseColor(
                     when {
-                        isUpdateBusy -> "#64748B"
-                        hasDirectUpdate -> "#059669"
-                        else -> "#0F172A"
+                        repo.isEmpty() -> "#64748B"
+                        hasNewer -> "#059669"
+                        else -> "#2563EB"
                     }
                 )
             )
         }
+        btnCheckGithubVersion.text = if (isUpdateBusy) "…" else "Check"
         updateCardRoot.background = GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
             setColor(Color.WHITE)
             setStroke(
-                dp(if (hasDirectUpdate) 2 else 1),
-                Color.parseColor(if (hasDirectUpdate) "#10B981" else "#E2E8F0")
+                dp(if (hasNewer) 2 else 1),
+                Color.parseColor(if (hasNewer) "#10B981" else "#E2E8F0")
             )
         }
     }
 
-    private fun performGithubUpdateCheck(manual: Boolean) {
+    private fun performGithubUpdateCheck() {
         if (isUpdateBusy) return
-        val typedRepo = etGithubRepo.text.toString().trim()
-        val effectiveRepo = if (typedRepo.isNotEmpty()) {
-            GithubApkUpdater.saveRepoOverride(this, typedRepo)
-        } else {
-            GithubApkUpdater.getEffectiveRepo(this)
-        }
+        val effectiveRepo = resolveActiveGithubRepo()
         if (effectiveRepo.isEmpty()) {
-            if (manual) {
-                tvUpdateStatus.text = "Enter your GitHub repository as owner/repo first."
-                tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
-            }
+            tvUpdateStatus.text = "Enter your GitHub repository as owner/repo first."
+            tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
             return
         }
 
         val (installedVerName, installedVerCode) = getInstalledVersionPair()
         isUpdateBusy = true
-        pbUpdateDownload.visibility = View.GONE
         tvUpdateStatus.text = "Checking github.com/$effectiveRepo/releases/latest…"
         tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
-        refreshUpdateButtonAppearance()
+        refreshGithubDownloadCardUi()
 
         activityScope.launch {
             val res = GithubApkUpdater.checkLatestRelease(
@@ -596,66 +602,19 @@ class MainActivity : AppCompatActivity() {
                 latestReleaseInfo = info
                 val remoteCodeStr = info.remoteVersionCode?.let { " (#$it)" }.orEmpty()
                 if (info.isUpdateAvailable) {
-                    tvUpdateStatus.text = if (info.apkDownloadUrl != null) {
-                        "Update available: v${info.remoteVersionName}$remoteCodeStr · Tap below for 1-tap in-place update"
-                    } else {
-                        "New release ${info.tagName} found · Tap 'Releases ↗' to view assets"
-                    }
+                    tvUpdateStatus.text =
+                        "New version available: v${info.remoteVersionName}$remoteCodeStr · Tap Download Latest APK"
                     tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
                 } else {
-                    tvUpdateStatus.text = "Up to date · Latest GitHub Release is v${info.remoteVersionName}$remoteCodeStr"
+                    tvUpdateStatus.text =
+                        "Up to date · Latest GitHub Release is v${info.remoteVersionName}$remoteCodeStr"
                     tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
                 }
             }.onFailure { err ->
-                if (manual) {
-                    tvUpdateStatus.text = err.message ?: "Could not reach GitHub Releases."
-                    tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
-                } else {
-                    tvUpdateStatus.text = "Repo: $effectiveRepo · Installed v$installedVerName (#$installedVerCode)"
-                    tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
-                }
+                tvUpdateStatus.text = err.message ?: "Could not check release — tap Download Latest APK directly."
+                tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
             }
-            refreshUpdateButtonAppearance()
-        }
-    }
-
-    private fun performDownloadAndInstallUpdate(info: GithubApkUpdater.ReleaseUpdateInfo) {
-        val apkUrl = info.apkDownloadUrl ?: return
-        if (isUpdateBusy) return
-        isUpdateBusy = true
-        pbUpdateDownload.progress = 0
-        pbUpdateDownload.visibility = View.VISIBLE
-        tvUpdateStatus.text = "Downloading ${info.apkFileName ?: "PokeScale.apk"}… 0%"
-        tvUpdateStatus.setTextColor(Color.parseColor("#2563EB"))
-        refreshUpdateButtonAppearance()
-
-        activityScope.launch {
-            val dl = GithubApkUpdater.downloadReleaseApk(this@MainActivity, apkUrl) { pct ->
-                pbUpdateDownload.progress = pct
-                tvUpdateStatus.text = "Downloading ${info.apkFileName ?: "PokeScale.apk"}… $pct%"
-            }
-            isUpdateBusy = false
-            pbUpdateDownload.visibility = View.GONE
-            dl.onSuccess { apkFile ->
-                when (GithubApkUpdater.launchPackageInstaller(this@MainActivity, apkFile)) {
-                    GithubApkUpdater.InstallResult.LAUNCHED_SYSTEM_INSTALLER -> {
-                        tvUpdateStatus.text = "Confirm Android's Update prompt to install v${info.remoteVersionName} in place."
-                        tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
-                    }
-                    GithubApkUpdater.InstallResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
-                        tvUpdateStatus.text = "Allow 'Install unknown apps' for PokeScale once — installer will open automatically on return."
-                        tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
-                    }
-                    GithubApkUpdater.InstallResult.ERROR -> {
-                        tvUpdateStatus.text = "Could not launch Android Package Installer — tap 'Releases ↗' to install via browser."
-                        tvUpdateStatus.setTextColor(Color.parseColor("#DC2626"))
-                    }
-                }
-            }.onFailure { err ->
-                tvUpdateStatus.text = err.message ?: "APK download failed."
-                tvUpdateStatus.setTextColor(Color.parseColor("#DC2626"))
-            }
-            refreshUpdateButtonAppearance()
+            refreshGithubDownloadCardUi()
         }
     }
 
@@ -1388,17 +1347,6 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshStatusLabels()
         refreshNamingPreview()
-
-        val pendingApk = GithubApkUpdater.pendingDownloadedApk
-        if (pendingApk != null && pendingApk.exists()) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
-                val res = GithubApkUpdater.launchPackageInstaller(this, pendingApk)
-                if (res == GithubApkUpdater.InstallResult.LAUNCHED_SYSTEM_INSTALLER && ::tvUpdateStatus.isInitialized) {
-                    tvUpdateStatus.text = "Launching Android Package Installer for downloaded update…"
-                    tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
-                }
-            }
-        }
     }
 
     override fun onDestroy() {
@@ -1653,8 +1601,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun checkForGithubUpdates() {
-            runOnUiThread { performGithubUpdateCheck(manual = true) }
+        fun openGithubApkDownload() {
+            runOnUiThread { openDirectGithubApkDownload() }
         }
     }
 }

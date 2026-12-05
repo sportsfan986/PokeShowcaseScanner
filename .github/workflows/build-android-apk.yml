@@ -96,6 +96,6 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --latest \
-            --title "PokeScale v1.2.9 (Build #${POKE_VERSION_CODE}) — Fix Stuck Close Appraisal on Pre-Evo Nicknames" \
-            --notes "Signed Android Release APK v1.2.9 (versionCode ${POKE_VERSION_CODE}): Fixes stuck 'Close Appraisal' warning when an evolved Pokémon keeps a pre-evolution nickname (e.g. ↑↑Rattata on Alolan Raticate) by validating title matches against evolution stage & physical size, plus immediate post-Appraisal fade rescan and in-app GitHub Auto-Updater." || \
+            --title "PokeScale v1.2.9 (Build #${POKE_VERSION_CODE}) — Close Appraisal Fix & Direct GitHub Download Link" \
+            --notes "Signed Android Release APK v1.2.9 (versionCode ${POKE_VERSION_CODE}): Fixes stuck 'Close Appraisal' warning on evolved Pokémon keeping pre-evolution nicknames, adds direct GitHub PokeScale.apk download link inside the app (baked automatically with ${POKE_GITHUB_REPO}), and preserves Overlay/Accessibility permissions on update." || \
             echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."

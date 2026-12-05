@@ -27,6 +27,8 @@ import {
   validateScanInput,
 } from './showcase';
 import {
+  buildDirectLatestApkUrl,
+  buildReleasesPageUrl,
   compareSemverStrings,
   evaluateGithubReleaseJson,
   isTrustedGithubDownloadUrl,
@@ -631,16 +633,9 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'));
   assert.ok(manifest.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION'));
   assert.ok(manifest.includes('android.permission.BIND_ACCESSIBILITY_SERVICE'));
-  assert.ok(manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES'));
-  assert.ok(manifest.includes('androidx.core.content.FileProvider'));
-  assert.ok(manifest.includes('${applicationId}.fileprovider'));
-
-  const filePathsXml = fs.readFileSync(
-    path.join(root, 'android/app/src/main/res/xml/file_paths.xml'),
-    'utf8'
-  );
-  assert.ok(filePathsXml.includes('name="apk_updates"'));
-  assert.ok(filePathsXml.includes('path="updates/"'));
+  assert.ok(!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES'));
+  assert.ok(!manifest.includes('androidx.core.content.FileProvider'));
+  assert.ok(!fs.existsSync(path.join(root, 'android/app/src/main/res/xml/file_paths.xml')));
 
   const githubUpdaterKt = fs.readFileSync(
     path.join(
@@ -649,12 +644,11 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     ),
     'utf8'
   );
+  assert.ok(githubUpdaterKt.includes('buildDirectLatestApkUrl'));
+  assert.ok(githubUpdaterKt.includes('openDirectApkDownload'));
   assert.ok(githubUpdaterKt.includes('checkLatestRelease'));
-  assert.ok(githubUpdaterKt.includes('downloadReleaseApk'));
-  assert.ok(githubUpdaterKt.includes('launchPackageInstaller'));
-  assert.ok(githubUpdaterKt.includes('pendingDownloadedApk'));
-  assert.ok(githubUpdaterKt.includes('ACTION_MANAGE_UNKNOWN_APP_SOURCES'));
-  assert.ok(githubUpdaterKt.includes('application/vnd.android.package-archive'));
+  assert.ok(!githubUpdaterKt.includes('downloadReleaseApk'));
+  assert.ok(!githubUpdaterKt.includes('launchPackageInstaller'));
 
   const overlayKt = fs.readFileSync(
     path.join(
@@ -750,8 +744,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
   assert.ok(mainActivityKt.includes('buildGithubUpdateCard'));
-  assert.ok(mainActivityKt.includes('performGithubUpdateCheck'));
-  assert.ok(mainActivityKt.includes('performDownloadAndInstallUpdate'));
+  assert.ok(mainActivityKt.includes('openDirectGithubApkDownload'));
+  assert.ok(mainActivityKt.includes('tvDirectDownloadLink'));
+  assert.ok(!mainActivityKt.includes('performDownloadAndInstallUpdate'));
+  assert.ok(!mainActivityKt.includes('shouldRunStartupAutoCheck'));
   assert.ok(mainActivityKt.includes('Manual / What-If'));
   assert.ok(mainActivityKt.includes('AutoCompleteTextView'));
   assert.ok(mainActivityKt.includes('recalculateManualWhatIf'));
@@ -1869,6 +1865,15 @@ test('githubReleaseUpdater normalizes repo inputs, enforces HTTPS GitHub downloa
   );
   assert.equal(normalizeGithubRepoSlug(''), '');
   assert.equal(normalizeGithubRepoSlug('not-a-valid-slug'), '');
+  assert.equal(
+    buildDirectLatestApkUrl('https://github.com/sportsfan986/pokescale'),
+    'https://github.com/sportsfan986/pokescale/releases/latest/download/PokeScale.apk'
+  );
+  assert.equal(
+    buildReleasesPageUrl('sportsfan986/pokescale'),
+    'https://github.com/sportsfan986/pokescale/releases/latest'
+  );
+  assert.equal(buildDirectLatestApkUrl('invalid'), '');
 
   assert.equal(
     isTrustedGithubDownloadUrl(
