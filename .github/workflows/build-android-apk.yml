@@ -74,15 +74,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.2.2 --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v1.2.2 PokeScale.apk --repo "${{ github.repository }}" --clobber || \
+          if gh release view v1.2.3 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.2.3 PokeScale.apk --repo "${{ github.repository }}" --clobber || \
               echo "::warning::Could not update GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."
           else
-            gh release create v1.2.2 PokeScale.apk \
+            gh release create v1.2.3 PokeScale.apk \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
               --latest \
-              --title "PokeScale v1.2.2 — Android Release APK (Tall Pokémon Fix + Ignore CP + Fresh Weight Scan)" \
-              --notes "Signed Android Release APK v1.2.2: fixes taller Pokémon scanning (ignores sprite-occluded CP completely, supports whole-meter heights & tall regional forms), masks right-side height during Appraisal, immediately resets cached scans whenever a new weight is detected for 100% fresh scans, and preserves once-per-unique-name auto-paste + main-app toggle. Tap **PokeScale.apk** under Assets below on your Android phone to download and install." || \
+              --title "PokeScale v1.2.3 — Android Release APK (Exact IV Bar Fix + Toxicroak Single Score Fix)" \
+              --notes "Signed Android Release APK v1.2.3: fixes Appraisal IV bar reading on Exeggutor (15/15/13) and Toxicroak (12/15/15) by isolating the left-half IV card from Team Leader jacket colors and bridging anti-aliased segment dividers; recognizes Pokédex TALLEST/SHORTEST/HEAVIEST/LIGHTEST record labels; eliminates duplicate/fabricated Appraisal-first scores while linking same-weight Summary + Appraisal in either order; and preserves CP-ignore, fresh scan reset on new weight, and once-per-unique-name auto-paste." || \
               echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."
           fi

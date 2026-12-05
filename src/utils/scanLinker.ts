@@ -430,14 +430,9 @@ export function applyScannedFrameToLinker(
       baseHeight,
       baseWeight,
       xxlMaxRatio,
-      height: capture.height > 0 ? capture.height : didResetForNewWeight ? 0 : currentInput.height,
-      weight: capture.weight > 0 ? capture.weight : currentInput.weight,
-      sizeClass:
-        capture.sizeClass !== 'Normal'
-          ? capture.sizeClass
-          : didResetForNewWeight
-          ? 'Normal'
-          : currentInput.sizeClass,
+      height: capture.height > 0 ? capture.height : 0,
+      weight: capture.weight > 0 ? capture.weight : 0,
+      sizeClass: capture.sizeClass !== 'Normal' ? capture.sizeClass : 'Normal',
       ivAttack: capture.ivAttack,
       ivDefense: capture.ivDefense,
       ivHp: capture.ivHp,

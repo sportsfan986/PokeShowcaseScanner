@@ -143,6 +143,7 @@ class PokeScaleOverlayService : Service() {
     private var lastCopiedNickname: String = ""
     private var lastAnalyzedSignature: IntArray? = null
     private var lastAnalyzedAtMs: Long = 0L
+    private var wasIvBarsVisibleLastFrame: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -309,6 +310,8 @@ class PokeScaleOverlayService : Service() {
 
                         val vision = recognizeVisionOffline(frameBitmap)
                         val ivBars = AppraisalBarScanner.analyze(frameBitmap, vision.lines)
+                        val newlyOpenedIvBars = ivBars.detected && !wasIvBarsVisibleLastFrame
+                        wasIvBarsVisibleLastFrame = ivBars.detected
 
                         if (vision.fullText.isBlank() && !ivBars.detected) {
                             return@withContext null
@@ -324,13 +327,18 @@ class PokeScaleOverlayService : Service() {
                         )
                         val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
                         val result = scanLinker.processFrame(parsed, namingPrefs, nowMs)
-                        result to scanLinker.didResetForNewWeight
+                        Triple(result, scanLinker.didResetForNewWeight, newlyOpenedIvBars)
                     } finally {
                         frameBitmap.recycle()
                     }
                 } ?: continue
 
-                val (resolvedScan, resetForNewWeight) = activeScan
+                val (resolvedScan, resetForNewWeight, newlyOpenedIvBars) = activeScan
+                if (newlyOpenedIvBars) {
+                    // Pokémon GO animates the 3 IV bars left-to-right over ~300ms when Appraisal opens;
+                    // schedule one immediate follow-up verification scan once the bars finish settling.
+                    mainHandler.postDelayed({ forceNextScan = true }, 350L)
+                }
 
                 if (resetForNewWeight) {
                     lastCopiedNickname = ""
@@ -605,6 +613,19 @@ class PokeScaleOverlayService : Service() {
 
     private fun updateFloatingHudUi(scan: ActivePokemonScan) {
         tvHeaderBadge?.text = "PokeScale · ${scan.stepBadge}"
+        if (scan.heightM <= 0.0 || scan.nickname.isBlank()) {
+            tvNickname?.text = "Close Appraisal"
+            tvScore?.text = "IVs ${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}"
+            val weightPart = if (scan.weightKg > 0.0) {
+                String.format(Locale.US, " · %.2fkg", scan.weightKg)
+            } else {
+                ""
+            }
+            tvMeta?.text = "${scan.speciesName}$weightPart · Close for Height"
+            refreshAutoPasteButtonStyle()
+            return
+        }
+
         tvNickname?.text = scan.nickname
         tvScore?.text = "${scan.score.totalScore} pts"
         val ivTag = if (scan.ivLinked) {

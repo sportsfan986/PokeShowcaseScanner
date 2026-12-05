@@ -26,144 +26,174 @@ export function analyzeAppraisalBarsFromImageData(
     return { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 };
   }
 
-  const startY = Math.floor(height * 0.35);
+  const isPortraitPhone = height / width >= 1.9;
+  const startY = Math.floor(height * (isPortraitPhone ? 0.5 : 0.35));
   const endY = Math.floor(height * 0.96);
-  const minBarWidth = Math.floor(width * 0.22);
-  const maxBarWidth = Math.floor(width * 0.88);
+  const xStart = Math.floor(width * 0.04);
+  const xEnd = isPortraitPhone ? Math.floor(width * 0.525) : Math.floor(width * 0.96);
+  const maxBarStartX = Math.floor(width * 0.28);
+  const minBarWidth = Math.max(40, Math.floor(width * (isPortraitPhone ? 0.26 : 0.21)));
+  const maxBarWidth = Math.floor(width * (isPortraitPhone ? 0.44 : 0.88));
+  const maxDividerGap = Math.max(4, Math.floor(width * 0.013));
 
   interface RowCandidate {
     y: number;
     leftX: number;
     rightX: number;
+    lastFilledX: number;
     filledPixels: number;
+    crimsonPixels: number;
     totalTrackPixels: number;
-    isCrimsonPerfect: boolean;
   }
+
+  const classifyPixel = (r: number, g: number, b: number): number => {
+    // 1 = orange partial IV bar (rejects Spark's yellow jacket via r - g >= 48)
+    if (r >= 198 && g >= 105 && g <= 188 && b <= 105 && r - b >= 105 && r - g >= 48) {
+      return 1;
+    }
+    // 2 = crimson 15-IV max bar
+    if (r >= 190 && g >= 45 && g <= 145 && b >= 60 && b <= 168 && r - g >= 68) {
+      return 2;
+    }
+    // 4 = pure card white divider
+    if (r >= 245 && g >= 245 && b >= 245) {
+      return 4;
+    }
+    // 3 = unfilled neutral gray bar track
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    if (r >= 180 && r <= 245 && g >= 180 && g <= 247 && b >= 180 && b <= 250 && maxC - minC <= 22) {
+      return 3;
+    }
+    // 5 = anti-aliased pastel blend between bar fill/track and white segment divider
+    if (r >= 215 && g >= 120 && b >= 70 && (r >= g || maxC - minC <= 30)) {
+      return 5;
+    }
+    return 0;
+  };
 
   const rowCandidates: RowCandidate[] = [];
 
   for (let y = startY; y < endY; y++) {
-    let bestSpanStart = -1;
-    let bestSpanEnd = -1;
-    let bestFilled = 0;
-    let bestTotal = 0;
-    let bestCrimson = 0;
+    let best: RowCandidate | null = null;
 
     let curStart = -1;
     let curEnd = -1;
+    let curLastFilled = -1;
     let curFilled = 0;
-    let curTotal = 0;
     let curCrimson = 0;
-    let gapCount = 0;
+    let curTrack = 0;
+    let dividerGap = 0;
 
-    for (let x = Math.floor(width * 0.04); x < Math.floor(width * 0.96); x++) {
+    const flushCurrent = () => {
+      if (curStart !== -1 && curEnd >= curStart) {
+        const spanW = curEnd - curStart + 1;
+        if (spanW >= minBarWidth && spanW <= maxBarWidth && curTrack >= spanW * 0.78) {
+          const cand: RowCandidate = {
+            y,
+            leftX: curStart,
+            rightX: curEnd,
+            lastFilledX: curLastFilled,
+            filledPixels: curFilled,
+            crimsonPixels: curCrimson,
+            totalTrackPixels: spanW,
+          };
+          if (!best || cand.totalTrackPixels > best.totalTrackPixels) {
+            best = cand;
+          }
+        }
+      }
+      curStart = -1;
+      curEnd = -1;
+      curLastFilled = -1;
+      curFilled = 0;
+      curCrimson = 0;
+      curTrack = 0;
+      dividerGap = 0;
+    };
+
+    for (let x = xStart; x < xEnd; x++) {
       const idx = (y * width + x) * 4;
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-
-      const isOrangeFill = r >= 195 && g >= 110 && g <= 195 && b <= 95 && r - b >= 110;
-      const isCrimsonFill = r >= 195 && g >= 50 && g <= 135 && b >= 65 && b <= 165 && r - g >= 75;
-      const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const isTrackGray =
-        r >= 180 && r <= 245 && g >= 184 && g <= 247 && b >= 188 && b <= 251 && maxC - minC <= 22;
-      const isDividerWhite = r >= 245 && g >= 245 && b >= 245;
-
-      if (isOrangeFill || isCrimsonFill || isTrackGray) {
+      const pk = classifyPixel(data[idx], data[idx + 1], data[idx + 2]);
+      if (pk === 1 || pk === 2 || pk === 3) {
         if (curStart === -1) {
+          if (x > maxBarStartX) continue;
           curStart = x;
         }
         curEnd = x;
-        curTotal++;
-        if (isOrangeFill || isCrimsonFill) {
+        curTrack += 1 + dividerGap;
+        dividerGap = 0;
+        if (pk === 1 || pk === 2) {
           curFilled++;
-          if (isCrimsonFill) curCrimson++;
+          curLastFilled = x;
+          if (pk === 2) curCrimson++;
         }
-        gapCount = 0;
-      } else if (curStart !== -1 && isDividerWhite && gapCount <= Math.max(3, Math.floor(width * 0.015))) {
-        // White segment divider at 5/15 and 10/15 inside the appraisal bar
-        gapCount++;
-        curTotal++;
+      } else if (pk === 4 || pk === 5) {
+        if (curStart !== -1 && dividerGap < maxDividerGap) {
+          dividerGap++;
+        } else if (curStart !== -1) {
+          flushCurrent();
+        }
       } else {
-        if (curStart !== -1) {
-          const span = curEnd - curStart + 1;
-          if (span >= minBarWidth && span <= maxBarWidth && curTotal > bestTotal) {
-            bestSpanStart = curStart;
-            bestSpanEnd = curEnd;
-            bestFilled = curFilled;
-            bestTotal = curTotal;
-            bestCrimson = curCrimson;
-          }
-          curStart = -1;
-          curEnd = -1;
-          curFilled = 0;
-          curTotal = 0;
-          curCrimson = 0;
-          gapCount = 0;
+        if (curStart !== -1 && dividerGap < 2) {
+          dividerGap++;
+        } else if (curStart !== -1) {
+          flushCurrent();
         }
       }
     }
+    flushCurrent();
 
-    if (curStart !== -1) {
-      const span = curEnd - curStart + 1;
-      if (span >= minBarWidth && span <= maxBarWidth && curTotal > bestTotal) {
-        bestSpanStart = curStart;
-        bestSpanEnd = curEnd;
-        bestFilled = curFilled;
-        bestTotal = curTotal;
-        bestCrimson = curCrimson;
-      }
-    }
-
-    if (bestSpanStart !== -1 && bestTotal >= minBarWidth * 0.8) {
-      rowCandidates.push({
-        y,
-        leftX: bestSpanStart,
-        rightX: bestSpanEnd,
-        filledPixels: bestFilled,
-        totalTrackPixels: bestSpanEnd - bestSpanStart + 1,
-        isCrimsonPerfect: bestCrimson > bestTotal * 0.65,
-      });
+    if (best) {
+      rowCandidates.push(best);
     }
   }
 
-  if (rowCandidates.length < 3) {
+  if (rowCandidates.length < 6) {
     return { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 };
   }
 
-  // Group contiguous y rows into horizontal bar clusters
   interface BarCluster {
     minY: number;
     maxY: number;
+    midY: number;
     leftX: number;
+    rightX: number;
+    lastFilledX: number;
+    filledPixels: number;
+    crimsonPixels: number;
     widthPx: number;
-    ratio: number;
-    isCrimsonPerfect: boolean;
   }
+
+  const medianInt = (vals: number[]): number => {
+    const sorted = [...vals].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
 
   const clusters: BarCluster[] = [];
   let batch: RowCandidate[] = [rowCandidates[0]];
 
   const flushBatch = (rows: RowCandidate[]) => {
     if (rows.length < 2) return;
-    // Use median row in the bar cluster to avoid anti-aliased top/bottom edges
-    const mid = rows[Math.floor(rows.length / 2)];
-    const ratio = mid.totalTrackPixels > 0 ? mid.filledPixels / mid.totalTrackPixels : 0;
+    const medLeft = medianInt(rows.map((r) => r.leftX));
+    const medRight = medianInt(rows.map((r) => r.rightX));
     clusters.push({
       minY: rows[0].y,
       maxY: rows[rows.length - 1].y,
-      leftX: mid.leftX,
-      widthPx: mid.totalTrackPixels,
-      ratio,
-      isCrimsonPerfect: mid.isCrimsonPerfect,
+      midY: rows[Math.floor(rows.length / 2)].y,
+      leftX: medLeft,
+      rightX: medRight,
+      lastFilledX: medianInt(rows.map((r) => r.lastFilledX)),
+      filledPixels: medianInt(rows.map((r) => r.filledPixels)),
+      crimsonPixels: medianInt(rows.map((r) => r.crimsonPixels)),
+      widthPx: medRight - medLeft + 1,
     });
   };
 
   for (let i = 1; i < rowCandidates.length; i++) {
     const prev = rowCandidates[i - 1];
     const cur = rowCandidates[i];
-    if (cur.y - prev.y <= 3 && Math.abs(cur.leftX - prev.leftX) <= width * 0.08) {
+    if (cur.y - prev.y <= 4 && Math.abs(cur.leftX - batch[0].leftX) <= Math.max(12, width * 0.04)) {
       batch.push(cur);
     } else {
       flushBatch(batch);
@@ -176,7 +206,6 @@ export function analyzeAppraisalBarsFromImageData(
     return { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 };
   }
 
-  // Find a triplet of vertically aligned bars with matching leftX & widthPx and even vertical spacing
   for (let i = 0; i <= clusters.length - 3; i++) {
     const c1 = clusters[i];
     const c2 = clusters[i + 1];
@@ -186,17 +215,25 @@ export function analyzeAppraisalBarsFromImageData(
       Math.abs(c1.leftX - c2.leftX) <= width * 0.05 &&
       Math.abs(c2.leftX - c3.leftX) <= width * 0.05;
     const alignedWidth =
-      Math.abs(c1.widthPx - c2.widthPx) <= width * 0.08 &&
-      Math.abs(c2.widthPx - c3.widthPx) <= width * 0.08;
-    const gap1 = c2.minY - c1.maxY;
-    const gap2 = c3.minY - c2.maxY;
-    const evenSpacing = gap1 > 4 && gap2 > 4 && Math.abs(gap1 - gap2) <= height * 0.06;
+      Math.abs(c1.widthPx - c2.widthPx) <= width * 0.07 &&
+      Math.abs(c2.widthPx - c3.widthPx) <= width * 0.07;
+    const gap1 = c2.midY - c1.midY;
+    const gap2 = c3.midY - c2.midY;
+    const evenSpacing =
+      gap1 > 8 && gap2 > 8 && Math.abs(gap1 - gap2) <= Math.max(18, gap1 * 0.4);
 
     if (alignedLeft && alignedWidth && evenSpacing) {
-      const toIv = (c: BarCluster) => {
-        if (c.isCrimsonPerfect) return 15;
-        return Math.min(15, Math.max(0, Math.round(c.ratio * 15)));
+      const consensusLeft = medianInt([c1.leftX, c2.leftX, c3.leftX]);
+      const consensusRight = medianInt([c1.rightX, c2.rightX, c3.rightX]);
+      const consensusWidth = Math.max(1, consensusRight - consensusLeft + 1);
+
+      const toIv = (c: BarCluster): number => {
+        if (c.filledPixels <= 1 || c.lastFilledX < consensusLeft) return 0;
+        if (c.crimsonPixels >= Math.max(4, Math.floor(c.filledPixels * 0.55))) return 15;
+        const span = Math.max(0, c.lastFilledX - consensusLeft + 1);
+        return Math.min(14, Math.max(1, Math.round((span / consensusWidth) * 15)));
       };
+
       return {
         detected: true,
         ivAttack: toIv(c1),
@@ -249,13 +286,13 @@ export function parsePokemonScreenshotText(
 
   // 3. Detect Appraisal overlay / Team Leader occlusion on right-side Height column:
   //    Spark/Blanche/Candela stands on the right, clipping "0.46m" -> "46m" and "HEIGHT" -> "GHT".
-  const hasIntactWeightLabel = /\bWEIGHT\b/i.test(unitText);
-  const hasIntactHeightLabel = /\bHEIGHT\b/i.test(unitText);
-  const hasSummaryBottomControls = /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK)\b/i.test(
-    unitText
-  );
+  //    Note: Pokémon GO replaces HEIGHT with TALLEST/SHORTEST and WEIGHT with HEAVIEST/LIGHTEST on size records!
+  const hasIntactWeightLabel = /\b(?:WEIGHT|HEAVIEST|LIGHTEST)\b/i.test(unitText);
+  const hasIntactHeightLabel = /\b(?:HEIGHT|TALLEST|SHORTEST)\b/i.test(unitText);
+  const hasSummaryBottomControls =
+    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK|POWER\s+UP)\b/i.test(unitText);
   const hasLeaderAppraisalSpeech =
-    /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny)\b/i.test(
+    /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny|caught\s+on)\b/i.test(
       unitText
     );
   const shouldMaskAppraisalHeight =

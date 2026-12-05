@@ -101,13 +101,15 @@ object ShowcaseEngine {
         PokemonSpeciesEntry(321, "Wailord", 14.5, 398.0, 1.5, 2.0),
         PokemonSpeciesEntry(384, "Rayquaza", 7.0, 206.5, 1.5, 2.0),
         PokemonSpeciesEntry(445, "Garchomp", 1.9, 95.0, 1.5, 1.75),
+        PokemonSpeciesEntry(454, "Toxicroak", 1.3, 44.4, 1.5, 1.55),
         PokemonSpeciesEntry(710, "Pumpkaboo (Super)", 0.8, 15.0, 1.5, 1.75),
         PokemonSpeciesEntry(722, "Rowlet", 0.3, 1.5, 1.5, 1.55),
         PokemonSpeciesEntry(797, "Celesteela", 9.2, 999.9, 1.5, 2.0)
     )
 
     private val uiStopWords = setOf(
-        "weight", "height", "power", "candy", "stardust", "evolve",
+        "weight", "height", "tallest", "shortest", "heaviest", "lightest",
+        "power", "candy", "stardust", "evolve", "lucky", "mighty",
         "attack", "defense", "defence", "normal", "appraise", "purify",
         "charged", "fast", "transfer", "favorite", "trainer", "caught",
         "pokemon", "pokémon", "overall", "stats", "colossal", "whopper",
@@ -378,8 +380,9 @@ object ShowcaseEngine {
         RegexOption.IGNORE_CASE
     )
 
-    private val intactHeightLabelRegex = Regex("\\bHEIGHT\\b", RegexOption.IGNORE_CASE)
-    private val intactWeightLabelRegex = Regex("\\bWEIGHT\\b", RegexOption.IGNORE_CASE)
+    // Pokémon GO replaces HEIGHT with TALLEST/SHORTEST and WEIGHT with HEAVIEST/LIGHTEST on Pokédex size records
+    private val intactHeightLabelRegex = Regex("\\b(?:HEIGHT|TALLEST|SHORTEST)\\b", RegexOption.IGNORE_CASE)
+    private val intactWeightLabelRegex = Regex("\\b(?:WEIGHT|HEAVIEST|LIGHTEST)\\b", RegexOption.IGNORE_CASE)
 
     // Detects Team Leader Appraisal intro/outro speech bubble even before the 3 IV bars appear
     private val appraisalDialogueRegex = Regex(
@@ -387,9 +390,9 @@ object ShowcaseEngine {
         RegexOption.IGNORE_CASE
     )
 
-    // Summary-only lower controls that are always covered by Team Leader + Appraisal card during Appraisal
+    // Summary-only controls that are covered by the Appraisal card + Team Leader during Appraisal
     private val summaryBottomControlsRegex = Regex(
-        "\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|NEW\\s*ATTACK)\\b",
+        "\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|NEW\\s*ATTACK|POWER\\s+UP)\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -825,6 +828,8 @@ class TwoStepScanLinker {
     private var lastSeenWeightKg: Double = 0.0
     private var pendingSummary: ParsedFrameResult? = null
     private var pendingSummaryAtMs: Long = 0L
+    private var pendingAppraisal: ParsedFrameResult? = null
+    private var pendingAppraisalAtMs: Long = 0L
     private var currentActive: ActivePokemonScan? = null
 
     @Volatile
@@ -842,6 +847,7 @@ class TwoStepScanLinker {
         if (parsed.weightKg > 0.0) {
             if (lastSeenWeightKg > 0.0 && abs(parsed.weightKg - lastSeenWeightKg) > 0.01) {
                 pendingSummary = null
+                pendingAppraisal = null
                 currentActive = null
                 didResetForNewWeight = true
             }
@@ -857,7 +863,7 @@ class TwoStepScanLinker {
         // Height is masked out; never overwrite pendingSummary's exact height!
         if (isAppraisalIntroWithoutBars) {
             val active = currentActive ?: return null
-            if (!active.ivLinked) {
+            if (!active.ivLinked && active.heightM > 0.0) {
                 return active.copy(stepBadge = "Tap Screen for IV Bars")
             }
             return active
@@ -868,8 +874,7 @@ class TwoStepScanLinker {
         }
 
         if (isSummaryFrame) {
-            // Only keep linked IVs if user just closed Appraisal back onto the EXACT same Summary
-            // (same weight within ±0.01 kg, same height within ±0.01 m, and no species conflict).
+            // 1. Keep linked IVs if trainer just closed Appraisal back onto the EXACT same Summary
             val existing = currentActive
             if (existing != null && existing.ivLinked && isExactSameSummaryAfterAppraisal(existing, parsed)) {
                 val refreshedNick = ShowcaseEngine.formatShowcaseNickname(
@@ -883,10 +888,27 @@ class TwoStepScanLinker {
                 return updated
             }
 
-            // Always compute a fresh Summary scan (never carry cached IVs across Pokémon!)
             pendingSummary = parsed
             pendingSummaryAtMs = nowMs
 
+            // 2. If trainer scanned Appraisal FIRST on this exact weight (e.g. swiped while Appraisal was open)
+            //    and just closed Appraisal onto Summary, link those exact IVs immediately!
+            val waitingApp = pendingAppraisal
+            if (waitingApp != null && (nowMs - pendingAppraisalAtMs) <= 90_000L && canLinkByWeight(parsed, waitingApp)) {
+                pendingAppraisal = null
+                val badge = formatWeightLinkBadge(parsed, waitingApp)
+                val linkedFromAppraisalFirst = buildActiveScan(
+                    summary = parsed,
+                    appraisal = waitingApp,
+                    ivLinked = true,
+                    badge = badge,
+                    config = config
+                )
+                currentActive = linkedFromAppraisalFirst
+                return linkedFromAppraisalFirst
+            }
+
+            // 3. Normal Step 1 Summary scan
             val freshSummaryScan = buildActiveScan(
                 summary = parsed,
                 appraisal = null,
@@ -901,6 +923,7 @@ class TwoStepScanLinker {
         // Step 2: Appraisal IV Bars Frame (Height is masked out; CP is ignored; match via Weight!)
         val sum = pendingSummary
         if (sum != null && (nowMs - pendingSummaryAtMs) <= 90_000L && canLinkByWeight(sum, parsed)) {
+            pendingAppraisal = null
             val badge = formatWeightLinkBadge(sum, parsed)
             val built = buildActiveScan(
                 summary = sum,
@@ -913,22 +936,38 @@ class TwoStepScanLinker {
             return built
         }
 
-        // Appraisal opened without a matching Summary -> show fresh unlinked IV readout
-        val partial = buildActiveScan(
-            summary = parsed,
-            appraisal = parsed,
+        // Appraisal opened BEFORE Summary (e.g. trainer swiped while Appraisal was open):
+        // Save pendingAppraisal for this weight and prompt to Close Appraisal WITHOUT fabricating a fake height/score!
+        pendingAppraisal = parsed
+        pendingAppraisalAtMs = nowMs
+        val sp = parsed.matchedSpecies
+        val speciesName = sp?.name ?: parsed.speciesName.ifEmpty { "Pokemon" }
+        val waitingForHeight = ActivePokemonScan(
+            speciesName = speciesName,
+            cp = null,
+            baseHeight = sp?.baseHeight ?: 1.0,
+            baseWeight = sp?.baseWeight ?: 10.0,
+            xxlMaxRatio = sp?.xxlMaxRatio ?: 1.75,
+            heightM = 0.0,
+            weightKg = parsed.weightKg,
+            sizeClass = parsed.sizeClass,
+            ivAttack = parsed.ivAttack,
+            ivDefense = parsed.ivDefense,
+            ivHp = parsed.ivHp,
             ivLinked = false,
-            badge = "IVs Read · Close Appraisal",
-            config = config
+            stepBadge = "IVs ${parsed.ivAttack}/${parsed.ivDefense}/${parsed.ivHp} · Close Appraisal",
+            score = ShowcaseScoreResult(0, 0, 0, 0, 0, 0, 0),
+            nickname = ""
         )
-        currentActive = partial
-        return partial
+        currentActive = waitingForHeight
+        return waitingForHeight
     }
 
     private fun isExactSameSummaryAfterAppraisal(
         active: ActivePokemonScan,
         summary: ParsedFrameResult
     ): Boolean {
+        if (active.heightM <= 0.0) return false
         if (abs(active.weightKg - summary.weightKg) > 0.01) return false
         if (abs(active.heightM - summary.heightM) > 0.01) return false
         val sumBase = summary.matchedSpecies?.baseSpeciesName ?: summary.speciesName.substringBefore(" (").trim()
@@ -940,13 +979,13 @@ class TwoStepScanLinker {
     }
 
     /**
-     * Matches Step 1 (Summary) and Step 2 (Appraisal) using Weight (plus Species if visible),
+     * Matches Summary and Appraisal using Weight (plus Species if visible),
      * completely ignoring CP and masking Appraisal height!
      */
     private fun canLinkByWeight(summary: ParsedFrameResult, appraisal: ParsedFrameResult): Boolean {
         if (summary.heightM <= 0.0 || summary.weightKg <= 0.0) return false
 
-        // 1. Weight check (if visible on Appraisal — new weight already wiped pendingSummary above!)
+        // 1. Weight check (if visible on Appraisal — new weight already wiped pending state above!)
         if (appraisal.weightKg > 0.0 && abs(summary.weightKg - appraisal.weightKg) > 0.02) {
             return false
         }
@@ -984,8 +1023,7 @@ class TwoStepScanLinker {
         val baseH = sp?.baseHeight ?: 1.0
         val baseW = sp?.baseWeight ?: 10.0
         val k = sp?.xxlMaxRatio ?: 1.75
-        // Always take height strictly from Summary (Appraisal height is masked out!)
-        val h = if (summary.heightM > 0.0) summary.heightM else baseH * 1.55
+        val h = summary.heightM
         val w = if (summary.weightKg > 0.0) {
             summary.weightKg
         } else if (appraisal != null && appraisal.weightKg > 0.0) {

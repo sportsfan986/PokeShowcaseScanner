@@ -689,8 +689,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
-  assert.ok(appGradle.includes('versionCode = 5'));
-  assert.ok(appGradle.includes('versionName = "1.2.2"'));
+  assert.ok(appGradle.includes('versionCode = 6'));
+  assert.ok(appGradle.includes('versionName = "1.2.3"'));
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
@@ -698,10 +698,24 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(workflow.includes('assembleRelease'));
   assert.ok(workflow.includes('contents: write'));
-  assert.ok(workflow.includes('gh release create v1.2.2'));
+  assert.ok(workflow.includes('gh release create v1.2.3'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
+
+  const barScannerKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(barScannerKt.includes('0.525'));
+  assert.ok(barScannerKt.includes('coerceIn(1, 14)'));
+  assert.ok(barScannerKt.includes('(r - g) >= 48'));
+  assert.ok(showcaseKt.includes('TALLEST|SHORTEST'));
+  assert.ok(showcaseKt.includes('pendingAppraisal'));
+  assert.ok(!showcaseKt.includes('baseH * 1.55'));
 });
 
 test('parsePokemonScreenshotText handles CP thousands commas, adjacent 0.79mXXL badge, CANDY XL exclusion, and evolved species over base CANDY', () => {
@@ -958,6 +972,301 @@ test('Taller Pokémon: ignores sprite-occluded CP mismatches, resolves whole-met
   assert.equal(freshOnix.nextInput.weight, 318.5);
   assert.equal(freshOnix.nextInput.ivAttack, 10);
   assert.equal(freshOnix.nextLinkState.statusKind, 'awaiting-appraisal');
+});
+
+test('Real phone pixel IV bar regression: reads 12/15/15 on Toxicroak screenshot (1080p & 768p) and 15/15/13 on Alolan Exeggutor without Team Leader color bleed', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const zlib = await import('node:zlib');
+
+  const decodePng = (
+    filePath: string
+  ): { width: number; height: number; rgba: Uint8ClampedArray } => {
+    const buf = fs.readFileSync(filePath);
+    let pos = 8;
+    let width = 0;
+    let height = 0;
+    let colorType = 0;
+    const idats: Buffer[] = [];
+    while (pos < buf.length) {
+      const len = buf.readUInt32BE(pos);
+      const type = buf.toString('ascii', pos + 4, pos + 8);
+      const chunk = buf.subarray(pos + 8, pos + 8 + len);
+      if (type === 'IHDR') {
+        width = chunk.readUInt32BE(0);
+        height = chunk.readUInt32BE(4);
+        colorType = chunk[9];
+      } else if (type === 'IDAT') {
+        idats.push(chunk);
+      } else if (type === 'IEND') {
+        break;
+      }
+      pos += 12 + len;
+    }
+    const raw = zlib.inflateSync(Buffer.concat(idats));
+    const bpp = colorType === 6 ? 4 : 3;
+    const stride = width * bpp;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    let inOff = 0;
+    const prevRow = new Uint8Array(stride);
+    const curRow = new Uint8Array(stride);
+    const paeth = (a: number, b: number, c: number) => {
+      const p = a + b - c;
+      const pa = Math.abs(p - a);
+      const pb = Math.abs(p - b);
+      const pc = Math.abs(p - c);
+      return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+    };
+    for (let y = 0; y < height; y++) {
+      const filter = raw[inOff++];
+      for (let i = 0; i < stride; i++) {
+        const x = raw[inOff++];
+        const a = i >= bpp ? curRow[i - bpp] : 0;
+        const b = prevRow[i];
+        const c = i >= bpp ? prevRow[i - bpp] : 0;
+        const recon =
+          filter === 1
+            ? a
+            : filter === 2
+            ? b
+            : filter === 3
+            ? (a + b) >> 1
+            : filter === 4
+            ? paeth(a, b, c)
+            : 0;
+        curRow[i] = (x + recon) & 0xff;
+      }
+      prevRow.set(curRow);
+      for (let x = 0; x < width; x++) {
+        const o = (y * width + x) * 4;
+        rgba[o] = curRow[x * bpp];
+        rgba[o + 1] = curRow[x * bpp + 1];
+        rgba[o + 2] = curRow[x * bpp + 2];
+        rgba[o + 3] = 255;
+      }
+    }
+    return { width, height, rgba };
+  };
+
+  const resizeBilinear = (
+    src: { width: number; height: number; rgba: Uint8ClampedArray },
+    dstW: number,
+    dstH: number
+  ) => {
+    const dst = new Uint8ClampedArray(dstW * dstH * 4);
+    for (let y = 0; y < dstH; y++) {
+      const sy = (y + 0.5) * (src.height / dstH) - 0.5;
+      const y0 = Math.max(0, Math.floor(sy));
+      const y1 = Math.min(src.height - 1, y0 + 1);
+      const wy = sy - y0;
+      for (let x = 0; x < dstW; x++) {
+        const sx = (x + 0.5) * (src.width / dstW) - 0.5;
+        const x0 = Math.max(0, Math.floor(sx));
+        const x1 = Math.min(src.width - 1, x0 + 1);
+        const wx = sx - x0;
+        const o = (y * dstW + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const v00 = src.rgba[(y0 * src.width + x0) * 4 + c];
+          const v01 = src.rgba[(y0 * src.width + x1) * 4 + c];
+          const v10 = src.rgba[(y1 * src.width + x0) * 4 + c];
+          const v11 = src.rgba[(y1 * src.width + x1) * 4 + c];
+          dst[o + c] = Math.round(
+            (v00 * (1 - wx) + v01 * wx) * (1 - wy) + (v10 * (1 - wx) + v11 * wx) * wy
+          );
+        }
+        dst[o + 3] = 255;
+      }
+    }
+    return { width: dstW, height: dstH, rgba: dst };
+  };
+
+  const toxPath = path.join(
+    process.cwd(),
+    'public/assets/aistudio/Screenshot_20261204-204056_4fc62bb8.png'
+  );
+  const tox1080 = decodePng(toxPath);
+  const tox1080Res = analyzeAppraisalBarsFromImageData(tox1080.rgba, tox1080.width, tox1080.height);
+  assert.deepEqual(tox1080Res, { detected: true, ivAttack: 12, ivDefense: 15, ivHp: 15 });
+
+  // Verify downscaled 768x1664 MediaProjection resolution matches 12/15/15 identically
+  const tox768 = resizeBilinear(tox1080, 768, 1664);
+  const tox768Res = analyzeAppraisalBarsFromImageData(tox768.rgba, tox768.width, tox768.height);
+  assert.deepEqual(tox768Res, { detected: true, ivAttack: 12, ivDefense: 15, ivHp: 15 });
+
+  // Construct Alolan Exeggutor 15/15/13 on real 1080x2342 card with Spark's bright orange hoodie at x >= 554
+  const exeggRgba = new Uint8ClampedArray(tox1080.rgba);
+  for (let dy = 0; dy < 24; dy++) {
+    for (let x = 120; x <= 510; x++) {
+      const src = ((1902 + dy) * 1080 + x) * 4;
+      const dst = ((1803 + dy) * 1080 + x) * 4;
+      exeggRgba[dst] = tox1080.rgba[src];
+      exeggRgba[dst + 1] = tox1080.rgba[src + 1];
+      exeggRgba[dst + 2] = tox1080.rgba[src + 2];
+    }
+    for (let x = 128; x <= 502; x++) {
+      const dst = ((2002 + Math.min(dy, 20)) * 1080 + x) * 4;
+      if ((x >= 250 && x <= 253) || (x >= 375 && x <= 378)) {
+        exeggRgba[dst] = 255;
+        exeggRgba[dst + 1] = 255;
+        exeggRgba[dst + 2] = 255;
+      } else if (x <= 452) {
+        exeggRgba[dst] = 242;
+        exeggRgba[dst + 1] = 166;
+        exeggRgba[dst + 2] = 75;
+      } else {
+        exeggRgba[dst] = 226;
+        exeggRgba[dst + 1] = 226;
+        exeggRgba[dst + 2] = 224;
+      }
+    }
+    for (let x = 554; x <= 900; x++) {
+      const dst = ((2002 + Math.min(dy, 20)) * 1080 + x) * 4;
+      exeggRgba[dst] = 242;
+      exeggRgba[dst + 1] = 166;
+      exeggRgba[dst + 2] = 75;
+    }
+  }
+  const exegg1080Res = analyzeAppraisalBarsFromImageData(exeggRgba, 1080, 2342);
+  assert.deepEqual(exegg1080Res, { detected: true, ivAttack: 15, ivDefense: 15, ivHp: 13 });
+
+  const exegg768 = resizeBilinear({ width: 1080, height: 2342, rgba: exeggRgba }, 768, 1664);
+  const exegg768Res = analyzeAppraisalBarsFromImageData(exegg768.rgba, exegg768.width, exegg768.height);
+  assert.deepEqual(exegg768Res, { detected: true, ivAttack: 15, ivDefense: 15, ivHp: 13 });
+
+  // Verify Alolan Exeggutor (20.13m, 718.69kg, XXL, 15/15/13) scores 1068 pts (X1068Exeggut), not 1070
+  const exeggSummary = parsePokemonScreenshotText(
+    `CP 2  2
+     Exeggutor
+     718.69kg   XXL 20.13m
+     WEIGHT   GRASS / DRAGON   HEIGHT
+     POWER UP`,
+    POKEMON_SPECIES
+  );
+  assert.equal(exeggSummary.speciesName, 'Exeggutor (Alolan)');
+  const exeggStep1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    {
+      speciesName: 'Snorlax',
+      baseHeight: 2.1,
+      baseWeight: 460,
+      xxlMaxRatio: 1.75,
+      height: 3.6,
+      weight: 950,
+      sizeClass: 'XXL',
+      ivAttack: 10,
+      ivDefense: 10,
+      ivHp: 10,
+    },
+    exeggSummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  const exeggAppraisal = parsePokemonScreenshotText(
+    `CP 2  2
+     Exeggutor
+     718.69kg   XXL m
+     WEIGHT   GRASS / DRA
+     Attack
+     Defense
+     HP
+     This Exeggutor was caught on 12/1/2026 around Olathe, Kansas, United States.`,
+    POKEMON_SPECIES,
+    exegg1080Res
+  );
+  const exeggStep2 = applyScannedFrameToLinker(
+    exeggStep1.nextLinkState,
+    exeggStep1.nextInput,
+    exeggAppraisal,
+    POKEMON_SPECIES,
+    { now: 2000 }
+  );
+  assert.equal(exeggStep2.completedFullPokemon, true);
+  assert.equal(exeggStep2.nextInput.ivHp, 13);
+  assert.equal(calculateShowcaseScore(exeggStep2.nextInput).totalScore, 1068);
+});
+
+test('Toxicroak TALLEST record label + Appraisal-first swipe never fabricates a second score and links via 57.43kg weight to 1105 pts (X1105Toxicro)', () => {
+  const initialInput: ScanInput = {
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 3.6,
+    weight: 950,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+
+  // 1. Trainer swipes onto Toxicroak while Appraisal is open (57.43kg, 12/15/15 IV bars, height occluded)
+  const toxAppraisal = parsePokemonScreenshotText(
+    `Toxicroak
+     LUCKY POKÉMON
+     57.43kg   XXL 98m
+     WEIGHT
+     Attack
+     Defense
+     HP
+     caught on 9/15/2024 around United States.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 12, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(toxAppraisal.speciesName, 'Toxicroak');
+  assert.equal(toxAppraisal.height, 0); // Clipped "98m" masked on Appraisal!
+  assert.equal(toxAppraisal.weight, 57.43);
+
+  let queue: ScrollQueueEntry[] = [];
+  const appFirst = applyScannedFrameToScrollQueue(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    queue,
+    toxAppraisal,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  // Must NOT fabricate a fake height or add a bogus 945-pt Normal Toxicroak entry!
+  assert.equal(appFirst.nextInput.height, 0);
+  assert.equal(appFirst.nextQueue.length, 0);
+  assert.equal(appFirst.nextLinkState.statusKind, 'awaiting-summary');
+
+  // 2. Trainer closes Appraisal onto Toxicroak Summary (with gold "TALLEST" record label instead of "HEIGHT"!)
+  const toxSummary = parsePokemonScreenshotText(
+    `Toxicroak
+     LUCKY POKÉMON
+     78 / 78 HP
+     57.43kg   XXL 1.98m
+     WEIGHT   POISON / FIGHTING   TALLEST
+     1,790 CROAGUNK CANDY   252 CROAGUNK CANDY XL`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(toxSummary.speciesName, 'Toxicroak');
+  assert.equal(toxSummary.height, 1.98); // "TALLEST" recognized as intact height label!
+  assert.equal(toxSummary.weight, 57.43);
+  assert.equal(toxSummary.sizeClass, 'XXL');
+
+  const linkedAfterClose = applyScannedFrameToScrollQueue(
+    appFirst.nextLinkState,
+    appFirst.nextInput,
+    appFirst.nextQueue,
+    toxSummary,
+    POKEMON_SPECIES,
+    { now: 9000 }
+  );
+  queue = linkedAfterClose.nextQueue;
+  assert.equal(linkedAfterClose.completedFullPokemon, true);
+  assert.equal(linkedAfterClose.nextLinkState.isLinked, true);
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].ivStatus, 'linked');
+  assert.equal(queue[0].score.totalScore, 1105);
+  const nick = formatShowcaseNickname(
+    queue[0].input.speciesName,
+    queue[0].input.sizeClass,
+    queue[0].score.totalScore,
+    DEFAULT_NAMING_CONFIG
+  );
+  assert.equal(nick.text, 'X1105Toxicro');
 });
 
 
