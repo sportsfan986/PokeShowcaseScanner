@@ -40,6 +40,7 @@ import androidx.core.content.IntentCompat
 import app.pokescale.scanner.MainActivity
 import app.pokescale.scanner.engine.ActivePokemonScan
 import app.pokescale.scanner.engine.AppraisalBarScanner
+import app.pokescale.scanner.engine.OcrLineBox
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.engine.TwoStepScanLinker
@@ -65,10 +66,12 @@ import kotlin.math.max
 /**
  * CalcyIV / PokéGenie-style Real-Time Screen Scanner & Floating HUD Service.
  *
- * - Captures Pokémon GO frames continuously via `MediaProjection` + `VirtualDisplay` + `ImageReader`.
- * - Runs 100% offline on-device OCR (Google ML Kit Latin v2) + pixel IV bar geometry (`0-15`).
- * - Auto-links Step 1 (Summary weight + height + XXL) and Step 2 (Appraisal IVs + height) as you scroll.
- * - Auto-copies `X####Name` to clipboard AND feeds `PokeScalePasteAccessibilityService` for instant auto-paste!
+ * Engineered for Android 14+ Single-App MediaProjection ("Share one app" -> Pokémon GO):
+ * - No HUD masking is applied because single-app capture records ONLY Pokémon GO's window buffer.
+ * - Dynamically adapts `VirtualDisplay` + `ImageReader` on `onCapturedContentResize` so single-app
+ *   frames have zero letterboxing or aspect-ratio distortion.
+ * - Runs 100% offline on-device OCR (Google ML Kit Latin) + label-anchored pixel IV bar scanning (`0-15`).
+ * - Links Step 1 (Summary) + Step 2 (Appraisal) in real time and feeds `PokeScalePasteAccessibilityService`.
  */
 class PokeScaleOverlayService : Service() {
 
@@ -86,6 +89,11 @@ class PokeScaleOverlayService : Service() {
             private set
     }
 
+    private data class VisionScanOutput(
+        val fullText: String,
+        val lines: List<OcrLineBox>
+    )
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var scanLoopJob: Job? = null
 
@@ -100,10 +108,19 @@ class PokeScaleOverlayService : Service() {
     private var btnAutoPasteToggle: TextView? = null
     private var btnPasteNow: TextView? = null
 
+    private val readerLock = Any()
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var activeCaptureWidth: Int = 0
+    private var activeCaptureHeight: Int = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var isTargetAppVisible: Boolean = true
+
+    @Volatile
+    private var forceNextScan: Boolean = true
 
     private val textRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -112,7 +129,8 @@ class PokeScaleOverlayService : Service() {
     private lateinit var speciesCatalog: List<PokemonSpeciesEntry>
 
     private var lastCopiedNickname: String = ""
-    private var previousSignature: IntArray? = null
+    private var lastAnalyzedSignature: IntArray? = null
+    private var lastAnalyzedAtMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -150,10 +168,21 @@ class PokeScaleOverlayService : Service() {
         if (Settings.canDrawOverlays(this)) {
             ensureFloatingHudAttached()
         }
+        forceNextScan = true
         startRealtimeScanLoop()
         isRunning = true
 
         return START_NOT_STICKY
+    }
+
+    private fun computeScaledDimensions(rawWidth: Int, rawHeight: Int): Pair<Int, Int> {
+        val safeW = max(240, rawWidth)
+        val safeH = max(240, rawHeight)
+        // Scale to ~720px width for crisp <45ms ML Kit OCR + accurate IV bar geometry
+        val scale = if (safeW > 768) 768f / safeW.toFloat() else 1f
+        val scaledW = max(320, ((safeW * scale).toInt() / 2) * 2)
+        val scaledH = max(320, ((safeH * scale).toInt() / 2) * 2)
+        return scaledW to scaledH
     }
 
     private fun startMediaProjectionCapture(resultCode: Int, resultData: Intent) {
@@ -162,69 +191,123 @@ class PokeScaleOverlayService : Service() {
         val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val projection = mpManager.getMediaProjection(resultCode, resultData) ?: return
         mediaProjection = projection
+        isTargetAppVisible = true
 
-        // Android 14 requirement: registerCallback MUST be called before createVirtualDisplay
+        // Android 14+ requirement: registerCallback MUST be called before createVirtualDisplay.
+        // Also handles Single-App Screen Sharing window resize & visibility events seamlessly!
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 stopSelf()
             }
+
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                if (width <= 0 || height <= 0) return
+                resizeSingleAppCapture(width, height)
+            }
+
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                isTargetAppVisible = isVisible
+                if (isVisible) {
+                    forceNextScan = true
+                }
+            }
         }, mainHandler)
 
         val metrics = resources.displayMetrics
-        // Scale to ~720p width for crisp <45ms ML Kit OCR + IV bar measurement without battery drain
-        val scale = if (metrics.widthPixels > 720) 720f / metrics.widthPixels.toFloat() else 1f
-        val captureW = max(360, ((metrics.widthPixels * scale).toInt() / 2) * 2)
-        val captureH = max(640, ((metrics.heightPixels * scale).toInt() / 2) * 2)
+        val (captureW, captureH) = computeScaledDimensions(metrics.widthPixels, metrics.heightPixels)
         val densityDpi = metrics.densityDpi
 
-        val reader = ImageReader.newInstance(captureW, captureH, PixelFormat.RGBA_8888, 2)
-        imageReader = reader
+        synchronized(readerLock) {
+            val reader = ImageReader.newInstance(captureW, captureH, PixelFormat.RGBA_8888, 2)
+            imageReader = reader
+            activeCaptureWidth = captureW
+            activeCaptureHeight = captureH
 
-        virtualDisplay = projection.createVirtualDisplay(
-            "PokeScaleRealtimeScanner",
-            captureW,
-            captureH,
-            densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
-            mainHandler
-        )
+            virtualDisplay = projection.createVirtualDisplay(
+                "PokeScaleRealtimeScanner",
+                captureW,
+                captureH,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                mainHandler
+            )
+        }
+    }
+
+    private fun resizeSingleAppCapture(contentWidth: Int, contentHeight: Int) {
+        val (newW, newH) = computeScaledDimensions(contentWidth, contentHeight)
+        if (newW == activeCaptureWidth && newH == activeCaptureHeight) return
+
+        val densityDpi = resources.displayMetrics.densityDpi
+        synchronized(readerLock) {
+            val vd = virtualDisplay ?: return
+            val oldReader = imageReader
+            val newReader = ImageReader.newInstance(newW, newH, PixelFormat.RGBA_8888, 2)
+            imageReader = newReader
+            activeCaptureWidth = newW
+            activeCaptureHeight = newH
+            try {
+                vd.resize(newW, newH, densityDpi)
+                vd.setSurface(newReader.surface)
+            } catch (_: Exception) {
+            }
+            try {
+                oldReader?.close()
+            } catch (_: Exception) {
+            }
+            forceNextScan = true
+        }
     }
 
     private fun startRealtimeScanLoop() {
         scanLoopJob?.cancel()
         scanLoopJob = serviceScope.launch {
             while (isActive) {
-                delay(650L)
+                delay(500L)
+                if (!isTargetAppVisible) continue
+
                 val frameBitmap = captureLatestBitmap() ?: continue
+                val nowMs = System.currentTimeMillis()
+                val shouldForce = forceNextScan || (nowMs - lastAnalyzedAtMs) >= 1800L
 
                 val activeScan = withContext(Dispatchers.Default) {
-                    val sig = AppraisalBarScanner.computeFrameSignature(frameBitmap)
-                    val delta = AppraisalBarScanner.signatureDelta(previousSignature, sig)
-                    previousSignature = sig
+                    try {
+                        val sig = AppraisalBarScanner.computeFrameSignature(frameBitmap)
+                        val delta = AppraisalBarScanner.signatureDelta(lastAnalyzedSignature, sig)
 
-                    // Skip re-running OCR when screen hasn't changed (~0% idle CPU while viewing same screen)
-                    if (delta < 2.2) {
+                        // Only skip when frame is genuinely identical AND within the 1.8s heartbeat window.
+                        // Never overwrite lastAnalyzedSignature on skipped frames so gradual transitions
+                        // (such as Pokémon GO's white Appraisal card sliding over Summary) are always caught!
+                        if (!shouldForce && delta < 0.65) {
+                            return@withContext null
+                        }
+
+                        lastAnalyzedSignature = sig
+                        lastAnalyzedAtMs = nowMs
+                        forceNextScan = false
+
+                        val vision = recognizeVisionOffline(frameBitmap)
+                        val ivBars = AppraisalBarScanner.analyze(frameBitmap, vision.lines)
+
+                        if (vision.fullText.isBlank() && !ivBars.detected) {
+                            return@withContext null
+                        }
+
+                        val parsed = ShowcaseEngine.parsePokemonScreenshotText(
+                            rawText = vision.fullText,
+                            catalog = speciesCatalog,
+                            appraisal = ivBars,
+                            ocrLines = vision.lines,
+                            frameWidth = frameBitmap.width,
+                            frameHeight = frameBitmap.height
+                        )
+                        val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
+                        scanLinker.processFrame(parsed, namingPrefs, nowMs)
+                    } finally {
                         frameBitmap.recycle()
-                        return@withContext null
                     }
-
-                    val ivBars = AppraisalBarScanner.analyze(frameBitmap)
-                    val ocrText = recognizeTextOffline(frameBitmap)
-                    frameBitmap.recycle()
-
-                    if (ocrText.isBlank() && !ivBars.detected) {
-                        return@withContext null
-                    }
-
-                    val parsed = ShowcaseEngine.parsePokemonScreenshotText(
-                        rawText = ocrText,
-                        catalog = speciesCatalog,
-                        appraisal = ivBars
-                    )
-                    val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
-                    scanLinker.processFrame(parsed, namingPrefs)
                 }
 
                 if (activeScan != null) {
@@ -235,48 +318,69 @@ class PokeScaleOverlayService : Service() {
     }
 
     private fun captureLatestBitmap(): Bitmap? {
-        val reader = imageReader ?: return null
-        val image = try {
-            reader.acquireLatestImage()
-        } catch (_: Exception) {
-            null
-        } ?: return null
+        synchronized(readerLock) {
+            val reader = imageReader ?: return null
+            val image = try {
+                reader.acquireLatestImage()
+            } catch (_: Exception) {
+                null
+            } ?: return null
 
-        return try {
-            val width = image.width
-            val height = image.height
-            val plane = image.planes[0]
-            val buffer = plane.buffer
-            val pixelStride = plane.pixelStride
-            val rowStride = plane.rowStride
-            val rowPadding = rowStride - pixelStride * width
+            return try {
+                val width = image.width
+                val height = image.height
+                val plane = image.planes[0]
+                val buffer = plane.buffer
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val rowPadding = rowStride - pixelStride * width
 
-            val paddedWidth = width + rowPadding / pixelStride
-            val rawBitmap = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-            rawBitmap.copyPixelsFromBuffer(buffer)
-            if (paddedWidth == width) {
-                rawBitmap
-            } else {
-                val cropped = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
-                rawBitmap.recycle()
-                cropped
+                val paddedWidth = width + rowPadding / pixelStride
+                val rawBitmap = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+                rawBitmap.copyPixelsFromBuffer(buffer)
+                if (paddedWidth == width) {
+                    rawBitmap
+                } else {
+                    val cropped = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
+                    rawBitmap.recycle()
+                    cropped
+                }
+            } catch (_: Exception) {
+                null
+            } finally {
+                image.close()
             }
-        } catch (_: Exception) {
-            null
-        } finally {
-            image.close()
         }
     }
 
-    private suspend fun recognizeTextOffline(bitmap: Bitmap): String =
+    private suspend fun recognizeVisionOffline(bitmap: Bitmap): VisionScanOutput =
         suspendCancellableCoroutine { cont ->
             val inputImage = InputImage.fromBitmap(bitmap, 0)
             textRecognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
-                    if (cont.isActive) cont.resume(visionText.text)
+                    if (cont.isActive) {
+                        val extractedLines = ArrayList<OcrLineBox>()
+                        for (block in visionText.textBlocks) {
+                            for (line in block.lines) {
+                                val box = line.boundingBox
+                                if (box != null && line.text.isNotBlank()) {
+                                    extractedLines.add(
+                                        OcrLineBox(
+                                            text = line.text,
+                                            left = box.left,
+                                            top = box.top,
+                                            right = box.right,
+                                            bottom = box.bottom
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        cont.resume(VisionScanOutput(visionText.text, extractedLines))
+                    }
                 }
                 .addOnFailureListener {
-                    if (cont.isActive) cont.resume("")
+                    if (cont.isActive) cont.resume(VisionScanOutput("", emptyList()))
                 }
         }
 
@@ -331,11 +435,15 @@ class PokeScaleOverlayService : Service() {
         topRow.addView(headerLabel)
         topRow.addView(closeBtn)
 
-        // Main Readout Row: X1008Jigglyp   1,008 pts
+        // Main Readout Row: X1008Jigglyp   1,008 pts (tap to force immediate rescan)
         val mainRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
             setPadding(0, dp(4), 0, dp(2))
+            setOnClickListener {
+                forceNextScan = true
+                tvHeaderBadge?.text = "PokeScale · Rescanning…"
+            }
         }
         val nickView = TextView(this).apply {
             text = "Waiting…"
@@ -355,7 +463,7 @@ class PokeScaleOverlayService : Service() {
 
         // Sub-metadata line
         val metaView = TextView(this).apply {
-            text = "Open Pokémon GO Summary or Appraisal"
+            text = "Single-App Live Scan · Tap readout to rescan"
             setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.MONOSPACE
@@ -466,7 +574,7 @@ class PokeScaleOverlayService : Service() {
         }
         tvMeta?.text = String.format(
             Locale.US,
-            "%s (%s) · %.2fm · %.1fkg · %s",
+            "%s (%s) · %.2fm · %.2fkg · %s",
             scan.speciesName,
             scan.sizeClass,
             scan.heightM,
@@ -542,7 +650,7 @@ class PokeScaleOverlayService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("PokeScale Real-Time Scanner Active")
-            .setContentText("Scrolling Pokémon GO · Auto-copy & Auto-paste ready")
+            .setContentText("Single-app Pokémon GO scan · Auto-copy & Auto-paste ready")
             .setContentIntent(openIntent)
             .addAction(0, "Stop Overlay", stopIntent)
             .setOngoing(true)
@@ -557,11 +665,24 @@ class PokeScaleOverlayService : Service() {
         ).toInt()
 
     private fun teardownCapture() {
-        virtualDisplay?.release()
-        virtualDisplay = null
-        imageReader?.close()
-        imageReader = null
-        mediaProjection?.stop()
+        synchronized(readerLock) {
+            try {
+                virtualDisplay?.release()
+            } catch (_: Exception) {
+            }
+            virtualDisplay = null
+            try {
+                imageReader?.close()
+            } catch (_: Exception) {
+            }
+            imageReader = null
+            activeCaptureWidth = 0
+            activeCaptureHeight = 0
+        }
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+        }
         mediaProjection = null
     }
 

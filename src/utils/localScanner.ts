@@ -224,59 +224,67 @@ export function parsePokemonScreenshotText(
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // 1. Extract CP (e.g. "CP 2941" or "CP2941")
+  // 1. Extract CP (e.g. "CP 2,941", "CP 2941", or "CP418")
   let cp: number | undefined;
-  const cpMatch = /\bCP\s*(\d{2,5})\b/i.exec(normalized);
+  const cpMatch = /\bCP\s*(\d{1,2},\d{3}|\d{2,5})\b/i.exec(normalized);
   if (cpMatch) {
-    cp = Number(cpMatch[1]);
+    cp = Number(cpMatch[1].replace(/,/g, ''));
   }
+
+  // Convert European decimal commas only immediately before m/kg (e.g. "0,79 m" -> "0.79 m")
+  const unitText = normalized.replace(
+    /(\d),(\d{1,2})(?=\s*(?:m|kg)(?![a-z])|\s*m\s*(?:XXL|XXS|XL|XS))/gi,
+    '$1.$2'
+  );
 
   // 2. Extract Weight in kg (e.g. "1,048.4 kg", "8.01 kg", ".95 kg")
   let weight = 0;
   const weightMatches = [
-    ...normalized.matchAll(/(?:(\d{1,4}(?:,\d{3})*(?:\.\d{1,3})?|\.\d{1,3}))\s*kg\b/gi),
+    ...unitText.matchAll(/(?:(\d{1,4}(?:,\d{3})*(?:\.\d{1,3})?|\.\d{1,3}))\s*kg\b/gi),
   ];
   if (weightMatches.length > 0) {
     const rawVal = weightMatches[0][1].replace(/,/g, '');
     weight = Number(rawVal) || 0;
   }
 
-  // 3. Extract Height in m (avoiding "km" or "kg", supporting "3.82 m", "0.79 m", ".79 m")
+  // 3. Extract Height in m (supporting "3.82 m", "0.79 m", ".79 m", and adjacent "0.79mXXL")
   let height = 0;
   const heightMatches = [
-    ...normalized.matchAll(/(?:(\d{1,3}\.\d{1,3}|\.\d{1,3}))\s*m(?![a-z])/gi),
-    ...normalized.matchAll(/(\d{1,3})\s*m\b(?![a-z])/gi),
+    ...unitText.matchAll(
+      /(?:(\d{1,3}\.\d{1,3}|\.\d{1,3}))\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|(?![a-z]))/gi
+    ),
+    ...unitText.matchAll(/(\d{1,2})\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|\b(?![a-z]))/gi),
   ];
   if (heightMatches.length > 0) {
     height = Number(heightMatches[0][1]) || 0;
   }
 
-  // 4. Detect Explicit Size Badge (XXL, XXS, XL, XS)
+  // 4. Detect Explicit Size Badge (strip "<NAME> CANDY (XL)" and "CANDY XL" first so level 31+ screens never false-trigger XL)
+  const candyStrippedText = unitText
+    .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.-]+\s+CANDY(?:\s*XL)?\b/gi, ' ')
+    .replace(/\b(?:CANDY\s*XL|XL\s*CANDY)\b/gi, ' ');
   let explicitSize: SizeClass | null = null;
-  if (/\bXXL\b/i.test(normalized)) {
-    explicitSize = 'XXL';
-  } else if (/\bXXS\b/i.test(normalized)) {
-    explicitSize = 'XXS';
-  } else if (/\bXL\b/i.test(normalized)) {
-    explicitSize = 'XL';
-  } else if (/\bXS\b/i.test(normalized)) {
-    explicitSize = 'XS';
+  const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(candyStrippedText);
+  if (badgeMatch) {
+    explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
   }
 
-  // 5. Match Species Name against the local 1,148+ species catalog
+  // 5. Match Species Name against the local 1,148+ species catalog (prefer non-candy lines first, then full text fallback)
   let matchedSpecies: PokemonSpecies | undefined;
-
-  // Check exact case-insensitive substring match (longest name first so "Exeggutor (Alolan)" or "Mr. Mime" wins)
-  const lowerText = normalized.toLowerCase();
+  const candyStrippedLower = candyStrippedText.toLowerCase();
+  const lowerText = unitText.toLowerCase();
   const sortedByLen = [...catalog].sort((a, b) => b.name.length - a.name.length);
-  for (const sp of sortedByLen) {
-    const spLower = sp.name.toLowerCase();
-    if (spLower.length >= 3) {
-      const escaped = spLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`, 'i');
-      if (re.test(lowerText)) {
-        matchedSpecies = sp;
-        break;
+  for (const targetHaystack of [candyStrippedLower, lowerText]) {
+    if (matchedSpecies) break;
+    for (const sp of sortedByLen) {
+      const spLower = sp.name.toLowerCase();
+      if (spLower.length >= 3) {
+        const escaped = spLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`, 'i');
+        if (re.test(targetHaystack)) {
+          matchedSpecies = sp;
+          break;
+        }
       }
     }
   }

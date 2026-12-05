@@ -630,6 +630,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(overlayKt.includes('registerCallback'));
   assert.ok(overlayKt.includes('TYPE_APPLICATION_OVERLAY'));
 
+  assert.ok(overlayKt.includes('onCapturedContentResize'));
+  assert.ok(overlayKt.includes('onCapturedContentVisibilityChanged'));
+  assert.ok(!overlayKt.includes('maskHud'));
+
   const pasteKt = fs.readFileSync(
     path.join(
       root,
@@ -638,8 +642,15 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'utf8'
   );
   assert.ok(pasteKt.includes('ACTION_SET_TEXT'));
+  assert.ok(pasteKt.includes('ACTION_SET_SELECTION'));
   assert.ok(pasteKt.includes('ACTION_PASTE'));
   assert.ok(pasteKt.includes('com.nianticlabs.pokemongo'));
+
+  const a11yXml = fs.readFileSync(
+    path.join(root, 'android/app/src/main/res/xml/accessibility_service_config.xml'),
+    'utf8'
+  );
+  assert.ok(a11yXml.includes('flagRetrieveInteractiveWindows'));
 
   const showcaseKt = fs.readFileSync(
     path.join(
@@ -649,6 +660,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'utf8'
   );
   assert.ok(!showcaseKt.includes('uppercaseChar() +'));
+  assert.ok(showcaseKt.includes('candyXlPhraseRegex'));
 
   const appGradle = fs.readFileSync(
     path.join(root, 'android/app/build.gradle.kts'),
@@ -658,6 +670,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
+  assert.ok(appGradle.includes('versionName = "1.1.0"'));
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
@@ -665,10 +678,38 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(workflow.includes('assembleRelease'));
   assert.ok(workflow.includes('contents: write'));
-  assert.ok(workflow.includes('gh release create'));
+  assert.ok(workflow.includes('gh release create v1.1.0'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
+});
+
+test('parsePokemonScreenshotText handles CP thousands commas, adjacent 0.79mXXL badge, CANDY XL exclusion, and evolved species over base CANDY', () => {
+  const mukScreen = `
+    CP 2,415
+    Muk
+    48.20 kg   1.92mXXL
+    WEIGHT     HEIGHT
+    GRIMER CANDY   GRIMER CANDY XL
+  `;
+  const parsedMuk = parsePokemonScreenshotText(mukScreen, POKEMON_SPECIES);
+  assert.equal(parsedMuk.speciesName, 'Muk');
+  assert.equal(parsedMuk.cp, 2415);
+  assert.equal(parsedMuk.height, 1.92);
+  assert.equal(parsedMuk.weight, 48.2);
+  assert.equal(parsedMuk.sizeClass, 'XXL');
+
+  // Normal-sized Pokémon with "CANDY XL" on screen must NOT be misclassified as XL
+  const normalPika = `
+    CP 612
+    Pikachu
+    6.0 kg   0.40 m
+    WEIGHT   HEIGHT
+    PIKACHU CANDY   CANDY XL
+  `;
+  const parsedPika = parsePokemonScreenshotText(normalPika, POKEMON_SPECIES);
+  assert.equal(parsedPika.speciesName, 'Pikachu');
+  assert.equal(parsedPika.sizeClass, 'Normal');
 });
 
 

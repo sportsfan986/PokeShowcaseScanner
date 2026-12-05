@@ -1,14 +1,36 @@
 package app.pokescale.scanner.engine
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 100% On-Device Pixel Geometry Scanner for Pokémon GO Appraisal IV Bars (Attack / Defense / HP 0-15)
- * plus ultra-lightweight 24x24 luma frame-change detection so OCR only runs when the screen settles.
+ * Spatial OCR line bounding box captured from on-device ML Kit Text Recognition.
+ */
+data class OcrLineBox(
+    val text: String,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    val centerX: Float get() = (left + right) * 0.5f
+    val centerY: Float get() = (top + bottom) * 0.5f
+    val height: Int get() = max(1, bottom - top)
+}
+
+/**
+ * 100% On-Device Pixel Geometry Scanner for Pokémon GO Appraisal IV Bars (Attack / Defense / HP 0-15).
+ *
+ * Optimized for Android 14+ Single-App Screen Share Mode (no overlay HUD masking needed):
+ * 1. Auto-detects non-black content bounds in case single-app projection briefly pads edges.
+ * 2. Uses ML Kit `ATTACK` / `DEFENSE` / `HP` label bounding boxes when present to locate the exact
+ *    3 stat bar strips, with full pure-pixel geometric fallback.
+ * 3. Bridges Pokémon GO's two white 5/15 and 10/15 segment dividers and measures horizontal fill span
+ *    (`lastFilledX - barLeft + 1`) + crimson-pink `15/15` bar color so 0-15 IVs never under-count.
  */
 object AppraisalBarScanner {
 
@@ -19,22 +41,97 @@ object AppraisalBarScanner {
         val ivHp: Int
     )
 
-    private data class BarRow(
+    data class ContentBounds(
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int
+    ) {
+        val width: Int get() = max(1, right - left)
+        val height: Int get() = max(1, bottom - top)
+    }
+
+    private data class BarSpan(
         val y: Int,
         val left: Int,
-        val totalWidth: Int,
-        val filledWidth: Int
-    )
+        val right: Int,
+        val lastFilledX: Int,
+        val filledPixels: Int,
+        val crimsonPixels: Int,
+        val trackPixels: Int
+    ) {
+        val totalWidth: Int get() = right - left + 1
 
-    fun computeFrameSignature(bitmap: Bitmap, grid: Int = 24): IntArray {
-        val sig = IntArray(grid * grid)
+        fun toIvValue(referenceLeft: Int = left, referenceWidth: Double = totalWidth.toDouble()): Int {
+            if (filledPixels <= 1 || lastFilledX < referenceLeft) return 0
+            if (crimsonPixels >= max(4, (filledPixels * 0.48).toInt())) return 15
+            val span = (lastFilledX - referenceLeft + 1).coerceAtLeast(0).toDouble()
+            val denom = max(1.0, referenceWidth)
+            return ((span / denom) * 15.0).roundToInt().coerceIn(0, 15)
+        }
+    }
+
+    /**
+     * Detects active Pokémon GO viewport bounds inside [bitmap], trimming pure-black letterbox/pillarbox
+     * bars if single-app projection is mid-resize.
+     */
+    fun findContentBounds(bitmap: Bitmap): ContentBounds {
         val w = bitmap.width
         val h = bitmap.height
-        if (w <= 0 || h <= 0) return sig
+        if (w < 64 || h < 64) return ContentBounds(0, 0, w, h)
+
+        val midX = w / 2
+        val midY = h / 2
+
+        var left = 0
+        while (left < w / 4 && isPureBlack(bitmap.getPixel(left, midY)) && isPureBlack(bitmap.getPixel(left, h / 3))) {
+            left += 2
+        }
+        var right = w - 1
+        while (right > (w * 3) / 4 && isPureBlack(bitmap.getPixel(right, midY)) && isPureBlack(bitmap.getPixel(right, h / 3))) {
+            right -= 2
+        }
+        var top = 0
+        while (top < h / 5 && isPureBlack(bitmap.getPixel(midX, top)) && isPureBlack(bitmap.getPixel(w / 3, top))) {
+            top += 2
+        }
+        var bottom = h - 1
+        while (bottom > (h * 4) / 5 && isPureBlack(bitmap.getPixel(midX, bottom)) && isPureBlack(bitmap.getPixel(w / 3, bottom))) {
+            bottom -= 2
+        }
+
+        return if (right - left >= w / 2 && bottom - top >= h / 2) {
+            ContentBounds(left, top, right + 1, bottom + 1)
+        } else {
+            ContentBounds(0, 0, w, h)
+        }
+    }
+
+    private fun isPureBlack(argb: Int): Boolean {
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        return r <= 6 && g <= 6 && b <= 6
+    }
+
+    /**
+     * Computes a 32x32 luma signature over the Pokémon GO info & card region (8%..95% height)
+     * so opening the Appraisal overlay on top of the Summary card always registers a clear delta.
+     */
+    fun computeFrameSignature(bitmap: Bitmap, grid: Int = 32): IntArray {
+        val sig = IntArray(grid * grid)
+        val bounds = findContentBounds(bitmap)
+        val w = bounds.width
+        val h = bounds.height
+        if (w <= 8 || h <= 8) return sig
+
+        val yTop = bounds.top + (h * 0.08).toInt()
+        val ySpan = max(1, (h * 0.87).toInt())
+
         for (gy in 0 until grid) {
-            val py = min(h - 1, (gy * h) / grid)
+            val py = (yTop + (gy * ySpan) / grid).coerceIn(0, bitmap.height - 1)
             for (gx in 0 until grid) {
-                val px = min(w - 1, (gx * w) / grid)
+                val px = (bounds.left + (gx * w) / grid).coerceIn(0, bitmap.width - 1)
                 val c = bitmap.getPixel(px, py)
                 val r = (c shr 16) and 0xFF
                 val g = (c shr 8) and 0xFF
@@ -54,134 +151,318 @@ object AppraisalBarScanner {
         return sum.toDouble() / b.size.toDouble()
     }
 
-    fun analyze(bitmap: Bitmap): Result {
-        val width = bitmap.width
-        val height = bitmap.height
-        if (width < 120 || height < 120) {
+    fun analyze(bitmap: Bitmap, ocrLines: List<OcrLineBox> = emptyList()): Result {
+        if (bitmap.width < 100 || bitmap.height < 100) {
             return Result(false, 10, 10, 10)
         }
+        val bounds = findContentBounds(bitmap)
 
-        val yStart = (height * 0.35).toInt()
-        val yEnd = (height * 0.94).toInt()
-        val xStart = (width * 0.05).toInt()
-        val xEnd = (width * 0.90).toInt()
-        val minBarWidth = max(48, (width * 0.24).toInt())
-        val maxBarWidth = (width * 0.76).toInt()
+        // 1. Try ML Kit label-anchored bar measurement first when ATTACK / DEFENSE / HP labels are visible
+        if (ocrLines.isNotEmpty()) {
+            analyzeUsingLabelAnchors(bitmap, bounds, ocrLines)?.let { anchored ->
+                if (anchored.detected) return anchored
+            }
+        }
 
-        val rowPixels = IntArray(width)
-        val candidates = ArrayList<BarRow>()
+        // 2. Pure pixel-geometry scan across lower 65% of Pokémon GO viewport
+        return analyzePureGeometry(bitmap, bounds)
+    }
+
+    private fun analyzeUsingLabelAnchors(
+        bitmap: Bitmap,
+        bounds: ContentBounds,
+        ocrLines: List<OcrLineBox>
+    ): Result? {
+        val minY = bounds.top + (bounds.height * 0.38).toInt()
+        var atkBox: OcrLineBox? = null
+        var defBox: OcrLineBox? = null
+        var hpBox: OcrLineBox? = null
+
+        for (line in ocrLines) {
+            if (line.top < minY) continue
+            val cleaned = line.text.trim().uppercase()
+            when {
+                (cleaned == "ATTACK" || cleaned.startsWith("ATTACK ")) && !cleaned.contains("FAST") && !cleaned.contains("CHARGED") && !cleaned.contains("NEW") -> {
+                    if (atkBox == null || line.top > atkBox.top) atkBox = line
+                }
+                cleaned == "DEFENSE" || cleaned == "DEFENCE" || cleaned.startsWith("DEFENSE ") -> {
+                    if (defBox == null || line.top > defBox.top) defBox = line
+                }
+                cleaned == "HP" -> {
+                    if (hpBox == null || line.top > hpBox.top) hpBox = line
+                }
+            }
+        }
+
+        val a = atkBox ?: return null
+        val d = defBox ?: return null
+        val h = hpBox ?: return null
+
+        // Labels must be stacked in order Attack -> Defense -> HP with aligned left margins
+        if (!(a.bottom < d.top && d.bottom < h.top)) return null
+        if (abs(a.left - d.left) > bounds.width * 0.12 || abs(d.left - h.left) > bounds.width * 0.12) {
+            return null
+        }
+
+        val step1 = d.top - a.bottom
+        val step2 = h.top - d.bottom
+        val searchBandH = max(12, min((bounds.height * 0.06).toInt(), max(step1, step2)))
+
+        val xSearchStart = max(bounds.left + 4, min(a.left, min(d.left, h.left)) - (bounds.width * 0.04).toInt())
+        val xSearchEnd = min(bounds.right - 4, bounds.left + (bounds.width * 0.95).toInt())
+        val minBarW = max(44, (bounds.width * 0.20).toInt())
+        val maxBarW = (bounds.width * 0.88).toInt()
+
+        val bar1 = scanBandForBestBar(bitmap, Rect(xSearchStart, a.bottom + 1, xSearchEnd, min(d.top - 1, a.bottom + searchBandH)), minBarW, maxBarW)
+        val bar2 = scanBandForBestBar(bitmap, Rect(xSearchStart, d.bottom + 1, xSearchEnd, min(h.top - 1, d.bottom + searchBandH)), minBarW, maxBarW)
+        val bar3 = scanBandForBestBar(bitmap, Rect(xSearchStart, h.bottom + 1, xSearchEnd, min(bounds.bottom - 4, h.bottom + searchBandH)), minBarW, maxBarW)
+
+        if (bar1 == null || bar2 == null || bar3 == null) return null
+
+        val consensusLeft = min(bar1.left, min(bar2.left, bar3.left))
+        val consensusRight = max(bar1.right, max(bar2.right, bar3.right))
+        val consensusWidth = (consensusRight - consensusLeft + 1).toDouble()
+        if (consensusWidth < minBarW) return null
+
+        return Result(
+            detected = true,
+            ivAttack = bar1.toIvValue(consensusLeft, consensusWidth),
+            ivDefense = bar2.toIvValue(consensusLeft, consensusWidth),
+            ivHp = bar3.toIvValue(consensusLeft, consensusWidth)
+        )
+    }
+
+    private fun scanBandForBestBar(
+        bitmap: Bitmap,
+        region: Rect,
+        minBarWidth: Int,
+        maxBarWidth: Int
+    ): BarSpan? {
+        if (region.bottom <= region.top || region.right <= region.left) return null
+        val rowWidth = bitmap.width
+        val rowPixels = IntArray(rowWidth)
+        val maxDividerGap = max(8, ((region.right - region.left) * 0.035).toInt())
+        val rows = ArrayList<BarSpan>()
+
+        for (y in region.top.coerceAtLeast(0) until region.bottom.coerceAtMost(bitmap.height)) {
+            bitmap.getPixels(rowPixels, 0, rowWidth, 0, y, rowWidth, 1)
+            scanRowForBestSpan(
+                rowPixels = rowPixels,
+                y = y,
+                xStart = region.left.coerceAtLeast(0),
+                xEnd = region.right.coerceAtMost(rowWidth),
+                minBarWidth = minBarWidth,
+                maxBarWidth = maxBarWidth,
+                maxDividerGap = maxDividerGap
+            )?.let { rows.add(it) }
+        }
+
+        if (rows.isEmpty()) return null
+        return mergeCluster(rows)
+    }
+
+    private fun analyzePureGeometry(bitmap: Bitmap, bounds: ContentBounds): Result {
+        val yStart = bounds.top + (bounds.height * 0.34).toInt()
+        val yEnd = min(bitmap.height, bounds.top + (bounds.height * 0.96).toInt())
+        val xStart = max(0, bounds.left + (bounds.width * 0.04).toInt())
+        val xEnd = min(bitmap.width, bounds.left + (bounds.width * 0.95).toInt())
+        val minBarWidth = max(44, (bounds.width * 0.21).toInt())
+        val maxBarWidth = (bounds.width * 0.88).toInt()
+        val maxDividerGap = max(8, (bounds.width * 0.03).toInt())
+
+        val rowPixels = IntArray(bitmap.width)
+        val candidates = ArrayList<BarSpan>()
 
         for (y in yStart until yEnd) {
-            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
-            var bestRow: BarRow? = null
-            var x = xStart
-            while (x < xEnd) {
-                val kind = classifyPixel(rowPixels[x])
-                if (kind == 0) {
-                    x++
-                    continue
-                }
-                val segStart = x
-                var filledCount = 0
-                var emptyCount = 0
-                var gap = 0
-                while (x < xEnd && gap <= 6) {
-                    val pk = classifyPixel(rowPixels[x])
-                    if (pk == 1 || pk == 2) {
-                        filledCount++
-                        gap = 0
-                    } else if (pk == 3) {
-                        emptyCount++
-                        gap = 0
-                    } else {
-                        gap++
-                    }
-                    x++
-                }
-                val segEnd = x - gap
-                val totalW = segEnd - segStart
-                if (totalW in minBarWidth..maxBarWidth && (filledCount + emptyCount) > totalW * 0.72) {
-                    val candidate = BarRow(y, segStart, totalW, min(totalW, filledCount))
-                    if (bestRow == null || candidate.totalWidth > bestRow.totalWidth) {
-                        bestRow = candidate
-                    }
-                }
-            }
-            if (bestRow != null) {
-                candidates.add(bestRow)
-            }
+            bitmap.getPixels(rowPixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+            scanRowForBestSpan(
+                rowPixels = rowPixels,
+                y = y,
+                xStart = xStart,
+                xEnd = xEnd,
+                minBarWidth = minBarWidth,
+                maxBarWidth = maxBarWidth,
+                maxDividerGap = maxDividerGap
+            )?.let { candidates.add(it) }
         }
 
         if (candidates.size < 3) {
             return Result(false, 10, 10, 10)
         }
 
-        // Cluster adjacent scanlines into distinct horizontal bars
-        val merged = ArrayList<BarRow>()
+        val merged = ArrayList<BarSpan>()
         var cluster = mutableListOf(candidates[0])
         for (i in 1 until candidates.size) {
             val prev = candidates[i - 1]
             val cur = candidates[i]
-            if (cur.y - prev.y <= 5 && abs(cur.left - prev.left) <= 18) {
+            if (cur.y - prev.y <= 4 && abs(cur.left - prev.left) <= max(18, (bounds.width * 0.06).toInt())) {
                 cluster.add(cur)
             } else {
-                if (cluster.size >= 2) merged.add(averageCluster(cluster))
+                if (cluster.size >= 2) merged.add(mergeCluster(cluster))
                 cluster = mutableListOf(cur)
             }
         }
-        if (cluster.size >= 2) merged.add(averageCluster(cluster))
+        if (cluster.size >= 2) merged.add(mergeCluster(cluster))
 
         if (merged.size < 3) {
             return Result(false, 10, 10, 10)
         }
 
+        val leftTol = max(18, (bounds.width * 0.05).toInt())
+        val widthTol = max(26, (bounds.width * 0.08).toInt())
+
         for (i in 0..(merged.size - 3)) {
             val b1 = merged[i]
             val b2 = merged[i + 1]
             val b3 = merged[i + 2]
-            val leftAligned = abs(b1.left - b2.left) <= 18 && abs(b2.left - b3.left) <= 18
-            val widthAligned = abs(b1.totalWidth - b2.totalWidth) <= 26 && abs(b2.totalWidth - b3.totalWidth) <= 26
+            val leftAligned = abs(b1.left - b2.left) <= leftTol && abs(b2.left - b3.left) <= leftTol
+            val widthAligned = abs(b1.totalWidth - b2.totalWidth) <= widthTol &&
+                abs(b2.totalWidth - b3.totalWidth) <= widthTol
             val gap1 = b2.y - b1.y
             val gap2 = b3.y - b2.y
-            val spacingAligned = gap1 > 10 && gap2 > 10 && abs(gap1 - gap2) <= max(18.0, gap1 * 0.45).toInt()
+            val spacingAligned = gap1 > 8 && gap2 > 8 && abs(gap1 - gap2) <= max(20, (gap1 * 0.50).toInt())
 
             if (leftAligned && widthAligned && spacingAligned) {
-                val avgW = (b1.totalWidth + b2.totalWidth + b3.totalWidth) / 3.0
-                val atk = ((b1.filledWidth / avgW) * 15.0).roundToInt().coerceIn(0, 15)
-                val def = ((b2.filledWidth / avgW) * 15.0).roundToInt().coerceIn(0, 15)
-                val hp = ((b3.filledWidth / avgW) * 15.0).roundToInt().coerceIn(0, 15)
-                return Result(true, atk, def, hp)
+                val consensusLeft = min(b1.left, min(b2.left, b3.left))
+                val consensusRight = max(b1.right, max(b2.right, b3.right))
+                val consensusWidth = (consensusRight - consensusLeft + 1).toDouble()
+                return Result(
+                    detected = true,
+                    ivAttack = b1.toIvValue(consensusLeft, consensusWidth),
+                    ivDefense = b2.toIvValue(consensusLeft, consensusWidth),
+                    ivHp = b3.toIvValue(consensusLeft, consensusWidth)
+                )
             }
         }
 
         return Result(false, 10, 10, 10)
     }
 
-    private fun averageCluster(rows: List<BarRow>): BarRow {
+    private fun scanRowForBestSpan(
+        rowPixels: IntArray,
+        y: Int,
+        xStart: Int,
+        xEnd: Int,
+        minBarWidth: Int,
+        maxBarWidth: Int,
+        maxDividerGap: Int
+    ): BarSpan? {
+        var best: BarSpan? = null
+
+        var curStart = -1
+        var curEnd = -1
+        var curLastFilled = -1
+        var curFilled = 0
+        var curCrimson = 0
+        var curTrack = 0
+        var dividerGap = 0
+
+        fun flushCurrent() {
+            if (curStart != -1 && curEnd >= curStart) {
+                val spanW = curEnd - curStart + 1
+                if (spanW in minBarWidth..maxBarWidth && curTrack >= spanW * 0.72) {
+                    val candidate = BarSpan(
+                        y = y,
+                        left = curStart,
+                        right = curEnd,
+                        lastFilledX = curLastFilled,
+                        filledPixels = curFilled,
+                        crimsonPixels = curCrimson,
+                        trackPixels = curTrack
+                    )
+                    if (best == null || candidate.totalWidth > best!!.totalWidth) {
+                        best = candidate
+                    }
+                }
+            }
+            curStart = -1
+            curEnd = -1
+            curLastFilled = -1
+            curFilled = 0
+            curCrimson = 0
+            curTrack = 0
+            dividerGap = 0
+        }
+
+        for (x in xStart until xEnd) {
+            val pk = classifyPixel(rowPixels[x])
+            when (pk) {
+                1, 2, 3 -> {
+                    if (curStart == -1) curStart = x
+                    curEnd = x
+                    curTrack += 1 + dividerGap
+                    dividerGap = 0
+                    if (pk == 1 || pk == 2) {
+                        curFilled++
+                        curLastFilled = x
+                        if (pk == 2) curCrimson++
+                    }
+                }
+                4 -> {
+                    // Pure white segment divider at 5/15 and 10/15 inside an active bar
+                    if (curStart != -1 && dividerGap < maxDividerGap) {
+                        dividerGap++
+                    } else if (curStart != -1) {
+                        flushCurrent()
+                    }
+                }
+                else -> {
+                    if (curStart != -1 && dividerGap < 3) {
+                        // Tolerate 1-2px anti-aliased edge around segment dividers
+                        dividerGap++
+                    } else if (curStart != -1) {
+                        flushCurrent()
+                    }
+                }
+            }
+        }
+        flushCurrent()
+        return best
+    }
+
+    private fun mergeCluster(rows: List<BarSpan>): BarSpan {
         val mid = rows[rows.size / 2]
-        val maxFilled = rows.maxOf { it.filledWidth }
-        val maxTotal = rows.maxOf { it.totalWidth }
-        return BarRow(mid.y, mid.left, maxTotal, min(maxTotal, maxFilled))
+        val minLeft = rows.minOf { it.left }
+        val maxRight = rows.maxOf { it.right }
+        val maxLastFilled = rows.maxOf { it.lastFilledX }
+        val maxFilled = rows.maxOf { it.filledPixels }
+        val maxCrimson = rows.maxOf { it.crimsonPixels }
+        val maxTrack = rows.maxOf { it.trackPixels }
+        return BarSpan(
+            y = mid.y,
+            left = minLeft,
+            right = maxRight,
+            lastFilledX = maxLastFilled,
+            filledPixels = maxFilled,
+            crimsonPixels = maxCrimson,
+            trackPixels = maxTrack
+        )
     }
 
     /**
-     * 1 = orange partial IV bar (#EE9219)
-     * 2 = crimson/red-pink 15-IV max bar (#E2556B)
-     * 3 = light cool-gray unfilled track (#DCE2EA)
-     * 0 = background / other
+     * 1 = orange/amber partial IV bar (#EE9219 .. #F59E23)
+     * 2 = crimson/magenta-red 15-IV max bar (#DE4E60 .. #EA5B6F)
+     * 3 = unfilled bar track gray (#BDC4CC .. #ECEFF3, neutral or lightly warm/cool tinted)
+     * 4 = card-white divider / background (#F5F5F5 .. #FFFFFF)
+     * 0 = other UI element / text
      */
     private fun classifyPixel(argb: Int): Int {
         val r = (argb shr 16) and 0xFF
         val g = (argb shr 8) and 0xFF
         val b = argb and 0xFF
 
-        if (r > 205 && g in 115..185 && b < 85 && (r - b) > 130) {
+        if (r >= 200 && g in 105..192 && b <= 95 && (r - b) >= 112) {
             return 1
         }
-        if (r > 195 && g in 55..130 && b in 75..155 && (r - g) > 80) {
+        if (r >= 190 && g in 45..135 && b in 60..168 && (r - g) >= 68) {
             return 2
         }
-        if (r in 204..244 && g in 210..247 && b in 216..250 && abs(r - g) <= 14 && (b - r) >= -4 && (b - r) <= 22) {
+        if (r >= 245 && g >= 245 && b >= 245) {
+            return 4
+        }
+        val maxC = max(r, max(g, b))
+        val minC = min(r, min(g, b))
+        if (r in 182..244 && g in 184..246 && b in 186..249 && (maxC - minC) <= 24) {
             return 3
         }
         return 0

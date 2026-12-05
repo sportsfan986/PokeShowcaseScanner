@@ -4,7 +4,9 @@ import android.content.Context
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class PokemonSpeciesEntry(
@@ -14,7 +16,10 @@ data class PokemonSpeciesEntry(
     val baseWeight: Double,
     val xxlThresholdRatio: Double = 1.50,
     val xxlMaxRatio: Double = 1.75
-)
+) {
+    val baseSpeciesName: String
+        get() = name.substringBefore(" (").trim()
+}
 
 data class NamingPreferences(
     val maxLength: Int = 12,
@@ -54,6 +59,7 @@ data class ParsedFrameResult(
     val heightM: Double,
     val weightKg: Double,
     val sizeClass: String,
+    val hasExplicitSizeBadge: Boolean,
     val ivAttack: Int,
     val ivDefense: Int,
     val ivHp: Int,
@@ -95,6 +101,14 @@ object ShowcaseEngine {
         PokemonSpeciesEntry(445, "Garchomp", 1.9, 95.0, 1.5, 1.75),
         PokemonSpeciesEntry(710, "Pumpkaboo (Super)", 0.8, 15.0, 1.5, 1.75),
         PokemonSpeciesEntry(797, "Celesteela", 9.2, 999.9, 1.5, 2.0)
+    )
+
+    private val uiStopWords = setOf(
+        "weight", "height", "power", "candy", "stardust", "evolve",
+        "attack", "defense", "defence", "normal", "appraise", "purify",
+        "charged", "fast", "transfer", "favorite", "trainer", "caught",
+        "pokemon", "pokémon", "overall", "stats", "colossal", "whopper",
+        "teeny", "tiny", "mega", "dynamax", "gigantamax"
     )
 
     fun loadSpeciesCatalog(context: Context): List<PokemonSpeciesEntry> {
@@ -269,56 +283,109 @@ object ShowcaseEngine {
         }
     }
 
-    private val heightRegex = Regex("(?<![0-9])([0-9]{0,3}\\.[0-9]{1,2}|[0-9]{1,3})\\s*m(?![a-zA-Z])", RegexOption.IGNORE_CASE)
-    private val weightRegex = Regex("(?<![0-9])([0-9]{0,4}\\.[0-9]{1,2}|[0-9]{1,4})\\s*kg\\b", RegexOption.IGNORE_CASE)
-    private val cpRegex = Regex("\\bCP\\s*([0-9]{1,5})\\b", RegexOption.IGNORE_CASE)
-    private val sizeBadgeRegex = Regex("\\b(XXL|XXS|XL|XS)\\b", RegexOption.IGNORE_CASE)
+    // Preserves thousands commas in CP (e.g. "CP 2,941" or "CP418")
+    private val cpRegex = Regex("\\bCP\\s*([0-9]{1,2},[0-9]{3}|[0-9]{1,5})\\b", RegexOption.IGNORE_CASE)
+
+    // Converts European decimal commas ONLY immediately before m/kg (e.g. "0,79 m" -> "0.79 m")
+    private val euroDecimalUnitRegex = Regex("([0-9]),([0-9]{1,2})(?=\\s*(?:m|kg)(?![a-zA-Z])|\\s*m\\s*(?:XXL|XXS|XL|XS))", RegexOption.IGNORE_CASE)
+
+    // Prefer decimal heights first (e.g. "0.79 m", ".79m", "0.79mXXL", "26.80 m") so integer UI counts never collide
+    private val decimalHeightRegex = Regex(
+        "(?<![0-9])([0-9]{0,3}\\.[0-9]{1,3})\\s*m(?:(?=\\s*(?:XXL|XXS|XL|XS)(?![a-zA-Z]))|(?![a-zA-Z]))",
+        RegexOption.IGNORE_CASE
+    )
+    private val integerHeightRegex = Regex(
+        "(?<![0-9.])([0-9]{1,2})\\s*m(?:(?=\\s*(?:XXL|XXS|XL|XS)(?![a-zA-Z]))|(?![a-zA-Z]))",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Supports thousands commas on heavy species (e.g. "1,048.4 kg", "8.01 kg", ".95 kg")
+    private val decimalWeightRegex = Regex(
+        "(?<![0-9])([0-9]{1,4}(?:,[0-9]{3})*\\.[0-9]{1,3}|\\.[0-9]{1,3})\\s*kg(?![a-zA-Z])",
+        RegexOption.IGNORE_CASE
+    )
+    private val integerWeightRegex = Regex(
+        "(?<![0-9.])([0-9]{1,4}(?:,[0-9]{3})*)\\s*kg(?![a-zA-Z])",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Strips "<SPECIES> CANDY" and "<SPECIES> CANDY XL" so evolved forms (e.g. Muk) never lose to base candy (Grimer)
+    private val candyLineRegex = Regex("\\b([A-Za-zÀ-ÖØ-öø-ÿ'.-]+)\\s+CANDY(?:\\s*XL)?\\b", RegexOption.IGNORE_CASE)
+    // Strips standalone level 31+ "CANDY XL" / "XL CANDY" so it never triggers false XL badge detection
+    private val candyXlPhraseRegex = Regex("\\b(?:CANDY\\s*XL|XL\\s*CANDY)\\b", RegexOption.IGNORE_CASE)
+
+    // Matches XXL/XXS/XL/XS both standalone AND stuck right onto meters ("0.79mXXL")
+    private val sizeBadgeRegex = Regex(
+        "(?:^|[^A-Za-z]|[0-9]\\s*m\\s*)(XXL|XXS|XL|XS)(?![A-Za-z])",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Matches Team Leader appraisal speech ("Overall, your Jigglypuff..." / "Your Snorlax is colossal!")
+    private val leaderYourSpeciesRegex = Regex(
+        "\\byour\\s+([A-Za-zÀ-ÖØ-öø-ÿ'.-]+(?:\\s+[A-Za-zÀ-ÖØ-öø-ÿ'.-]+)?)",
+        RegexOption.IGNORE_CASE
+    )
 
     fun parsePokemonScreenshotText(
         rawText: String,
         catalog: List<PokemonSpeciesEntry>,
-        appraisal: AppraisalBarScanner.Result
+        appraisal: AppraisalBarScanner.Result,
+        ocrLines: List<OcrLineBox> = emptyList(),
+        frameWidth: Int = 0,
+        frameHeight: Int = 0
     ): ParsedFrameResult {
-        val normalized = rawText.replace(',', '.')
-        val heightVal = heightRegex.find(normalized)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-        val weightVal = weightRegex.find(normalized)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-        val cpVal = cpRegex.find(normalized)?.groupValues?.get(1)?.toIntOrNull()
-        val explicitBadge = sizeBadgeRegex.find(normalized)?.groupValues?.get(1)?.uppercase()
+        val pipeCleaned = rawText.replace('|', 'I')
+        val cpVal = cpRegex.find(pipeCleaned)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
 
-        val lowerText = normalized.lowercase()
-        var bestMatch: PokemonSpeciesEntry? = null
-        var bestBaseLen = 0
-        for (sp in catalog) {
-            val baseName = sp.name.substringBefore(" (").trim().lowercase()
-            if (baseName.length >= 3 && baseName.length >= bestBaseLen && lowerText.contains(baseName)) {
-                if (bestMatch == null || baseName.length > bestBaseLen || !sp.name.contains("(")) {
-                    bestMatch = sp
-                    bestBaseLen = baseName.length
-                }
-            }
+        val unitNormalized = euroDecimalUnitRegex.replace(pipeCleaned) { mr ->
+            "${mr.groupValues[1]}.${mr.groupValues[2]}"
         }
+
+        val heightVal = decimalHeightRegex.find(unitNormalized)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: integerHeightRegex.find(unitNormalized)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: 0.0
+
+        val weightRaw = decimalWeightRegex.find(unitNormalized)?.groupValues?.get(1)
+            ?: integerWeightRegex.find(unitNormalized)?.groupValues?.get(1)
+        val weightVal = weightRaw?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+
+        val candyStrippedForBadge = candyLineRegex.replace(unitNormalized, " ")
+        val badgeSafeText = candyXlPhraseRegex.replace(candyStrippedForBadge, " ")
+        val explicitBadge = sizeBadgeRegex.find(badgeSafeText)?.groupValues?.get(1)?.uppercase(Locale.US)
+
+        val matched = resolveBestSpecies(
+            text = unitNormalized,
+            catalog = catalog,
+            ocrLines = ocrLines,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            heightM = heightVal,
+            weightKg = weightVal,
+            explicitBadge = explicitBadge
+        )
 
         val inferredSize = when {
             explicitBadge != null -> explicitBadge
-            bestMatch != null && heightVal > 0.0 -> {
-                val ratio = heightVal / bestMatch.baseHeight
+            matched != null && heightVal > 0.0 && matched.baseHeight > 0.0 -> {
+                val ratio = heightVal / matched.baseHeight
                 when {
-                    ratio >= bestMatch.xxlThresholdRatio -> "XXL"
+                    ratio >= matched.xxlThresholdRatio -> "XXL"
                     ratio >= 1.25 -> "XL"
                     ratio <= 0.50 -> "XXS"
                     ratio <= 0.75 -> "XS"
                     else -> "Normal"
                 }
             }
-            else -> "XXL"
+            else -> "Normal"
         }
 
         return ParsedFrameResult(
-            speciesName = bestMatch?.name ?: "",
-            matchedSpecies = bestMatch,
+            speciesName = matched?.name ?: "",
+            matchedSpecies = matched,
             heightM = heightVal,
             weightKg = weightVal,
             sizeClass = inferredSize,
+            hasExplicitSizeBadge = explicitBadge != null,
             ivAttack = appraisal.ivAttack,
             ivDefense = appraisal.ivDefense,
             ivHp = appraisal.ivHp,
@@ -326,13 +393,227 @@ object ShowcaseEngine {
             cp = cpVal
         )
     }
+
+    private fun resolveBestSpecies(
+        text: String,
+        catalog: List<PokemonSpeciesEntry>,
+        ocrLines: List<OcrLineBox>,
+        frameWidth: Int,
+        frameHeight: Int,
+        heightM: Double,
+        weightKg: Double,
+        explicitBadge: String?
+    ): PokemonSpeciesEntry? {
+        if (catalog.isEmpty()) return null
+
+        // Extract candy family hint before stripping "<SPECIES> CANDY" so "GRIMER CANDY" never overrides "Muk"
+        val candyHintToken = candyLineRegex.find(text)?.groupValues?.get(1)?.trim()
+        val textWithoutCandy = candyLineRegex.replace(text, " ")
+
+        // 1. Spatial Name-Band Lines (Pokémon GO displays Name centered at ~20%..60% screen height)
+        if (ocrLines.isNotEmpty() && frameHeight > 0 && frameWidth > 0) {
+            val nameBandText = ocrLines.filter { line ->
+                val yRel = line.centerY / frameHeight.toFloat()
+                val xRel = line.centerX / frameWidth.toFloat()
+                yRel in 0.18f..0.60f && xRel in 0.18f..0.82f &&
+                    !line.text.contains("CANDY", ignoreCase = true)
+            }.joinToString("\n") { it.text }
+
+            findWholeWordSpecies(nameBandText, catalog)?.let { baseMatch ->
+                return selectBestFormVariant(baseMatch, catalog, textWithoutCandy, heightM, weightKg, explicitBadge)
+            }
+        }
+
+        // 2. Team Leader Appraisal Speech ("Overall, your Jigglypuff..." / "Your Snorlax is colossal!")
+        val leaderTarget = leaderYourSpeciesRegex.find(textWithoutCandy)?.groupValues?.get(1)
+        if (!leaderTarget.isNullOrBlank()) {
+            findWholeWordSpecies(leaderTarget, catalog)?.let { baseMatch ->
+                return selectBestFormVariant(baseMatch, catalog, textWithoutCandy, heightM, weightKg, explicitBadge)
+            }
+        }
+
+        // 3. Whole-word match anywhere outside "<NAME> CANDY" lines (longest name wins)
+        findWholeWordSpecies(textWithoutCandy, catalog)?.let { baseMatch ->
+            return selectBestFormVariant(baseMatch, catalog, textWithoutCandy, heightM, weightKg, explicitBadge)
+        }
+
+        // 4. 1-Edit-Distance Fuzzy Token Fallback on Name lines (handles minor OCR character swaps like l/I or 0/o)
+        val rawLines = if (ocrLines.isNotEmpty() && frameHeight > 0) {
+            ocrLines
+                .filter { (it.centerY / frameHeight.toFloat()) in 0.18f..0.62f }
+                .map { it.text }
+        } else {
+            textWithoutCandy.lines()
+        }
+        fuzzyMatchSpeciesFromLines(rawLines, catalog)?.let { fuzzy ->
+            return selectBestFormVariant(fuzzy, catalog, textWithoutCandy, heightM, weightKg, explicitBadge)
+        }
+
+        // 5. Last-Resort Candy Family Fallback (only when Pokémon has a custom nickname & base height matches!)
+        if (!candyHintToken.isNullOrBlank() && candyHintToken.length >= 3) {
+            findWholeWordSpecies(candyHintToken, catalog)?.let { candySpecies ->
+                if (heightM <= 0.0 || (heightM / candySpecies.baseHeight) in 0.35..2.45) {
+                    return selectBestFormVariant(candySpecies, catalog, text, heightM, weightKg, explicitBadge)
+                }
+            }
+        }
+
+        return null
+    }
+
+    private fun findWholeWordSpecies(haystack: String, catalog: List<PokemonSpeciesEntry>): PokemonSpeciesEntry? {
+        if (haystack.isBlank()) return null
+        val lowerHaystack = haystack.lowercase(Locale.US)
+        var best: PokemonSpeciesEntry? = null
+        var bestLen = 0
+
+        // First check full display names (including explicit "(Alolan)", "(Super)" if present)
+        for (sp in catalog) {
+            val fullLower = sp.name.lowercase(Locale.US)
+            if (fullLower.length >= 3 && fullLower.length > bestLen && containsWholePhrase(lowerHaystack, fullLower)) {
+                best = sp
+                bestLen = fullLower.length
+            }
+        }
+        if (best != null) return best
+
+        // Next check base Pokémon names (preferring default non-parenthetical form initially)
+        for (sp in catalog) {
+            val baseLower = sp.baseSpeciesName.lowercase(Locale.US)
+            if (baseLower.length >= 3 && baseLower.length >= bestLen && containsWholePhrase(lowerHaystack, baseLower)) {
+                if (best == null || baseLower.length > bestLen || !sp.name.contains("(")) {
+                    best = sp
+                    bestLen = baseLower.length
+                }
+            }
+        }
+        return best
+    }
+
+    private fun containsWholePhrase(lowerHaystack: String, lowerNeedle: String): Boolean {
+        var startIdx = lowerHaystack.indexOf(lowerNeedle)
+        while (startIdx != -1) {
+            val beforeOk = startIdx == 0 || !lowerHaystack[startIdx - 1].isLetter()
+            val endIdx = startIdx + lowerNeedle.length
+            val afterOk = endIdx >= lowerHaystack.length || !lowerHaystack[endIdx].isLetter()
+            if (beforeOk && afterOk) return true
+            startIdx = lowerHaystack.indexOf(lowerNeedle, startIdx + 1)
+        }
+        return false
+    }
+
+    /**
+     * Disambiguates regional & size forms that share the same in-game title in Pokémon GO
+     * (e.g. Alolan Exeggutor 10.9m vs Kanto Exeggutor 2.0m, or Super/Large/Average/Small Pumpkaboo).
+     */
+    private fun selectBestFormVariant(
+        initial: PokemonSpeciesEntry,
+        catalog: List<PokemonSpeciesEntry>,
+        fullText: String,
+        heightM: Double,
+        weightKg: Double,
+        explicitBadge: String?
+    ): PokemonSpeciesEntry {
+        val siblings = catalog.filter {
+            it.dexNumber == initial.dexNumber ||
+                it.baseSpeciesName.equals(initial.baseSpeciesName, ignoreCase = true)
+        }
+        if (siblings.size <= 1) return initial
+
+        // If full form tag is explicitly written in text, keep it
+        val lowerText = fullText.lowercase(Locale.US)
+        for (sib in siblings) {
+            if (sib.name.contains("(") && lowerText.contains(sib.name.lowercase(Locale.US))) {
+                return sib
+            }
+        }
+
+        if (heightM <= 0.0) return initial
+
+        val expectedHeightRatio = when (explicitBadge) {
+            "XXL" -> 1.60
+            "XL" -> 1.35
+            "XS" -> 0.65
+            "XXS" -> 0.48
+            else -> 1.00
+        }
+
+        // Check whether the default form's height/weight ratio is implausible (e.g. >2.45x on Alolan Exeggutor)
+        // OR if this is a multi-size species like Pumpkaboo / Gourgeist (dex 710 / 711)
+        val initialRatio = heightM / max(0.05, initial.baseHeight)
+        val isSizeFormFamily = initial.dexNumber == 710 || initial.dexNumber == 711
+        if (!isSizeFormFamily && initialRatio in 0.42..2.35) {
+            if (weightKg <= 0.0 || (weightKg / max(0.05, initial.baseWeight)) in 0.25..2.95) {
+                return initial
+            }
+        }
+
+        return siblings.minByOrNull { cand ->
+            val hRatio = heightM / max(0.05, cand.baseHeight)
+            val hErr = abs(ln(max(0.05, hRatio) / expectedHeightRatio))
+            val wErr = if (weightKg > 0.0 && cand.baseWeight > 0.0) {
+                val wRatio = weightKg / cand.baseWeight
+                abs(ln(max(0.05, wRatio) / expectedHeightRatio)) * 0.45
+            } else {
+                0.0
+            }
+            val boundsPenalty = if (hRatio < 0.35 || hRatio > 2.45) 4.0 else 0.0
+            hErr + wErr + boundsPenalty
+        } ?: initial
+    }
+
+    private fun fuzzyMatchSpeciesFromLines(
+        lines: List<String>,
+        catalog: List<PokemonSpeciesEntry>
+    ): PokemonSpeciesEntry? {
+        var bestSpecies: PokemonSpeciesEntry? = null
+        var bestDist = Int.MAX_VALUE
+
+        for (rawLine in lines) {
+            val cleanedToken = rawLine.trim()
+                .replace(Regex("[^A-Za-zÀ-ÖØ-öø-ÿ]"), "")
+                .lowercase(Locale.US)
+            if (cleanedToken.length < 5 || cleanedToken in uiStopWords) continue
+
+            for (sp in catalog) {
+                if (sp.name.contains("(")) continue
+                val target = sp.baseSpeciesName.replace(Regex("[^A-Za-zÀ-ÖØ-öø-ÿ]"), "").lowercase(Locale.US)
+                if (abs(target.length - cleanedToken.length) > 1) continue
+                val dist = levenshtein(cleanedToken, target)
+                if (dist <= 1 && dist < bestDist) {
+                    bestDist = dist
+                    bestSpecies = sp
+                    if (dist == 0) return sp
+                }
+            }
+        }
+        return bestSpecies
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        val prev = IntArray(b.length + 1) { it }
+        val curr = IntArray(b.length + 1)
+        for (i in a.indices) {
+            curr[0] = i + 1
+            for (j in b.indices) {
+                val cost = if (a[i] == b[j]) 0 else 1
+                curr[j + 1] = min(min(curr[j] + 1, prev[j + 1] + 1), prev[j] + cost)
+            }
+            for (j in prev.indices) prev[j] = curr[j]
+        }
+        return prev[b.length]
+    }
 }
 
 /**
- * Stateful 2-Step Height-Linked Scanner matching Pokémon GO's UI:
+ * Stateful 2-Step Scanner Linker matching Pokémon GO's real UI across all phone aspect ratios:
  * - Step 1 (Summary screen): captures Species + Weight (kg) + Height (m) + XXL badge.
- * - Step 2 (Appraisal screen): Team Leader covers Weight, so captures IV bars (0-15) + Height (m)
- *   and links to Step 1 within ±0.015 m tolerance across continuous Pokémon scrolling.
+ * - Step 2 (Appraisal screen): captures 0-15 IV bars and links to Step 1 via matching Height (±0.02 m)
+ *   when Height peeks above the Appraisal card, OR via active Summary + CP/Species match when the
+ *   Appraisal card covers both Weight and Height on standard 19.5:9 / 20:9 displays.
  */
 class TwoStepScanLinker {
     private var pendingSummary: ParsedFrameResult? = null
@@ -348,9 +629,9 @@ class TwoStepScanLinker {
         config: NamingPreferences,
         nowMs: Long = System.currentTimeMillis()
     ): ActivePokemonScan? {
-        val hasSummary = parsed.heightM > 0.0 && parsed.weightKg > 0.0 && !parsed.ivVisible
-        val hasAppraisal = parsed.ivVisible && parsed.heightM > 0.0
         val hasBothSingleFrame = parsed.ivVisible && parsed.heightM > 0.0 && parsed.weightKg > 0.0
+        val hasSummary = parsed.heightM > 0.0 && parsed.weightKg > 0.0 && !parsed.ivVisible
+        val hasAppraisal = parsed.ivVisible && !hasBothSingleFrame
 
         if (!hasSummary && !hasAppraisal && !hasBothSingleFrame) {
             return currentActive
@@ -358,32 +639,48 @@ class TwoStepScanLinker {
 
         if (hasBothSingleFrame) {
             pendingSummary = parsed
+            pendingSummaryAtMs = nowMs
             pendingAppraisal = parsed
+            pendingAppraisalAtMs = nowMs
             val built = buildActiveScan(parsed, parsed, ivLinked = true, badge = "Linked ✓", config = config)
             currentActive = built
             return built
         }
 
         if (hasSummary) {
+            // Check if user is still viewing the Summary screen of the Pokémon we ALREADY linked
+            val existing = currentActive
+            if (existing != null && existing.ivLinked && isSameSummaryPokemon(existing, parsed)) {
+                // Re-apply latest naming config in case user changed XXL symbol
+                val refreshedNick = ShowcaseEngine.formatShowcaseNickname(
+                    existing.speciesName,
+                    existing.sizeClass,
+                    existing.score.totalScore,
+                    config
+                )
+                val updated = existing.copy(nickname = refreshedNick)
+                currentActive = updated
+                return updated
+            }
+
             pendingSummary = parsed
             pendingSummaryAtMs = nowMs
 
             val appr = pendingAppraisal
-            if (appr != null && (nowMs - pendingAppraisalAtMs) <= 90_000L && heightsMatch(parsed, appr)) {
-                val built = buildActiveScan(parsed, appr, ivLinked = true, badge = "Linked ${formatH(parsed.heightM)} ✓", config = config)
+            if (appr != null && (nowMs - pendingAppraisalAtMs) <= 120_000L && canLinkSteps(parsed, appr)) {
+                pendingAppraisal = null
+                val built = buildActiveScan(
+                    summary = parsed,
+                    appraisal = appr,
+                    ivLinked = true,
+                    badge = "Linked ${formatH(parsed.heightM)} ✓",
+                    config = config
+                )
                 currentActive = built
                 return built
             }
 
-            // Show immediate Summary estimate so user can scroll rapidly without appraising small Pokémon
-            val existingLinkedSame = currentActive?.takeIf {
-                it.ivLinked && abs(it.heightM - parsed.heightM) <= 0.015 &&
-                    (parsed.speciesName.isEmpty() || it.speciesName.equals(parsed.speciesName, ignoreCase = true))
-            }
-            if (existingLinkedSame != null) {
-                return existingLinkedSame
-            }
-
+            // Immediate Step 1 Summary readout so trainer can scroll rapidly through storage
             val est = buildActiveScan(
                 summary = parsed,
                 appraisal = null,
@@ -395,17 +692,29 @@ class TwoStepScanLinker {
             return est
         }
 
-        // hasAppraisal == true
+        // Step 2: Appraisal screen (IV bars detected; Height may be visible OR occluded by Appraisal card)
         pendingAppraisal = parsed
         pendingAppraisalAtMs = nowMs
 
         val sum = pendingSummary
-        if (sum != null && (nowMs - pendingSummaryAtMs) <= 90_000L && heightsMatch(sum, parsed)) {
-            val built = buildActiveScan(sum, parsed, ivLinked = true, badge = "Linked ${formatH(parsed.heightM)} ✓", config = config)
+        if (sum != null && (nowMs - pendingSummaryAtMs) <= 120_000L && canLinkSteps(sum, parsed)) {
+            val linkLabel = if (parsed.heightM > 0.0) {
+                "Linked ${formatH(sum.heightM)} ✓"
+            } else {
+                "IVs Linked ✓"
+            }
+            val built = buildActiveScan(
+                summary = sum,
+                appraisal = parsed,
+                ivLinked = true,
+                badge = linkLabel,
+                config = config
+            )
             currentActive = built
             return built
         }
 
+        // Appraisal opened first before Summary was captured
         val partial = buildActiveScan(
             summary = parsed,
             appraisal = parsed,
@@ -417,14 +726,37 @@ class TwoStepScanLinker {
         return partial
     }
 
-    private fun heightsMatch(a: ParsedFrameResult, b: ParsedFrameResult): Boolean {
-        if (abs(a.heightM - b.heightM) > 0.015) return false
-        if (a.speciesName.isNotEmpty() && b.speciesName.isNotEmpty() &&
-            !a.speciesName.equals(b.speciesName, ignoreCase = true)
-        ) {
+    private fun isSameSummaryPokemon(active: ActivePokemonScan, summary: ParsedFrameResult): Boolean {
+        if (abs(active.heightM - summary.heightM) > 0.02) return false
+        if (abs(active.weightKg - summary.weightKg) > 0.05) return false
+        if (summary.speciesName.isNotEmpty() && !active.speciesName.equals(summary.speciesName, ignoreCase = true)) {
             return false
         }
         return true
+    }
+
+    private fun canLinkSteps(summary: ParsedFrameResult, appraisal: ParsedFrameResult): Boolean {
+        // Reject if both steps read a species name and they belong to different species
+        val sumBase = summary.matchedSpecies?.baseSpeciesName
+            ?: summary.speciesName.substringBefore(" (").trim()
+        val appBase = appraisal.matchedSpecies?.baseSpeciesName
+            ?: appraisal.speciesName.substringBefore(" (").trim()
+        if (sumBase.isNotEmpty() && appBase.isNotEmpty() && !sumBase.equals(appBase, ignoreCase = true)) {
+            return false
+        }
+
+        // Reject if both steps read CP and CP differs
+        if (summary.cp != null && appraisal.cp != null && summary.cp != appraisal.cp) {
+            return false
+        }
+
+        // When Height is visible on Appraisal, verify exact height match (±0.02 m);
+        // when Appraisal card covers Height (appraisal.heightM == 0.0), link to the active Summary!
+        if (appraisal.heightM > 0.0 && abs(summary.heightM - appraisal.heightM) > 0.02) {
+            return false
+        }
+
+        return summary.heightM > 0.0 && summary.weightKg > 0.0
     }
 
     private fun formatH(h: Double): String = String.format(Locale.US, "%.2fm", h)
@@ -442,12 +774,17 @@ class TwoStepScanLinker {
         val baseH = sp?.baseHeight ?: 1.0
         val baseW = sp?.baseWeight ?: 10.0
         val k = sp?.xxlMaxRatio ?: 1.75
-        val h = if (summary.heightM > 0.0) summary.heightM else (appraisal?.heightM ?: 1.0)
+        val h = if (summary.heightM > 0.0) summary.heightM else (appraisal?.heightM ?: baseH * 1.55)
         val w = if (summary.weightKg > 0.0) summary.weightKg else baseW * 1.6
         val atk = appraisal?.ivAttack ?: 10
         val def = appraisal?.ivDefense ?: 10
         val hp = appraisal?.ivHp ?: 10
-        val sizeClass = summary.sizeClass
+        val sizeClass = when {
+            summary.sizeClass == "XXL" || appraisal?.sizeClass == "XXL" -> "XXL"
+            summary.hasExplicitSizeBadge -> summary.sizeClass
+            appraisal?.hasExplicitSizeBadge == true -> appraisal.sizeClass
+            else -> summary.sizeClass
+        }
 
         val score = ShowcaseEngine.calculateShowcaseScore(
             heightM = h,

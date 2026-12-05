@@ -11,13 +11,12 @@ import android.view.accessibility.AccessibilityNodeInfo
 /**
  * Real-Time Nickname Auto-Paste Service scoped strictly to Pokémon GO (`com.nianticlabs.pokemongo`).
  *
- * How it works in real time:
- * 1. `PokeScaleOverlayService` continuously updates `latestNickname` (e.g. `X1008Jigglyp`) and copies it
- *    to the Android clipboard as you scroll or appraise Pokémon.
- * 2. The instant you tap Pokémon GO's rename pencil icon and the `EditText` input opens,
- *    `onAccessibilityEvent` detects the editable text field and injects `latestNickname` directly
- *    via `ACTION_SET_TEXT` (with `ACTION_PASTE` fallback) — zero long-pressing required!
- * 3. You can also tap the "Paste" button on the floating HUD bubble at any time to force-paste on demand.
+ * Engineered for Pokémon GO's Unity `SoftInput` dialog window:
+ * 1. Inspects `event.source`, `rootInActiveWindow`, AND all interactive `windows` (`flagRetrieveInteractiveWindows`)
+ *    so Unity's separate soft-input overlay `EditText` is always found.
+ * 2. Injects `latestNickname` via `ACTION_SET_TEXT`, and if Unity's input requires clipboard paste,
+ *    selects all existing characters (`ACTION_SET_SELECTION` 0..len) before `ACTION_PASTE` so the new
+ *    nickname cleanly overwrites the old name instead of appending.
  */
 class PokeScalePasteAccessibilityService : AccessibilityService() {
 
@@ -54,6 +53,7 @@ class PokeScalePasteAccessibilityService : AccessibilityService() {
         val eventType = event?.eventType ?: return
         val relevantEvent =
             eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
                 eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                 eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -61,70 +61,102 @@ class PokeScalePasteAccessibilityService : AccessibilityService() {
         if (!relevantEvent) return
 
         val now = System.currentTimeMillis()
-        // Debounce repeated content-changed events on the exact same nickname within 1.4s
         if (nickname == lastAutoPastedValue && (now - lastAutoPasteTimestampMs) < 1400L) {
             return
         }
 
-        if (pasteNicknameIntoActiveInput(nickname, forceOverwriteSame = false)) {
+        if (pasteNicknameIntoActiveInput(nickname, event.source, forceOverwriteSame = false)) {
             lastAutoPastedValue = nickname
             lastAutoPasteTimestampMs = now
         }
     }
 
     /**
-     * Triggered manually when the user taps "Paste" on the floating PokeScale HUD bubble.
+     * Triggered manually when the user taps "Paste / Copy" on the floating PokeScale HUD bubble.
      */
     fun pasteIntoFocusedFieldNow(): Boolean {
         val nickname = latestNickname
         if (nickname.isBlank()) return false
-        return pasteNicknameIntoActiveInput(nickname, forceOverwriteSame = true)
+        return pasteNicknameIntoActiveInput(nickname, eventSource = null, forceOverwriteSame = true)
     }
 
     private fun pasteNicknameIntoActiveInput(
         nickname: String,
+        eventSource: AccessibilityNodeInfo?,
         forceOverwriteSame: Boolean
     ): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val targetNode = findFocusedOrEditableNode(root) ?: return false
+        val targetNode = resolveEditableTargetNode(eventSource) ?: return false
 
         val existingText = targetNode.text?.toString().orEmpty()
         if (!forceOverwriteSame && existingText == nickname) {
             return false
         }
 
-        // Copy to system clipboard first so both ACTION_SET_TEXT and ACTION_PASTE stay in sync
+        // Sync system clipboard first so both ACTION_SET_TEXT, ACTION_PASTE, and Gboard chip match
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", nickname))
 
-        val args = Bundle().apply {
+        val setTextArgs = Bundle().apply {
             putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                 nickname
             )
         }
-        val setTextSucceeded = targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (setTextSucceeded) {
-            return true
+        if (targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setTextArgs)) {
+            targetNode.refresh()
+            if (targetNode.text?.toString() == nickname) {
+                return true
+            }
         }
 
+        // Unity SoftInput fallback: focus, select all existing characters, then paste
         targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val currentLen = targetNode.text?.length ?: existingText.length
+        if (currentLen > 0) {
+            val selectAllArgs = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, currentLen)
+            }
+            targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectAllArgs)
+        }
         return targetNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+    }
+
+    private fun resolveEditableTargetNode(eventSource: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (eventSource != null && isEditableNode(eventSource)) {
+            return eventSource
+        }
+
+        rootInActiveWindow?.let { activeRoot ->
+            findFocusedOrEditableNode(activeRoot)?.let { return it }
+        }
+
+        // Traverse interactive overlay/dialog windows (Unity opens SoftInput in a separate window)
+        val interactiveWindows = try {
+            windows
+        } catch (_: Exception) {
+            emptyList()
+        }
+        for (win in interactiveWindows) {
+            val winRoot = win.root ?: continue
+            val winPkg = winRoot.packageName?.toString().orEmpty()
+            if (winPkg.isNotEmpty() && winPkg != POKEMON_GO_PACKAGE) continue
+            findFocusedOrEditableNode(winRoot)?.let { return it }
+        }
+
+        return null
     }
 
     private fun findFocusedOrEditableNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { focused ->
-            if (focused.isEditable || focused.className?.toString()?.contains("EditText") == true) {
-                return focused
-            }
+            if (isEditableNode(focused)) return focused
         }
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
-            val cls = node.className?.toString().orEmpty()
-            if (node.isEditable || cls.contains("EditText", ignoreCase = true)) {
+            if (isEditableNode(node)) {
                 return node
             }
             for (i in 0 until node.childCount) {
@@ -132,6 +164,12 @@ class PokeScalePasteAccessibilityService : AccessibilityService() {
             }
         }
         return null
+    }
+
+    private fun isEditableNode(node: AccessibilityNodeInfo): Boolean {
+        if (node.isEditable) return true
+        val cls = node.className?.toString().orEmpty()
+        return cls.contains("EditText", ignoreCase = true)
     }
 
     override fun onInterrupt() {
