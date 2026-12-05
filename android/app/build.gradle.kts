@@ -30,8 +30,8 @@ android {
             releaseKeystoreFile.absolutePath
         ).inheritIO().start()
         val exitCode = proc.waitFor()
-        if (exitCode != 0) {
-            throw GradleException("Failed to generate deterministic release keystore (exit $exitCode)")
+        check(exitCode == 0) {
+            "Failed to generate deterministic release keystore (exit $exitCode)"
         }
     }
 

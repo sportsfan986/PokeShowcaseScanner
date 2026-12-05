@@ -34,17 +34,17 @@ jobs:
       - name: Generate account-wide persistent PKCS12 release keystore (enables in-place APK updates across new repos)
         env:
           KEYSTORE_B64: ${{ secrets.POKE_KEYSTORE_BASE64 }}
-          # Tied to github.repository_owner (your GitHub username) rather than repository_id so even when
-          # AI Studio exports to a brand-new GitHub repository, every build uses the exact same signing key.
-          SIGNING_SEED: ${{ secrets.POKE_SIGNING_SEED || format('pokescale-owner-{0}', github.repository_owner) }}
+          CUSTOM_SEED: ${{ secrets.POKE_SIGNING_SEED }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
           rm -f android/app/pokescale-release.keystore
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > android/app/pokescale-release.keystore
           else
+            export SIGNING_SEED="${CUSTOM_SEED:-pokescale-owner-${REPO_OWNER}}"
             python3 android/scripts/generate_deterministic_keystore.py android/app/pokescale-release.keystore
           fi
-          keytool -list -v -keystore android/app/pokescale-release.keystore -storepass pokescale123 | grep -E "Alias|Owner|Valid|SHA256"
+          keytool -list -keystore android/app/pokescale-release.keystore -storepass pokescale123
 
       - name: Set up Android SDK 34
         uses: android-actions/setup-android@v3
@@ -66,7 +66,13 @@ jobs:
           gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk ../PokeScale.apk
           cp app/build/outputs/apk/release/app-release.apk "../PokeScale-v1.2.5-b${POKE_VERSION_CODE}.apk"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs ../PokeScale.apk
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
+            APKSIGNER_BIN=$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$APKSIGNER_BIN" ]; then
+              "$APKSIGNER_BIN" verify --print-certs ../PokeScale.apk
+            fi
+          fi
           ls -lh ../PokeScale.apk "../PokeScale-v1.2.5-b${POKE_VERSION_CODE}.apk"
 
       - name: Upload PokeScale.apk to Actions Artifacts

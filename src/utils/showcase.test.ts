@@ -701,6 +701,31 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('caughtBannerSpeciesRegex'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
+  assert.ok(!mainActivityKt.includes('prefs = prefs'));
+  assert.ok(mainActivityKt.includes('config = prefs'));
+
+  // Verify every named argument passed to ShowcaseEngine.formatShowcaseNickname(...) across all .kt files
+  const declaredFormatNickParams = new Set([
+    'speciesName',
+    'sizeClass',
+    'totalScore',
+    'config',
+    'ivAttack',
+    'ivDefense',
+    'ivHp',
+    'includeHexIvs',
+  ]);
+  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, pasteKt]) {
+    for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
+      const body = callMatch[1];
+      for (const namedArg of body.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)) {
+        assert.ok(
+          declaredFormatNickParams.has(namedArg[1]),
+          `Unknown Kotlin named argument "${namedArg[1]}" in ShowcaseEngine.formatShowcaseNickname(...)`
+        );
+      }
+    }
+  }
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),

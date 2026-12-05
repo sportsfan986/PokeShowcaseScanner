@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
 import java.security.MessageDigest
+import java.util.Locale
 import android.view.Gravity
 import android.webkit.JavascriptInterface
 import android.widget.LinearLayout
@@ -289,7 +290,7 @@ class MainActivity : AppCompatActivity() {
             speciesName = "Pidgey",
             sizeClass = "XXL",
             totalScore = 1077,
-            prefs = prefs,
+            config = prefs,
             ivAttack = 9,
             ivDefense = 14,
             ivHp = 12,
@@ -466,7 +467,9 @@ class MainActivity : AppCompatActivity() {
             }
             val keyTag = if (certBytes != null) {
                 val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-                digest.take(4).joinToString("") { "%02X".format(it) }
+                digest.take(4).joinToString("") { b ->
+                    String.format(Locale.US, "%02X", b.toInt() and 0xFF)
+                }
             } else {
                 "LOCAL"
             }
