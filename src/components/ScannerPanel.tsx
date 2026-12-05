@@ -44,7 +44,7 @@ import {
 } from '../utils/showcase';
 import { OverlayScannerDeck } from './OverlayScannerDeck';
 
-export type CaptureMode = 'overlay' | 'screenshots';
+export type CaptureMode = 'overlay' | 'screenshots' | 'manual';
 
 interface ScannerPanelProps {
   input: ScanInput;
@@ -191,24 +191,50 @@ export function ScannerPanel({
   const filteredSpecies = useMemo(() => {
     const q = speciesQuery.trim().toLowerCase();
     if (!q) return speciesCatalog.slice(0, 12);
+    const dexQuery = q.replace(/^#/, '');
     return speciesCatalog
       .filter(
         (s) =>
           s.name.toLowerCase().includes(q) ||
-          String(s.dexNumber) === q.replace(/^#/, '')
+          String(s.dexNumber) === dexQuery
       )
+      .sort((a, b) => {
+        const aLow = a.name.toLowerCase();
+        const bLow = b.name.toLowerCase();
+        const aExact = aLow === q || String(a.dexNumber) === dexQuery ? 0 : 1;
+        const bExact = bLow === q || String(b.dexNumber) === dexQuery ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        const aStarts = aLow.startsWith(q) ? 0 : 1;
+        const bStarts = bLow.startsWith(q) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        if (aLow.length !== bLow.length) return aLow.length - bLow.length;
+        return a.dexNumber - b.dexNumber;
+      })
       .slice(0, 12);
   }, [speciesQuery, speciesCatalog]);
 
   const filteredBaselineSpecies = useMemo(() => {
     const q = baselineQuery.trim().toLowerCase();
     if (!q) return speciesCatalog.slice(0, 10);
+    const dexQuery = q.replace(/^#/, '');
     return speciesCatalog
       .filter(
         (s) =>
           s.name.toLowerCase().includes(q) ||
-          String(s.dexNumber) === q.replace(/^#/, '')
+          String(s.dexNumber) === dexQuery
       )
+      .sort((a, b) => {
+        const aLow = a.name.toLowerCase();
+        const bLow = b.name.toLowerCase();
+        const aExact = aLow === q || String(a.dexNumber) === dexQuery ? 0 : 1;
+        const bExact = bLow === q || String(b.dexNumber) === dexQuery ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        const aStarts = aLow.startsWith(q) ? 0 : 1;
+        const bStarts = bLow.startsWith(q) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        if (aLow.length !== bLow.length) return aLow.length - bLow.length;
+        return a.dexNumber - b.dexNumber;
+      })
       .slice(0, 10);
   }, [baselineQuery, speciesCatalog]);
 
@@ -751,6 +777,67 @@ export function ScannerPanel({
     );
   }
 
+  function applyWhatIfScenario(
+    scenario: 'min-xxl' | 'avg-xxl' | 'max-xxl-hundo' | 'max-normal'
+  ) {
+    const baseH = input.baseHeight > 0 ? input.baseHeight : 1;
+    const baseW = input.baseWeight > 0 ? input.baseWeight : 10;
+    const k = input.xxlMaxRatio ?? matchedSpecies?.xxlMaxRatio ?? 1.75;
+    const midRatio = (1.5 + k) / 2;
+
+    if (scenario === 'min-xxl') {
+      onChange(
+        {
+          ...input,
+          height: Number((baseH * 1.5).toFixed(2)),
+          weight: Number((baseW * 1.5).toFixed(2)),
+          sizeClass: 'XXL',
+        },
+        'manual'
+      );
+      return;
+    }
+
+    if (scenario === 'avg-xxl') {
+      onChange(
+        {
+          ...input,
+          height: Number((baseH * midRatio).toFixed(2)),
+          weight: Number((baseW * (midRatio + 0.25)).toFixed(2)),
+          sizeClass: 'XXL',
+        },
+        'manual'
+      );
+      return;
+    }
+
+    if (scenario === 'max-xxl-hundo') {
+      onChange(
+        {
+          ...input,
+          height: Number((baseH * k).toFixed(3)),
+          weight: Number((baseW * (k + 0.5)).toFixed(3)),
+          sizeClass: 'XXL',
+          ivAttack: 15,
+          ivDefense: 15,
+          ivHp: 15,
+        },
+        'manual'
+      );
+      return;
+    }
+
+    onChange(
+      {
+        ...input,
+        height: Number((baseH * 1.49).toFixed(2)),
+        weight: Number((baseW * 1.49).toFixed(2)),
+        sizeClass: 'Normal',
+      },
+      'manual'
+    );
+  }
+
   const nextActionButtonLabel =
     linkState.statusKind === 'awaiting-appraisal'
       ? 'Scan Step 2 (Appraisal)'
@@ -778,11 +865,14 @@ export function ScannerPanel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-              Overlay HUD &amp; Multi-Pokémon Scroll Scanner
+              {captureMode === 'manual'
+                ? 'Manual & "What-If" Showcase Calculator'
+                : 'Overlay HUD & Multi-Pokémon Scroll Scanner'}
             </h2>
             <p className="text-sm text-slate-500">
-              Queue multiple Pokémon as you scroll, ignore sprite-occluded CP, mask Appraisal height,
-              and start a fresh scan whenever a new weight is detected.
+              {captureMode === 'manual'
+                ? 'Test hypothetical heights, weights, IV spreads, or Type Showcase baselines across all 1,148 species.'
+                : 'Queue multiple Pokémon as you scroll, ignore sprite-occluded CP, mask Appraisal height, and start a fresh scan whenever a new weight is detected.'}
             </p>
           </div>
 
@@ -790,7 +880,7 @@ export function ScannerPanel({
           <div
             role="group"
             aria-label="Scan capture mode"
-            className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0"
+            className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0"
           >
             <button
               type="button"
@@ -819,9 +909,43 @@ export function ScannerPanel({
             >
               2-Step Screenshots
             </button>
+            <button
+              type="button"
+              aria-pressed={captureMode === 'manual'}
+              onClick={() => {
+                if (isLiveStreaming) stopLiveScreenScan();
+                onCaptureModeChange('manual');
+              }}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                captureMode === 'manual'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Manual / What-If
+            </button>
           </div>
         </div>
 
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="hidden"
+          onChange={(e) => {
+            const selected = e.target.files ? Array.from(e.target.files) : [];
+            if (selected.length > 0) {
+              void processSelectedFiles(selected);
+            }
+            e.target.value = '';
+          }}
+        />
+
+        {captureMode !== 'manual' && (
+          <>
         {/* 2-Step Height-Link Status Tracker */}
         <div
           data-testid="two-step-link-tracker"
@@ -889,23 +1013,6 @@ export function ScannerPanel({
             </span>
           </div>
         </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm"
-          tabIndex={-1}
-          aria-hidden="true"
-          className="hidden"
-          onChange={(e) => {
-            const selected = e.target.files ? Array.from(e.target.files) : [];
-            if (selected.length > 0) {
-              void processSelectedFiles(selected);
-            }
-            e.target.value = '';
-          }}
-        />
 
         <video
           ref={liveVideoRef}
@@ -1142,6 +1249,8 @@ export function ScannerPanel({
             Demo 2-Step Link
           </button>
         </div>
+          </>
+        )}
       </div>
 
       <hr className="border-slate-200/80" />
@@ -1390,6 +1499,47 @@ export function ScannerPanel({
                 ? 'XXL active: adds +178 showcase bonus points.'
                 : 'Non-XXL size: no +178 XXL showcase bonus.'}
             </p>
+          </div>
+        </div>
+
+        {/* 1-Tap "What-If" Scenario Quick-Fill Bar */}
+        <div
+          role="group"
+          aria-label="What-If size scenarios"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-slate-50/75 px-3.5 py-2.5"
+        >
+          <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+            What-If Quick Fill:
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyWhatIfScenario('min-xxl')}
+              className="px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              Min XXL (1.50×)
+            </button>
+            <button
+              type="button"
+              onClick={() => applyWhatIfScenario('avg-xxl')}
+              className="px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              Typical XXL ({(((1.5 + (input.xxlMaxRatio ?? matchedSpecies?.xxlMaxRatio ?? 1.75)) / 2)).toFixed(2)}×)
+            </button>
+            <button
+              type="button"
+              onClick={() => applyWhatIfScenario('max-xxl-hundo')}
+              className="px-2.5 py-1.5 min-h-[34px] text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              Max XXL + 100% ({(input.xxlMaxRatio ?? matchedSpecies?.xxlMaxRatio ?? 1.75).toFixed(2)}×)
+            </button>
+            <button
+              type="button"
+              onClick={() => applyWhatIfScenario('max-normal')}
+              className="px-2.5 py-1.5 min-h-[34px] text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              Max Normal (1.49×)
+            </button>
           </div>
         </div>
 

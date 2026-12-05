@@ -481,7 +481,8 @@ object ShowcaseEngine {
     private data class EvolutionSignal(
         val evolveCost: Int?,
         val hasEvolveButton: Boolean,
-        val confirmedNoEvolveButton: Boolean
+        val confirmedNoEvolveButton: Boolean,
+        val activeMegaSpeciesHint: String? = null
     )
 
     fun parsePokemonScreenshotText(
@@ -722,22 +723,56 @@ object ShowcaseEngine {
         if (isAppraisalMode) {
             return EvolutionSignal(null, hasEvolveButton = false, confirmedNoEvolveButton = false)
         }
-        val withoutMegaEvolve = text.replace(
-            Regex("\\b(?:MEGA\\s+EVOLVE|PRIMAL\\s+REVERSION)\\b", RegexOption.IGNORE_CASE),
-            " "
-        )
 
+        // Detect Pokémon GO's pink Mega Evolve / Primal Reversion section:
+        // On phone screens the button wraps across 2 lines ("MEGA" on line 1, "EVOLVE  100" on line 2)
+        // followed by "Mega Evolve your Pokémon for bonus Candy and boosted CP".
+        val textHasMegaSection = Regex(
+            "\\b(?:MEGA[\\s\\n0-9,./]{0,24}EVOLVE|PRIMAL[\\s\\n0-9,./]{0,24}REVERSION|(?:MEGA\\s+)?EVOLVE\\s+YOUR\\s+POK[EÉ]MON|BONUS\\s+CANDY\\s+AND\\s+BOOSTED\\s+CP)\\b",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(text)
+
+        var spatialHasMegaButton = false
         var hasEvolveBtn = false
         var detectedCost: Int? = null
 
-        if (ocrLines.isNotEmpty() && frameHeight > 0) {
-            val evolveLines = ocrLines.filter { line ->
+        if (!textHasMegaSection && ocrLines.isNotEmpty() && frameHeight > 0) {
+            val megaHeaderLines = ocrLines.filter { line ->
                 val up = line.text.uppercase(Locale.US)
-                Regex("\\bEVOLVE\\b").containsMatchIn(up) && !up.contains("MEGA")
+                (Regex("\\bMEGA\\b").containsMatchIn(up) || Regex("\\bPRIMAL\\b").containsMatchIn(up)) &&
+                    !up.contains("ENERGY")
             }
-            if (evolveLines.isNotEmpty()) {
+
+            val candidateEvolveLines = ocrLines.filter { line ->
+                val up = line.text.uppercase(Locale.US)
+                Regex("\\bEVOLVE\\b").containsMatchIn(up)
+            }
+
+            val realEvolveLines = candidateEvolveLines.filter { evLine ->
+                val up = evLine.text.uppercase(Locale.US)
+                val inlineMegaBanner = up.contains("MEGA") ||
+                    up.contains("PRIMAL") ||
+                    up.contains("YOUR POK") ||
+                    up.contains("BONUS") ||
+                    up.contains("BOOSTED")
+                val stackedUnderMega = megaHeaderLines.any { mh ->
+                    mh !== evLine &&
+                        mh.left <= evLine.right + evLine.height * 3 &&
+                        mh.right >= evLine.left - evLine.height * 3 &&
+                        mh.top >= evLine.top - max((evLine.height * 3.4f).toInt(), (frameHeight * 0.08f).toInt()) &&
+                        mh.bottom <= evLine.bottom + evLine.height
+                }
+                if (inlineMegaBanner || stackedUnderMega) {
+                    spatialHasMegaButton = true
+                    false
+                } else {
+                    true
+                }
+            }
+
+            if (realEvolveLines.isNotEmpty()) {
                 hasEvolveBtn = true
-                val evLine = evolveLines.first()
+                val evLine = realEvolveLines.first()
                 // Check inline cost on same OCR line first ("EVOLVE 12")
                 val inlineNum = Regex("\\bEVOLVE\\b[^0-9]{0,12}([0-9]{1,3})\\b", RegexOption.IGNORE_CASE)
                     .find(evLine.text)?.groupValues?.get(1)?.toIntOrNull()
@@ -761,30 +796,61 @@ object ShowcaseEngine {
             }
         }
 
-        if (!hasEvolveBtn && Regex("\\bEVOLVE\\b", RegexOption.IGNORE_CASE).containsMatchIn(withoutMegaEvolve)) {
+        val withoutMegaEvolve = text
+            .replace(Regex("\\b(?:MEGA\\s+)?EVOLVE\\s+YOUR\\s+POK[EÉ]MON[^\\n]*", RegexOption.IGNORE_CASE), " ")
+            .replace(
+                Regex("\\b(?:MEGA|PRIMAL)\\b[\\s\\n0-9,./]{0,24}\\b(?:EVOLVE|REVERSION)\\b(?:\\s*[0-9]{1,4})?", RegexOption.IGNORE_CASE),
+                " "
+            )
+            .replace(megaEnergyLineRegex, " ")
+
+        val upperControlsText = withoutMegaEvolve.split(
+            Regex("\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|NEW\\s*ATTACK|BONUS\\s+CANDY)\\b", RegexOption.IGNORE_CASE)
+        ).firstOrNull().orEmpty()
+
+        // Only fall back to raw-text EVOLVE scan when ocrLines wasn't provided (or didn't reject a stacked MEGA\nEVOLVE button)
+        if (!hasEvolveBtn && ocrLines.isEmpty() &&
+            Regex("\\bEVOLVE\\b", RegexOption.IGNORE_CASE).containsMatchIn(upperControlsText)
+        ) {
             hasEvolveBtn = true
         }
         if (hasEvolveBtn && detectedCost == null) {
             val afterEvolve = Regex(
                 "\\bEVOLVE\\b[^0-9A-Za-z]{0,20}([0-9]{1,3})\\b",
                 RegexOption.IGNORE_CASE
-            ).find(withoutMegaEvolve)?.groupValues?.get(1)?.toIntOrNull()
+            ).find(upperControlsText)?.groupValues?.get(1)?.toIntOrNull()
             if (afterEvolve != null && afterEvolve in validEvolveCosts) {
                 detectedCost = afterEvolve
             }
         }
 
+        val hasMegaSection = textHasMegaSection || spatialHasMegaButton
+        val megaSpeciesHint = if (!hasEvolveBtn && hasMegaSection) {
+            Regex(
+                "\\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)\\s+(?:MEGA|PRIMAL)\\s+ENERGY\\b",
+                RegexOption.IGNORE_CASE
+            ).find(text)?.groupValues?.get(1)
+                ?.replace(Regex("^[0-9,./\\s]+"), "")
+                ?.trim()
+                ?.split(Regex("\\s+"))
+                ?.lastOrNull()
+                ?.lowercase(Locale.US)
+        } else {
+            null
+        }
+
         val hasPowerUp = Regex("\\bPOWER\\s+UP\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)
-        val hasBottomTabsOrMega = Regex(
-            "\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|MEGA\\s+EVOLVE)\\b",
+        val hasBottomTabs = Regex(
+            "\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|NEW\\s*ATTACK)\\b",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(text)
-        val confirmedNoEvolve = !hasEvolveBtn && hasPowerUp && hasBottomTabsOrMega
+        val confirmedNoEvolve = !hasEvolveBtn && (hasMegaSection || (hasPowerUp && hasBottomTabs))
 
         return EvolutionSignal(
             evolveCost = detectedCost,
             hasEvolveButton = hasEvolveBtn,
-            confirmedNoEvolveButton = confirmedNoEvolve
+            confirmedNoEvolveButton = confirmedNoEvolve,
+            activeMegaSpeciesHint = megaSpeciesHint
         )
     }
 
@@ -1052,7 +1118,13 @@ object ShowcaseEngine {
             }
         }
 
-        // 3. Physical Height + Weight + Size Class Ratio Signal
+        if (evoSignal.activeMegaSpeciesHint != null &&
+            cand.baseSpeciesName.equals(evoSignal.activeMegaSpeciesHint, ignoreCase = true)
+        ) {
+            score -= 5.0
+        }
+
+        // 3. Physical Height + Weight + Size Class Ratio + Game Master XXL Ceiling Signal
         val expectedRatio = when (explicitBadge) {
             "XXL" -> 1.62
             "XL" -> 1.35
@@ -1063,6 +1135,9 @@ object ShowcaseEngine {
         if (heightM > 0.0 && cand.baseHeight > 0.0) {
             val hRatio = heightM / cand.baseHeight
             score += abs(ln(max(0.05, hRatio) / expectedRatio)) * 2.5
+            if (hRatio > cand.xxlMaxRatio * 1.06) {
+                score += 4.5
+            }
             if (explicitBadge == "XXL" && hRatio < cand.xxlThresholdRatio * 0.92) {
                 score += 6.0
             } else if (explicitBadge == null && (hRatio >= cand.xxlThresholdRatio * 1.04 || hRatio <= 0.70)) {

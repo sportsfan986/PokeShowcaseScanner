@@ -274,18 +274,43 @@ interface EvolutionSignal {
   evolveCandyCost: number | null;
   hasEvolveButton: boolean;
   confirmedNoEvolveButton: boolean;
+  activeMegaSpeciesHint: string | null;
 }
 
 function extractEvolutionSignal(text: string): EvolutionSignal {
+  // Detect Pokémon GO's pink Mega Evolve / Primal Reversion section (often split across 2 lines: "MEGA\nEVOLVE 100"
+  // plus "Mega Evolve your Pokémon for bonus Candy and boosted CP" below it).
+  const hasMegaEvolveSection =
+    /\b(?:MEGA[\s\n0-9,./]{0,24}EVOLVE|PRIMAL[\s\n0-9,./]{0,24}REVERSION|(?:MEGA\s+)?EVOLVE\s+YOUR\s+POK[EÉ]MON|BONUS\s+CANDY\s+AND\s+BOOSTED\s+CP)\b/i.test(
+      text
+    );
+
+  const megaEnergySpeciesMatch =
+    /\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)\s+(?:MEGA|PRIMAL)\s+ENERGY\b/i.exec(
+      text
+    );
+  const rawMegaSpecies = megaEnergySpeciesMatch
+    ? megaEnergySpeciesMatch[1]
+        .replace(/^\d[\d,.\s]*/, '')
+        .trim()
+        .split(/\s+/)
+        .pop()
+        ?.toLowerCase() ?? null
+    : null;
+
   const withoutTempEvolve = text
-    .replace(/\b(?:MEGA\s+EVOLVE|PRIMAL\s+REVERSION|FUSION)\b/gi, ' ')
-    .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+\s+(?:MEGA|PRIMAL|FUSION|SOLAR|LUNAR)\s+ENERGY\b/gi, ' ');
+    .replace(/\b(?:MEGA\s+)?EVOLVE\s+YOUR\s+POK[EÉ]MON[^\n]*/gi, ' ')
+    .replace(/\b(?:MEGA|PRIMAL)\b[\s\n0-9,./]{0,24}\b(?:EVOLVE|REVERSION)\b(?:\s*[0-9]{1,4})?/gi, ' ')
+    .replace(
+      /\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+(?:MEGA|PRIMAL|FUSION|SOLAR|LUNAR|CROWNED(?:\s+SWORD|\s+SHIELD)?)\s+ENERGY\b/gi,
+      ' '
+    );
 
   const upperControlsSlice = withoutTempEvolve.split(
-    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK)\b/i
+    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK|BONUS\s+CANDY)\b/i
   )[0];
 
-  const costMatch = /\bEVOLVE\b[^\n0-9]{0,24}\b(12|25|50|100|200|400|22|45|90|180|360|0)\b/i.exec(
+  const costMatch = /\bEVOLVE\b[^\n0-9]{0,24}\b(12|25|50|100|200|400|10|22|45|90|180|360|0)\b/i.exec(
     upperControlsSlice
   );
   if (costMatch) {
@@ -293,29 +318,32 @@ function extractEvolutionSignal(text: string): EvolutionSignal {
       evolveCandyCost: Number(costMatch[1]),
       hasEvolveButton: true,
       confirmedNoEvolveButton: false,
+      activeMegaSpeciesHint: null,
     };
   }
 
-  const multilineCostMatch = /\bEVOLVE\s*\n\s*(12|25|50|100|200|400|22|45|90|180|360|0)\b/i.exec(
-    upperControlsSlice
-  );
+  const multilineCostMatch =
+    /\bEVOLVE\s*\n\s*(12|25|50|100|200|400|10|22|45|90|180|360|0)\b/i.exec(upperControlsSlice);
   if (multilineCostMatch) {
     return {
       evolveCandyCost: Number(multilineCostMatch[1]),
       hasEvolveButton: true,
       confirmedNoEvolveButton: false,
+      activeMegaSpeciesHint: null,
     };
   }
 
   const hasEvolveButton = /\bEVOLVE\b/i.test(upperControlsSlice);
   const hasPowerUp = /\bPOWER\s+UP\b/i.test(upperControlsSlice);
   const hasLowerAnchors =
-    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK|MEGA\s+EVOLVE)\b/i.test(text);
+    hasMegaEvolveSection ||
+    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK)\b/i.test(text);
 
   return {
     evolveCandyCost: null,
     hasEvolveButton,
-    confirmedNoEvolveButton: !hasEvolveButton && hasPowerUp && hasLowerAnchors,
+    confirmedNoEvolveButton: !hasEvolveButton && (hasMegaEvolveSection || (hasPowerUp && hasLowerAnchors)),
+    activeMegaSpeciesHint: !hasEvolveButton && hasMegaEvolveSection ? rawMegaSpecies : null,
   };
 }
 
@@ -468,6 +496,12 @@ function rankBestCandidateInCandyFamily(
       score += spCost === null ? 55 : -55;
     }
 
+    // 1b. Active Mega/Primal Evolve button species tie-breaker (ONLY when MEGA EVOLVE button is on screen!)
+    const spBaseClean = sp.name.split(' (')[0].trim().toLowerCase();
+    if (evoSignal.activeMegaSpeciesHint && spBaseClean === evoSignal.activeMegaSpeciesHint) {
+      score += 60;
+    }
+
     // 2. Observed Pokémon types (disambiguates regional forms like Alolan Vulpix ICE vs FIRE, Eeveelutions, Kakuna vs Butterfree, etc.)
     if (observedTypes.length > 0 && sp.types.length > 0) {
       const spTypes = sp.types.map((t) => t.toLowerCase());
@@ -481,12 +515,14 @@ function rankBestCandidateInCandyFamily(
       }
     }
 
-    // 3. Height & Weight physical plausibility against Pokédex base dimensions
+    // 3. Height & Weight physical plausibility against Pokédex base dimensions + Game Master XXL ceiling
     if (rawHeight > 0 && sp.baseHeight > 0) {
       const hRatio = rawHeight / sp.baseHeight;
+      const kMax = sp.xxlMaxRatio ?? 1.75;
       const logErr = Math.abs(Math.log(Math.max(0.05, hRatio) / expectedRatio));
+      const ceilingPenalty = hRatio > kMax * 1.06 ? 42 : 0;
       const outOfBoundsPenalty = hRatio < 0.32 || hRatio > 2.45 ? 35 : 0;
-      score += Math.max(-45, 24 - logErr * 28 - outOfBoundsPenalty);
+      score += Math.max(-65, 24 - logErr * 28 - ceilingPenalty - outOfBoundsPenalty);
     }
     if (weight > 0 && sp.baseWeight > 0) {
       const wRatio = weight / sp.baseWeight;
@@ -496,7 +532,7 @@ function rankBestCandidateInCandyFamily(
     }
 
     // 4. Custom nickname prefix hint (e.g. "X1055Weed327" -> "weed" matches "Weedle")
-    const baseLower = sp.name.split(' (')[0].replace(/[^A-Za-z]/g, '').toLowerCase();
+    const baseLower = spBaseClean.replace(/[^a-z]/g, '');
     if (nicknameHints.some((h) => baseLower.startsWith(h) || (h.length >= 4 && baseLower.includes(h)))) {
       score += 25;
     }

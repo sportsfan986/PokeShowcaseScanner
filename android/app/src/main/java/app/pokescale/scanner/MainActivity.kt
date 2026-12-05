@@ -1,6 +1,8 @@
 package app.pokescale.scanner
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -12,11 +14,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import java.security.MessageDigest
 import java.util.Locale
 import android.view.Gravity
+import android.view.View
 import android.webkit.JavascriptInterface
+import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,6 +34,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.overlay.PokeScaleOverlayService
 import app.pokescale.scanner.paste.PokeScalePasteAccessibilityService
@@ -49,6 +59,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
     private var suppressSwitchCallback: Boolean = false
+
+    // Manual / What-If Native Calculator State
+    private var activeMainTab: String = "scanner"
+    private var manualSpeciesCatalog: List<PokemonSpeciesEntry> = emptyList()
+    private var manualSelectedSpecies: PokemonSpeciesEntry? = null
+    private var manualBaselineSpecies: PokemonSpeciesEntry? = null
+    private var manualComparisonMode: String = "species"
+    private var manualSizeClass: String = "XXL"
+    private var manualCurrentNickname: String = ""
+    private var suppressManualWatchers: Boolean = false
+    private var manualInitialized: Boolean = false
+    private lateinit var tvManualNickname: TextView
+    private lateinit var tvManualScore: TextView
+    private lateinit var tvManualBreakdown: TextView
+    private lateinit var tvManualSpeciesMeta: TextView
+    private lateinit var etManualHeight: EditText
+    private lateinit var etManualWeight: EditText
+    private lateinit var etManualIvAtk: EditText
+    private lateinit var etManualIvDef: EditText
+    private lateinit var etManualIvHp: EditText
+    private val manualSizeChipViews = LinkedHashMap<String, TextView>()
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -90,13 +121,80 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         val subtitle = TextView(this).apply {
-            text = "${getInstalledBuildSummary()} · Offline ML Kit OCR + IV bar scanner (${catalog.size} species loaded)."
+            text = "${getInstalledBuildSummary()} · Offline ML Kit OCR + Manual What-If (${catalog.size} species loaded)."
             setTextColor(Color.parseColor("#475569"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, dp(4), 0, dp(18))
+            setPadding(0, dp(4), 0, dp(12))
         }
         container.addView(title)
         container.addView(subtitle)
+
+        manualSpeciesCatalog = catalog
+        val scannerSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val manualSection = buildManualWhatIfSection(catalog).apply {
+            visibility = View.GONE
+        }
+
+        // Top 2-Mode Switcher: Live Overlay Scanner vs Manual / What-If Calculator
+        val modeTabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#E2E8F0"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(14)
+            }
+        }
+        val tabBtnScanner = TextView(this).apply {
+            text = "Live Overlay"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tabBtnManual = TextView(this).apply {
+            text = "Manual / What-If"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun refreshModeTabVisuals() {
+            val isScan = activeMainTab == "scanner"
+            tabBtnScanner.setTextColor(Color.parseColor(if (isScan) "#0F172A" else "#475569"))
+            tabBtnScanner.background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(if (isScan) Color.WHITE else Color.TRANSPARENT)
+            }
+            tabBtnManual.setTextColor(Color.parseColor(if (!isScan) "#0F172A" else "#475569"))
+            tabBtnManual.background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(if (!isScan) Color.WHITE else Color.TRANSPARENT)
+            }
+            scannerSection.visibility = if (isScan) View.VISIBLE else View.GONE
+            manualSection.visibility = if (!isScan) View.VISIBLE else View.GONE
+        }
+        tabBtnScanner.setOnClickListener {
+            activeMainTab = "scanner"
+            refreshModeTabVisuals()
+        }
+        tabBtnManual.setOnClickListener {
+            activeMainTab = "manual"
+            refreshModeTabVisuals()
+            recalculateManualWhatIf()
+        }
+        modeTabBar.addView(tabBtnScanner)
+        modeTabBar.addView(tabBtnManual)
+        container.addView(modeTabBar)
 
         // Prominent Main-App Auto-Paste ON / OFF Toggle Card
         val autoPasteToggleCard = createCardLayout()
@@ -137,7 +235,7 @@ class MainActivity : AppCompatActivity() {
             switchAutoPaste.isChecked = !switchAutoPaste.isChecked
         }
         autoPasteToggleCard.addView(toggleHeaderRow)
-        container.addView(autoPasteToggleCard)
+        scannerSection.addView(autoPasteToggleCard)
 
         // Step 1 Card: Display Over Other Apps
         val step1Card = createCardLayout()
@@ -150,7 +248,7 @@ class MainActivity : AppCompatActivity() {
         }
         step1Card.addView(tvOverlayStatus)
         step1Card.addView(btnGrantOverlay)
-        container.addView(step1Card)
+        scannerSection.addView(step1Card)
 
         // Step 2 Card: Real-Time Auto-Paste Accessibility Service
         val step2Card = createCardLayout()
@@ -170,7 +268,7 @@ class MainActivity : AppCompatActivity() {
         step2Card.addView(tvAccessibilityStatus)
         step2Card.addView(step2Hint)
         step2Card.addView(btnEnableA11y)
-        container.addView(step2Card)
+        scannerSection.addView(step2Card)
 
         // Step 3 Primary Launch Button: Start Real-Time Scanner + Switch to Pokémon GO
         btnStartStopOverlay = createActionButton("Start Real-Time Scanner & Open Pokémon GO", "#2563EB") {
@@ -180,7 +278,10 @@ class MainActivity : AppCompatActivity() {
                 requestAndStartOverlay()
             }
         }
-        container.addView(btnStartStopOverlay)
+        scannerSection.addView(btnStartStopOverlay)
+        container.addView(scannerSection)
+        container.addView(manualSection)
+        refreshModeTabVisuals()
 
         // Native Naming Convention Card (XXL Symbol Selector + Live Preview)
         val namingCard = createCardLayout().apply {
@@ -297,7 +398,639 @@ class MainActivity : AppCompatActivity() {
             includeHexIvs = true
         )
         tvNamingPreview.text = "Preview: $sample (${sample.length}/12)"
+        if (manualInitialized) {
+            recalculateManualWhatIf()
+        }
     }
+
+    private fun buildManualWhatIfSection(catalog: List<PokemonSpeciesEntry>): LinearLayout {
+        val defaultSp = catalog.firstOrNull { it.name.equals("Pidgeot", ignoreCase = true) }
+            ?: catalog.firstOrNull()
+        val defaultBaseRef = catalog.firstOrNull { it.name.equals("Wailord", ignoreCase = true) }
+            ?: catalog.firstOrNull()
+        manualSelectedSpecies = defaultSp
+        manualBaselineSpecies = defaultBaseRef
+
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        // 1. Live Result Dark Readout Card
+        val resultCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#0F172A"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        val resultTopRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tvManualNickname = TextView(this).apply {
+            text = "X1084PidgEFF"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Typeface.MONOSPACE
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvManualScore = TextView(this).apply {
+            text = "1,084 pts"
+            setTextColor(Color.parseColor("#FBBF24"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        resultTopRow.addView(tvManualNickname)
+        resultTopRow.addView(tvManualScore)
+
+        tvManualBreakdown = TextView(this).apply {
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        val btnCopyManual = createActionButton("Copy What-If Nickname", "#2563EB") {
+            if (manualCurrentNickname.isNotEmpty()) {
+                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cb.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", manualCurrentNickname))
+                Toast.makeText(this, "Copied $manualCurrentNickname", Toast.LENGTH_SHORT).show()
+            }
+        }
+        resultCard.addView(resultTopRow)
+        resultCard.addView(tvManualBreakdown)
+        resultCard.addView(btnCopyManual)
+        wrapper.addView(resultCard)
+
+        // 2. Species Search + Normalization Mode + Measurements Card
+        val formCard = createCardLayout()
+        val speciesNames = catalog.map { it.name }
+        val speciesAdapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, speciesNames)
+
+        val lblSpecies = TextView(this).apply {
+            text = "Pokémon Species (${catalog.size} in offline DB)"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val acSpecies = AutoCompleteTextView(this).apply {
+            setAdapter(speciesAdapter)
+            threshold = 1
+            setText(defaultSp?.name ?: "Pidgeot", false)
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setSingleLine(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6)
+            }
+        }
+        tvManualSpeciesMeta = TextView(this).apply {
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        formCard.addView(lblSpecies)
+        formCard.addView(acSpecies)
+        formCard.addView(tvManualSpeciesMeta)
+
+        // Single Species vs Type / Baseline Mode Toggle
+        val normModeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#F1F5F9"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        val btnSingleMode = TextView(this).apply {
+            text = "Single Species"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnBaselineMode = TextView(this).apply {
+            text = "Type / Baseline"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val baselineBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(10))
+        }
+        val lblBaseline = TextView(this).apply {
+            text = "Category Reference Baseline Species"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val acBaseline = AutoCompleteTextView(this).apply {
+            setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, speciesNames))
+            threshold = 1
+            setText(defaultBaseRef?.name ?: "Wailord", false)
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setSingleLine(true)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+            }
+        }
+        baselineBox.addView(lblBaseline)
+        baselineBox.addView(acBaseline)
+
+        fun refreshNormVisuals() {
+            val isSingle = manualComparisonMode == "species"
+            btnSingleMode.setTextColor(Color.parseColor(if (isSingle) "#0F172A" else "#64748B"))
+            btnSingleMode.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(if (isSingle) Color.WHITE else Color.TRANSPARENT)
+            }
+            btnBaselineMode.setTextColor(Color.parseColor(if (!isSingle) "#0F172A" else "#64748B"))
+            btnBaselineMode.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(if (!isSingle) Color.WHITE else Color.TRANSPARENT)
+            }
+            baselineBox.visibility = if (!isSingle) View.VISIBLE else View.GONE
+        }
+        btnSingleMode.setOnClickListener {
+            manualComparisonMode = "species"
+            refreshNormVisuals()
+            recalculateManualWhatIf()
+        }
+        btnBaselineMode.setOnClickListener {
+            manualComparisonMode = "baseline"
+            refreshNormVisuals()
+            recalculateManualWhatIf()
+        }
+        normModeRow.addView(btnSingleMode)
+        normModeRow.addView(btnBaselineMode)
+        formCard.addView(normModeRow)
+        formCard.addView(baselineBox)
+        refreshNormVisuals()
+
+        // 1-Tap What-If Quick-Fill Scenarios
+        val lblScenarios = TextView(this).apply {
+            text = "What-If Quick Fill"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val scenarioRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(10)
+            }
+        }
+        val scenarios = listOf(
+            "Min XXL" to "min-xxl",
+            "Avg XXL" to "avg-xxl",
+            "Max 100%" to "max-hundo",
+            "Max Norm" to "max-normal"
+        )
+        for ((idx, pair) in scenarios.withIndex()) {
+            val (btnText, code) = pair
+            val chip = TextView(this).apply {
+                text = btnText
+                setTextColor(Color.parseColor(if (code == "max-hundo") "#78350F" else "#1E293B"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(9), dp(6), dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(Color.parseColor(if (code == "max-hundo") "#FEF3C7" else "#F8FAFC"))
+                    setStroke(dp(1), Color.parseColor(if (code == "max-hundo") "#FCD34D" else "#CBD5E1"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < scenarios.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener { applyManualWhatIfScenario(code) }
+            }
+            scenarioRow.addView(chip)
+        }
+        formCard.addView(lblScenarios)
+        formCard.addView(scenarioRow)
+
+        // Size Class Selector Row
+        val lblSize = TextView(this).apply {
+            text = "Size Classification"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val sizeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(10)
+            }
+        }
+        manualSizeChipViews.clear()
+        val sizeClasses = listOf("XXL", "XL", "Normal", "XS", "XXS")
+        for ((idx, sc) in sizeClasses.withIndex()) {
+            val chip = TextView(this).apply {
+                text = sc
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(9), dp(6), dp(9))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < sizeClasses.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    manualSizeClass = sc
+                    refreshManualSizeChips()
+                    recalculateManualWhatIf()
+                }
+            }
+            manualSizeChipViews[sc] = chip
+            sizeRow.addView(chip)
+        }
+        formCard.addView(lblSize)
+        formCard.addView(sizeRow)
+
+        // Height (m) + Weight (kg) Row
+        val hwRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        val hCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+        }
+        val wCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val lblH = TextView(this).apply {
+            text = "Height (m)"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        etManualHeight = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText("2.47")
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+        hCol.addView(lblH)
+        hCol.addView(etManualHeight)
+
+        val lblW = TextView(this).apply {
+            text = "Weight (kg)"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        etManualWeight = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText("61.79")
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+        wCol.addView(lblW)
+        wCol.addView(etManualWeight)
+        hwRow.addView(hCol)
+        hwRow.addView(wCol)
+        formCard.addView(hwRow)
+
+        // IVs (0-15) Row + Quick IV Presets
+        val ivHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        val lblIvs = TextView(this).apply {
+            text = "IVs (Atk / Def / HP · 0–15)"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        ivHeaderRow.addView(lblIvs)
+        for ((ivLbl, ivVal) in listOf("100%" to 15, "10/10/10" to 10, "0" to 0)) {
+            val btnIv = TextView(this).apply {
+                text = ivLbl
+                setTextColor(Color.parseColor("#334155"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(7).toFloat()
+                    setColor(Color.parseColor("#F1F5F9"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(5) }
+                setOnClickListener {
+                    suppressManualWatchers = true
+                    etManualIvAtk.setText(ivVal.toString())
+                    etManualIvDef.setText(ivVal.toString())
+                    etManualIvHp.setText(ivVal.toString())
+                    suppressManualWatchers = false
+                    recalculateManualWhatIf()
+                }
+            }
+            ivHeaderRow.addView(btnIv)
+        }
+        formCard.addView(ivHeaderRow)
+
+        val ivInputsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        fun createIvBox(initial: String, hasEndMargin: Boolean): EditText =
+            EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setText(initial)
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.MONOSPACE
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                background = createInputBorderDrawable()
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (hasEndMargin) marginEnd = dp(6)
+                }
+            }
+        etManualIvAtk = createIvBox("14", true)
+        etManualIvDef = createIvBox("15", true)
+        etManualIvHp = createIvBox("15", false)
+        ivInputsRow.addView(etManualIvAtk)
+        ivInputsRow.addView(etManualIvDef)
+        ivInputsRow.addView(etManualIvHp)
+        formCard.addView(ivInputsRow)
+
+        wrapper.addView(formCard)
+
+        // Wire Listeners
+        acSpecies.setOnItemClickListener { parent, _, pos, _ ->
+            val pickedName = parent.getItemAtPosition(pos)?.toString().orEmpty()
+            val found = catalog.firstOrNull { it.name.equals(pickedName, ignoreCase = true) }
+            if (found != null) {
+                val oldBaseH = manualSelectedSpecies?.baseHeight ?: 1.5
+                val oldBaseW = manualSelectedSpecies?.baseWeight ?: 39.5
+                val curH = etManualHeight.text.toString().toDoubleOrNull() ?: (oldBaseH * 1.62)
+                val curW = etManualWeight.text.toString().toDoubleOrNull() ?: (oldBaseW * 1.85)
+                val hRatio = if (oldBaseH > 0.0) curH / oldBaseH else 1.62
+                val wRatio = if (oldBaseW > 0.0) curW / oldBaseW else 1.85
+                manualSelectedSpecies = found
+                suppressManualWatchers = true
+                etManualHeight.setText(String.format(Locale.US, "%.2f", found.baseHeight * hRatio))
+                etManualWeight.setText(String.format(Locale.US, "%.2f", found.baseWeight * wRatio))
+                suppressManualWatchers = false
+                recalculateManualWhatIf()
+            }
+        }
+        acSpecies.addTextChangedListener(simpleWatcher { raw ->
+            val found = catalog.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+            if (found != null && found != manualSelectedSpecies) {
+                manualSelectedSpecies = found
+            }
+            recalculateManualWhatIf()
+        })
+        acBaseline.setOnItemClickListener { parent, _, pos, _ ->
+            val pickedName = parent.getItemAtPosition(pos)?.toString().orEmpty()
+            manualBaselineSpecies = catalog.firstOrNull { it.name.equals(pickedName, ignoreCase = true) }
+            recalculateManualWhatIf()
+        }
+        acBaseline.addTextChangedListener(simpleWatcher { raw ->
+            val found = catalog.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+            if (found != null) {
+                manualBaselineSpecies = found
+                recalculateManualWhatIf()
+            }
+        })
+
+        etManualHeight.addTextChangedListener(simpleWatcher { raw ->
+            if (suppressManualWatchers) return@simpleWatcher
+            val hVal = raw.toDoubleOrNull() ?: 0.0
+            val sp = manualSelectedSpecies
+            if (hVal > 0.0 && sp != null && sp.baseHeight > 0.0) {
+                val ratio = hVal / sp.baseHeight
+                manualSizeClass = when {
+                    ratio >= sp.xxlThresholdRatio -> "XXL"
+                    ratio >= 1.25 -> "XL"
+                    ratio <= 0.50 -> "XXS"
+                    ratio <= 0.75 -> "XS"
+                    else -> "Normal"
+                }
+                refreshManualSizeChips()
+            }
+            recalculateManualWhatIf()
+        })
+        etManualWeight.addTextChangedListener(simpleWatcher {
+            if (!suppressManualWatchers) recalculateManualWhatIf()
+        })
+        val ivWatcher = simpleWatcher {
+            if (!suppressManualWatchers) recalculateManualWhatIf()
+        }
+        etManualIvAtk.addTextChangedListener(ivWatcher)
+        etManualIvDef.addTextChangedListener(ivWatcher)
+        etManualIvHp.addTextChangedListener(ivWatcher)
+
+        manualInitialized = true
+        refreshManualSizeChips()
+        recalculateManualWhatIf()
+        return wrapper
+    }
+
+    private fun applyManualWhatIfScenario(code: String) {
+        val sp = manualSelectedSpecies ?: manualSpeciesCatalog.firstOrNull() ?: return
+        val baseH = if (sp.baseHeight > 0.0) sp.baseHeight else 1.0
+        val baseW = if (sp.baseWeight > 0.0) sp.baseWeight else 10.0
+        val k = if (sp.xxlMaxRatio > 0.0) sp.xxlMaxRatio else 1.75
+        val mid = (1.5 + k) / 2.0
+
+        suppressManualWatchers = true
+        when (code) {
+            "min-xxl" -> {
+                etManualHeight.setText(String.format(Locale.US, "%.2f", baseH * 1.50))
+                etManualWeight.setText(String.format(Locale.US, "%.2f", baseW * 1.50))
+                manualSizeClass = "XXL"
+            }
+            "avg-xxl" -> {
+                etManualHeight.setText(String.format(Locale.US, "%.2f", baseH * mid))
+                etManualWeight.setText(String.format(Locale.US, "%.2f", baseW * (mid + 0.25)))
+                manualSizeClass = "XXL"
+            }
+            "max-hundo" -> {
+                etManualHeight.setText(String.format(Locale.US, "%.3f", baseH * k).trimEnd('0').trimEnd('.'))
+                etManualWeight.setText(String.format(Locale.US, "%.3f", baseW * (k + 0.5)).trimEnd('0').trimEnd('.'))
+                etManualIvAtk.setText("15")
+                etManualIvDef.setText("15")
+                etManualIvHp.setText("15")
+                manualSizeClass = "XXL"
+            }
+            else -> {
+                etManualHeight.setText(String.format(Locale.US, "%.2f", baseH * 1.49))
+                etManualWeight.setText(String.format(Locale.US, "%.2f", baseW * 1.49))
+                manualSizeClass = "Normal"
+            }
+        }
+        suppressManualWatchers = false
+        refreshManualSizeChips()
+        recalculateManualWhatIf()
+    }
+
+    private fun refreshManualSizeChips() {
+        for ((sc, chip) in manualSizeChipViews) {
+            val active = sc == manualSizeClass
+            val isXxl = sc == "XXL"
+            chip.setTextColor(
+                Color.parseColor(
+                    when {
+                        active -> "#FFFFFF"
+                        else -> "#475569"
+                    }
+                )
+            )
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(
+                    Color.parseColor(
+                        when {
+                            active && isXxl -> "#F59E0B"
+                            active -> "#0F172A"
+                            else -> "#F1F5F9"
+                        }
+                    )
+                )
+            }
+        }
+    }
+
+    private fun recalculateManualWhatIf() {
+        if (!manualInitialized) return
+        val sp = manualSelectedSpecies ?: manualSpeciesCatalog.firstOrNull()
+        val spName = sp?.name ?: "Pidgeot"
+        val speciesBaseH = sp?.baseHeight ?: 1.5
+        val speciesBaseW = sp?.baseWeight ?: 39.5
+        val speciesK = sp?.xxlMaxRatio ?: 1.75
+
+        val refSp = if (manualComparisonMode == "baseline") manualBaselineSpecies else sp
+        val effBaseH = refSp?.baseHeight ?: speciesBaseH
+        val effBaseW = refSp?.baseWeight ?: speciesBaseW
+        val effK = refSp?.xxlMaxRatio ?: speciesK
+
+        val hVal = etManualHeight.text.toString().toDoubleOrNull() ?: 0.0
+        val wVal = etManualWeight.text.toString().toDoubleOrNull() ?: 0.0
+        val atk = (etManualIvAtk.text.toString().toIntOrNull() ?: 0).coerceIn(0, 15)
+        val def = (etManualIvDef.text.toString().toIntOrNull() ?: 0).coerceIn(0, 15)
+        val hp = (etManualIvHp.text.toString().toIntOrNull() ?: 0).coerceIn(0, 15)
+
+        tvManualSpeciesMeta.text = String.format(
+            Locale.US,
+            "Base %.2fm · %.2fkg · XXL max %.2f×%s",
+            speciesBaseH,
+            speciesBaseW,
+            speciesK,
+            if (manualComparisonMode == "baseline" && refSp != null) " · Ref ${refSp.name}" else ""
+        )
+
+        val score = ShowcaseEngine.calculateShowcaseScore(
+            heightM = hVal,
+            weightKg = wVal,
+            baseHeight = effBaseH,
+            baseWeight = effBaseW,
+            xxlMaxRatio = effK,
+            sizeClass = manualSizeClass,
+            ivAttack = atk,
+            ivDefense = def,
+            ivHp = hp
+        )
+        val prefs = ShowcaseEngine.loadNamingPreferences(this)
+        val nick = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = spName,
+            sizeClass = manualSizeClass,
+            totalScore = score.totalScore,
+            config = prefs,
+            ivAttack = atk,
+            ivDefense = def,
+            ivHp = hp,
+            includeHexIvs = true
+        )
+        manualCurrentNickname = nick
+        tvManualNickname.text = nick
+        tvManualScore.text = String.format(Locale.US, "%,d pts", score.totalScore)
+        tvManualBreakdown.text =
+            "H ${score.heightPoints} · W ${score.weightPoints} · IV ${score.ivPoints} · XXL +${score.xxlBonus} (Range ${score.minScore}–${score.maxScore})"
+    }
+
+    private fun createInputBorderDrawable(): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.WHITE)
+            setStroke(dp(1), Color.parseColor("#CBD5E1"))
+        }
+
+    private fun simpleWatcher(afterChange: (String) -> Unit): TextWatcher =
+        object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                afterChange(s?.toString().orEmpty())
+            }
+        }
 
     override fun onResume() {
         super.onResume()
@@ -454,7 +1187,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.5"
+            val vName = pkgInfo.versionName ?: "1.2.6"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -475,7 +1208,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.5"
+            "v1.2.6"
         }
     }
 

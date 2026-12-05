@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = autoVersionCode
-        versionName = "1.2.5"
+        versionName = "1.2.6"
     }
 
     val releaseKeystoreFile = file("pokescale-release.keystore")

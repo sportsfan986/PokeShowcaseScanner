@@ -691,16 +691,21 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.5"'));
+  assert.ok(appGradle.includes('versionName = "1.2.6"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
   assert.ok(!appGradle.includes('signingConfigs.getByName("debug")'));
   assert.ok(showcaseKt.includes('formatIvHexSuffix'));
   assert.ok(showcaseKt.includes('rankBestCandidateInCandyFamily'));
   assert.ok(showcaseKt.includes('megaEnergyLineRegex'));
+  assert.ok(showcaseKt.includes('activeMegaSpeciesHint'));
+  assert.ok(showcaseKt.includes('cand.xxlMaxRatio * 1.06'));
   assert.ok(showcaseKt.includes('caughtBannerSpeciesRegex'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
+  assert.ok(mainActivityKt.includes('Manual / What-If'));
+  assert.ok(mainActivityKt.includes('AutoCompleteTextView'));
+  assert.ok(mainActivityKt.includes('recalculateManualWhatIf'));
   assert.ok(!mainActivityKt.includes('prefs = prefs'));
   assert.ok(mainActivityKt.includes('config = prefs'));
 
@@ -1518,6 +1523,116 @@ test('Hex IV nickname formatting & custom-named Pidgey Appraisal caught-banner l
     { ivAttack: 9, ivDefense: 14, ivHp: 12 }
   );
   assert.equal(withoutHex.text, 'X1077Pidgey');
+});
+
+test('Custom-named Mega-capable Pidgeot (Screenshot_20261205-060844.png) ignores 2-line MEGA EVOLVE 100 button and scores 1068 Summary / 1084 Linked (X1084PidgEFF), never Pidgeotto 1375', () => {
+  // Exact OCR from Screenshot_20261205-060844.png:
+  // Pink button wraps "MEGA" above "EVOLVE" + "100", followed by "Mega Evolve your Pokémon for bonus Candy and boosted CP"
+  const pidgeotSummaryFull = parsePokemonScreenshotText(
+    `CP 2,341
+     X1084PidgEFF
+     167 / 167 HP
+     ShowcaseXXL
+     61.79kg   XXL 2.47m
+     WEIGHT   NORMAL / FLYING   TALLEST
+     8,218,269 STARDUST   8,008 PIDGEY CANDY
+     1,236 PIDGEY CANDY XL   1,090 PIDGEOT MEGA ENERGY
+     POWER UP   11,000
+     MEGA
+     EVOLVE   100
+     Mega Evolve your Pokémon for bonus Candy and boosted CP`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(pidgeotSummaryFull.speciesName, 'Pidgeot');
+  assert.equal(pidgeotSummaryFull.height, 2.47);
+  assert.equal(pidgeotSummaryFull.weight, 61.79);
+  assert.equal(pidgeotSummaryFull.sizeClass, 'XXL');
+
+  // Also verify when bottom description text is cropped/scrolled off-screen so only 2-line "MEGA\nEVOLVE 100" is visible
+  const pidgeotSummaryCropped = parsePokemonScreenshotText(
+    `X1084PidgEFF
+     167 / 167 HP
+     ShowcaseXXL
+     61.79kg   XXL 2.47m
+     WEIGHT   NORMAL / FLYING   TALLEST
+     8,008 PIDGEY CANDY   1,090 PIDGEOT MEGA ENERGY
+     POWER UP   11,000
+     MEGA
+     EVOLVE   100`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(pidgeotSummaryCropped.speciesName, 'Pidgeot');
+
+  // Step 1 Summary (Est IVs 10/10/10) must score 1,068 pts (X1068Pidgeot), never 1,375 pts (Pidgeotto)
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    {
+      speciesName: 'Snorlax',
+      baseHeight: 2.1,
+      baseWeight: 460,
+      xxlMaxRatio: 1.75,
+      height: 3.6,
+      weight: 950,
+      sizeClass: 'XXL',
+      ivAttack: 10,
+      ivDefense: 10,
+      ivHp: 10,
+    },
+    pidgeotSummaryFull,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  const step1Score = calculateShowcaseScore(step1.nextInput);
+  assert.equal(step1Score.totalScore, 1068);
+  const step1Nick = formatShowcaseNickname(
+    step1.nextInput.speciesName,
+    step1.nextInput.sizeClass,
+    step1Score.totalScore,
+    DEFAULT_NAMING_CONFIG,
+    null
+  );
+  assert.equal(step1Nick.text, 'X1068Pidgeot');
+
+  // Step 2 Appraisal (14/15/15 IVs -> EFF) links via 61.79kg weight to produce exact 1,084 pts (X1084PidgEFF)!
+  const pidgeotAppraisal = parsePokemonScreenshotText(
+    `X1084PidgEFF
+     167 / 167 HP
+     ShowcaseXXL
+     61.79kg   XXL m
+     WEIGHT   NORMAL / FL
+     Attack
+     Defense
+     HP
+     This Pidgeot was caught on 11/23/2024 around Olathe, Kansas, United States.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 14, ivDefense: 15, ivHp: 15 }
+  );
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    pidgeotAppraisal,
+    POKEMON_SPECIES,
+    { now: 2500 }
+  );
+  assert.equal(step2.completedFullPokemon, true);
+  assert.equal(step2.nextInput.speciesName, 'Pidgeot');
+  const linkedScore = calculateShowcaseScore(step2.nextInput);
+  assert.equal(linkedScore.totalScore, 1084);
+  const linkedNick = formatShowcaseNickname(
+    step2.nextInput.speciesName,
+    step2.nextInput.sizeClass,
+    linkedScore.totalScore,
+    DEFAULT_NAMING_CONFIG,
+    {
+      ivAttack: step2.nextInput.ivAttack,
+      ivDefense: step2.nextInput.ivDefense,
+      ivHp: step2.nextInput.ivHp,
+    }
+  );
+  assert.equal(linkedNick.text, 'X1084PidgEFF');
+  assert.equal(linkedNick.length, 12);
 });
 
 

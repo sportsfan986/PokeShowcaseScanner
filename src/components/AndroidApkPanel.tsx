@@ -450,20 +450,21 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
               <div className="divide-y divide-slate-100">
                 <div className="pb-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    01. Live MediaProjection + Candy &amp; Evolve Cost Matching (Zero AI Calls)
+                    01. Live MediaProjection + Candy, Evolve &amp; Mega Matching (Zero AI Calls)
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Captures 720p single-app frames via bundled offline Google ML Kit OCR, resolves
-                    already-renamed Pokémon using <code className="font-mono">CANDY</code> family +{' '}
-                    <code className="font-mono">EVOLVE</code> cost + types (stripping Mega Energy),
-                    masks Appraisal height, and resets cached scans on any new{' '}
-                    <code className="font-mono">Weight</code>.
+                    custom-named Pokémon using <code className="font-mono">CANDY</code> family +{' '}
+                    <code className="font-mono">EVOLVE</code> cost + Game Master XXL ceilings
+                    (ignoring 2-line <code className="font-mono">MEGA EVOLVE</code> buttons), masks
+                    Appraisal height, and includes a built-in <strong>Manual / What-If</strong>{' '}
+                    calculator tab.
                   </p>
                 </div>
 
                 <div className="py-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    02. Hex IV Suffix (X1077Pidg9EC) + Optional Auto-Paste Toggle
+                    02. Hex IV Suffix (X1084PidgEFF) + Optional Auto-Paste Toggle
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Appends uppercase hex IVs (<code className="font-mono">0–F</code>) once
@@ -476,22 +477,23 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Cross-Repo In-Place APK Updates (v1.2.5 Account-Wide Signing)
+                    03. Cross-Repo In-Place APK Updates (v1.2.6 Account-Wide Signing)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
-                      <strong>Works even when AI Studio creates a new GitHub repo:</strong>{' '}
-                      <code className="font-mono">v1.2.5</code> derives your release certificate
-                      from your GitHub account username (<code className="font-mono">repository_owner</code>)
-                      instead of repo ID and stamps a UTC timestamp{' '}
-                      <code className="font-mono">versionCode</code> on every build.
+                      <strong>Seamless in-place Update over v1.2.5:</strong>{' '}
+                      <code className="font-mono">v1.2.6</code> uses the exact same GitHub
+                      account-derived certificate (<code className="font-mono">repository_owner</code>)
+                      plus a higher UTC timestamp <code className="font-mono">versionCode</code>, so
+                      tapping <code className="font-mono">PokeScale.apk</code> updates{' '}
+                      <code className="font-mono">v1.2.5</code> directly in place without
+                      uninstalling.
                     </li>
                     <li>
-                      <strong>One final switch to v1.2.5:</strong> Uninstall your older APK one last
-                      time to install <code className="font-mono">v1.2.5</code>—every build after{' '}
-                      <code className="font-mono">v1.2.5</code> (even from brand-new GitHub repos)
-                      installs directly as <strong>Update</strong> and keeps your Overlay &amp;
-                      Accessibility permissions intact.
+                      <strong>Keeps Overlay &amp; Accessibility permissions intact:</strong> Only
+                      devices still on <code className="font-mono">v1.2.4</code> or older need a
+                      one-time switch; from <code className="font-mono">v1.2.5</code> onward, even
+                      brand-new GitHub repo exports update in place.
                     </li>
                     <li>
                       <strong>Local Android Studio / CLI:</strong> Open the{' '}
