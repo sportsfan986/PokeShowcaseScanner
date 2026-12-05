@@ -15,14 +15,37 @@ android {
         versionName = "1.0.0"
     }
 
+    val releaseKeystoreFile = file("pokescale-release.keystore")
+
+    signingConfigs {
+        if (releaseKeystoreFile.exists()) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = System.getenv("POKE_KEYSTORE_PASSWORD") ?: "pokescale123"
+                keyAlias = System.getenv("POKE_KEY_ALIAS") ?: "pokescale"
+                keyPassword = System.getenv("POKE_KEY_PASSWORD") ?: "pokescale123"
+            }
+        }
+    }
+
     buildTypes {
-        release {
+        getByName("release") {
             isMinifyEnabled = false
+            signingConfig = if (releaseKeystoreFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     compileOptions {

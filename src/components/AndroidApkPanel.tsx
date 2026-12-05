@@ -420,25 +420,25 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Compile Installable .apk in ~90 Seconds (Cloud or Local)
+                    03. Download Signed Release .apk from GitHub Releases (~90 Seconds)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
-                      <strong>No Android Studio needed (GitHub Actions):</strong> Upload the
-                      downloaded ZIP contents to any free GitHub repo, open the{' '}
-                      <strong>Actions</strong> tab, run <strong>Build PokeScale Android APK</strong>,
-                      and download <code className="font-mono">app-debug.apk</code> from Artifacts
-                      in ~90 seconds.
+                      <strong>Push to GitHub:</strong> Click the <strong>GitHub</strong> button in
+                      the top bar (or upload this ZIP) to push the latest workflow. GitHub Actions
+                      automatically builds a signed release APK and publishes{' '}
+                      <code className="font-mono">PokeScale.apk</code> directly under your repo&apos;s{' '}
+                      <strong>Releases</strong> section (and <strong>Actions &gt; Artifacts</strong>).
                     </li>
                     <li>
                       <strong>Local Android Studio / CLI:</strong> Open the{' '}
                       <code className="font-mono">android/</code> folder in Android Studio (JDK 17,
-                      SDK 34) and click <strong>Build &gt; Build APK(s)</strong> (or run{' '}
-                      <code className="font-mono">gradle assembleDebug</code>).
+                      SDK 34) and run <code className="font-mono">gradle assembleRelease</code>.
                     </li>
                     <li>
-                      <strong>On your phone:</strong> Install <code className="font-mono">app-debug.apk</code>,
-                      grant <em>Display over other apps</em> +{' '}
+                      <strong>On your phone:</strong> Tap <code className="font-mono">PokeScale.apk</code>{' '}
+                      in GitHub <strong>Releases</strong> to install, grant{' '}
+                      <em>Display over other apps</em> +{' '}
                       <em>PokeScale Real-Time Nickname Auto-Paste</em>, and tap{' '}
                       <strong>Start Real-Time Scanner</strong>.
                     </li>

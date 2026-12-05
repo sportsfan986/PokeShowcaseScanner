@@ -1,13 +1,17 @@
-name: Build PokeScale Android APK
+name: Build & Release PokeScale Android APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches:
+      - '**'
+
+permissions:
+  contents: write
 
 jobs:
-  build-apk:
-    name: Assemble Debug APK (Offline ML Kit + Auto-Paste)
+  build-release-apk:
+    name: Build Signed Release APK & Publish GitHub Release
     runs-on: ubuntu-latest
 
     steps:
@@ -27,6 +31,21 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Generate PKCS12 Android release signing keystore
+        run: |
+          if [ ! -f android/app/pokescale-release.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore android/app/pokescale-release.keystore \
+              -storetype PKCS12 \
+              -alias pokescale \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass pokescale123 \
+              -keypass pokescale123 \
+              -dname "CN=PokeScale, OU=Mobile, O=PokeScale, L=Local, S=NA, C=US"
+          fi
+
       - name: Set up Android SDK 34
         uses: android-actions/setup-android@v3
         with:
@@ -37,13 +56,32 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build PokeScale Debug APK
+      - name: Assemble Signed PokeScale Release APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../PokeScale.apk
+          ls -lh ../PokeScale.apk
 
-      - name: Upload installable PokeScale.apk artifact
+      - name: Upload PokeScale.apk to Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PokeScale-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: PokeScale-Release-APK
+          path: PokeScale.apk
           if-no-files-found: error
+
+      - name: Publish PokeScale.apk to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.0.0 PokeScale.apk --repo "${{ github.repository }}" --clobber || \
+              echo "::warning::Could not update GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."
+          else
+            gh release create v1.0.0 PokeScale.apk \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "PokeScale v1.0.0 — Android Release APK" \
+              --notes "Signed Android Release APK (offline Google ML Kit OCR, 1,148-species Showcase database, floating MediaProjection HUD, and real-time Pokémon GO auto-paste). Tap **PokeScale.apk** under Assets below on your Android phone to download and install." || \
+              echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."
+          fi

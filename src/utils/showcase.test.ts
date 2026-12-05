@@ -656,12 +656,17 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(!appGradle.includes('tasks.named("preBuild")'));
   assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
+  assert.ok(appGradle.includes('signingConfigs'));
+  assert.ok(appGradle.includes('checkReleaseBuilds = false'));
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
     'utf8'
   );
-  assert.ok(workflow.includes('assembleDebug'));
+  assert.ok(workflow.includes('assembleRelease'));
+  assert.ok(workflow.includes('contents: write'));
+  assert.ok(workflow.includes('gh release create'));
+  assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 });

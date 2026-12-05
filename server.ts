@@ -26,11 +26,11 @@ This archive contains the complete native Android Kotlin application (\`app.poke
 
 ---
 
-## Option A — Build \`.apk\` in the Cloud in ~90 Seconds (No Android Studio Required)
+## Option A — Download Signed Release \`.apk\` from GitHub Releases in ~90 Seconds
 
-1. Create a free GitHub repository (public or private) and upload the contents of this ZIP (\`android/\` and \`.github/workflows/build-android-apk.yml\`).
-2. Open the **Actions** tab in your GitHub repository and select **Build PokeScale Android APK** -> **Run workflow**.
-3. Once the green checkmark appears (~90 seconds), download **PokeScale-Android-APK** from the workflow **Artifacts** section, unzip it on your Android phone, and tap \`app-debug.apk\` to install.
+1. Push this project to GitHub (via AI Studio's **GitHub** button or by uploading \`android/\` + \`.github/workflows/build-android-apk.yml\`).
+2. GitHub Actions automatically runs **Build & Release PokeScale Android APK** on every push (or manually via **Actions -> Run workflow**).
+3. Once the green checkmark appears (~90 seconds), open **Releases** on the right sidebar of your GitHub repository and tap **\`PokeScale.apk\`** directly on your Android phone to download and install (also available under **Actions -> PokeScale-Release-APK**).
 
 ---
 
@@ -39,7 +39,7 @@ This archive contains the complete native Android Kotlin application (\`app.poke
 1. Open **Android Studio** (Ladybug / Koala or newer with JDK 17 + Android SDK 34).
 2. Click **Open** and select the \`android\` folder inside this archive.
 3. Wait for Gradle sync to finish, then select **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-4. Install \`android/app/build/outputs/apk/debug/app-debug.apk\` onto your phone via USB or file transfer.
+4. Install \`android/app/build/outputs/apk/release/app-release.apk\` (or \`debug/app-debug.apk\`) onto your phone.
 
 ---
 
@@ -55,7 +55,12 @@ function collectDirectoryEntries(absDir: string, archivePrefix: string): ZipInpu
   const results: ZipInputEntry[] = [];
   const items = fs.readdirSync(absDir, { withFileTypes: true });
   for (const item of items) {
-    if (item.name === 'build' || item.name === '.gradle' || item.name === '.DS_Store') {
+    if (
+      item.name === 'build' ||
+      item.name === '.gradle' ||
+      item.name === '.DS_Store' ||
+      item.name.endsWith('.keystore')
+    ) {
       continue;
     }
     const fullPath = path.join(absDir, item.name);
