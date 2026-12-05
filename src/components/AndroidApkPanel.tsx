@@ -113,7 +113,18 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   const [simIndex, setSimIndex] = useState(0);
   const [appraisedIds, setAppraisedIds] = useState<Record<string, boolean>>({});
   const [isShowingAppraisal, setIsShowingAppraisal] = useState(false);
-  const [autoPasteEnabled, setAutoPasteEnabled] = useState(true);
+  const [autoPasteEnabled, setAutoPasteEnabled] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.PokeScaleAndroid?.isAutoPasteEnabled) {
+        return window.PokeScaleAndroid.isAutoPasteEnabled();
+      }
+      const saved = localStorage.getItem('pokescale:auto-paste-enabled');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [pastedUniqueNames, setPastedUniqueNames] = useState<Record<string, boolean>>({});
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renameFieldValue, setRenameFieldValue] = useState('');
   const [autoPasteEventBanner, setAutoPasteEventBanner] = useState<string | null>(null);
@@ -187,13 +198,30 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
     }
   }
 
+  function toggleAutoPasteSetting(next: boolean) {
+    setAutoPasteEnabled(next);
+    try {
+      localStorage.setItem('pokescale:auto-paste-enabled', String(next));
+      nativeBridge?.setAutoPasteEnabled?.(next);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   async function handleOpenRenameModal() {
     setIsRenameModalOpen(true);
-    if (autoPasteEnabled && simNickname.text) {
-      setRenameFieldValue(simNickname.text);
-      await copyToClipboardSafe(simNickname.text);
+    const targetName = simNickname.text;
+    if (autoPasteEnabled && targetName && !pastedUniqueNames[targetName]) {
+      setPastedUniqueNames((prev) => ({ ...prev, [targetName]: true }));
+      setRenameFieldValue(targetName);
+      await copyToClipboardSafe(targetName);
       setAutoPasteEventBanner(
-        `AccessibilityService detected EditText focus and auto-pasted "${simNickname.text}"`
+        `Auto-pasted unique name "${targetName}" once (will not auto-paste "${targetName}" again)`
+      );
+    } else if (autoPasteEnabled && targetName && pastedUniqueNames[targetName]) {
+      setRenameFieldValue(currentMon.renamedTo ?? currentMon.input.speciesName);
+      setAutoPasteEventBanner(
+        `Skipped auto-paste — "${targetName}" was already auto-pasted once (tap Paste / Copy on HUD to paste manually)`
       );
     } else {
       setRenameFieldValue(currentMon.renamedTo ?? currentMon.input.speciesName);
@@ -308,6 +336,20 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       1. Grant Overlay
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleAutoPasteSetting(!autoPasteEnabled);
+                      window.setTimeout(() => setNativeStatusTick((n) => n + 1), 300);
+                    }}
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap ${
+                      autoPasteEnabled
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                    }`}
+                  >
+                    Auto-Paste: {autoPasteEnabled ? 'ON (1× per name)' : 'OFF'}
+                  </button>
                   {!a11yEnabled && (
                     <button
                       type="button"
@@ -317,7 +359,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }}
                       className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white whitespace-nowrap"
                     >
-                      2. Enable Auto-Paste
+                      2. Enable Accessibility
                     </button>
                   )}
                   <button
@@ -395,26 +437,23 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     01. Live MediaProjection + Offline ML Kit OCR (Zero Cloud / Zero AI Calls)
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Captures 720p frames only when screen pixels settle (<code className="font-mono">24×24</code>{' '}
-                    luma diff), reads weight/height/XXL via bundled on-device Google ML Kit Latin
-                    OCR, measures Attack/Defense/HP bars (<code className="font-mono">0–15</code>) by
-                    pixel geometry, and links Summary + Appraisal within{' '}
-                    <code className="font-mono">±0.015 m</code>.
+                    Captures 720p single-app frames, reads weight/height/CP/XXL via bundled
+                    on-device Google ML Kit Latin OCR, masks out right-side height during Appraisal
+                    (where the Team Leader clips leading digits), and links Summary + Appraisal via{' '}
+                    <code className="font-mono">Weight + CP</code>.
                   </p>
                 </div>
 
                 <div className="py-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    02. Zero-Tap Real-Time Pasting via Android AccessibilityService
+                    02. Once-Per-Unique-Name Auto-Paste + Main-App Toggle
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Scoped strictly to <code className="font-mono">com.nianticlabs.pokemongo</code>.
-                    When you tap Pokémon GO&apos;s rename pencil icon and the{' '}
-                    <code className="font-mono">EditText</code> box opens,{' '}
-                    <code className="font-mono">PokeScalePasteAccessibilityService</code> executes{' '}
-                    <code className="font-mono">ACTION_SET_TEXT</code> (with{' '}
-                    <code className="font-mono">ACTION_PASTE</code> fallback) automatically—no
-                    long-pressing required.
+                    Each unique <code className="font-mono">X####Name</code> string auto-pastes{' '}
+                    <strong>only once</strong> when you open Pokémon GO&apos;s rename box, and you
+                    can toggle Auto-Paste ON or OFF anytime right on the main PokeScale app screen
+                    or on the floating HUD.
                   </p>
                 </div>
 
@@ -476,7 +515,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     <span className="font-bold text-sky-400 truncate">
                       PokeScale ·{' '}
                       {isCurrentLinked
-                        ? `Linked ${currentMon.input.height.toFixed(2)}m ✓`
+                        ? `Linked CP${currentMon.cp} · ${currentMon.input.weight.toFixed(2)}kg ✓`
                         : 'Step 1/2 · Tap Appraise'}
                     </span>
                     <span className="font-mono text-slate-400 tabular-nums shrink-0">
@@ -510,14 +549,14 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setAutoPasteEnabled((v) => !v)}
+                      onClick={() => toggleAutoPasteSetting(!autoPasteEnabled)}
                       className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
                         autoPasteEnabled
                           ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                           : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
                       }`}
                     >
-                      Auto-Paste: {autoPasteEnabled ? 'ON' : 'OFF'}
+                      Auto-Paste: {autoPasteEnabled ? 'ON (1×)' : 'OFF'}
                     </button>
 
                     <button
@@ -571,20 +610,24 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     </button>
                   </div>
 
-                  {/* Summary Stats Row (Weight occluded when Appraisal overlay is open, matching real Pokémon GO) */}
+                  {/* Summary Stats Row (Team Leader stands on right during Appraisal, masking Height while Weight & CP link!) */}
                   <div className="grid grid-cols-2 gap-3 py-2 border-y border-slate-100 text-center">
                     <div>
                       <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                        {isShowingAppraisal
-                          ? 'Hidden by Leader'
-                          : `${currentMon.input.weight.toFixed(2)} kg`}
+                        {currentMon.input.weight.toFixed(2)} kg
                       </p>
                       <p className="text-[11px] text-slate-500">Weight</p>
                     </div>
                     <div>
                       <p className="font-mono text-sm font-bold text-slate-900 tabular-nums">
-                        {currentMon.input.height.toFixed(2)} m ·{' '}
-                        <span className="text-amber-700">{currentMon.input.sizeClass}</span>
+                        {isShowingAppraisal ? (
+                          <span className="text-slate-400">Masked on Appraise</span>
+                        ) : (
+                          <>
+                            {currentMon.input.height.toFixed(2)} m ·{' '}
+                            <span className="text-amber-700">{currentMon.input.sizeClass}</span>
+                          </>
+                        )}
                       </p>
                       <p className="text-[11px] text-slate-500">Height</p>
                     </div>

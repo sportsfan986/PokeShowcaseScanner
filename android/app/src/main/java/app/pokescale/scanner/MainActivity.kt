@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.overlay.PokeScaleOverlayService
@@ -27,17 +28,22 @@ import app.pokescale.scanner.paste.PokeScalePasteAccessibilityService
 /**
  * Native PokeScale Launcher Activity + Optional Hybrid WebView Bridge (`window.PokeScaleAndroid`).
  *
- * Provides 1-tap permission setup for:
+ * Provides:
  * 1. `SYSTEM_ALERT_WINDOW` ("Display over other apps" floating HUD bubble)
- * 2. `AccessibilityService` ("PokeScale Real-Time Nickname Auto-Paste" inside Pokémon GO)
- * 3. `MediaProjection` ("Start Real-Time Floating Scanner" -> launches Pokémon GO)
+ * 2. Persistent **Auto-Paste ON / OFF** toggle right in the main app (synced with the floating HUD
+ *    and `PokeScalePasteAccessibilityService` — pastes only ONCE per scanned Pokémon when ON)
+ * 3. `AccessibilityService` setup ("PokeScale Real-Time Nickname Auto-Paste" inside Pokémon GO)
+ * 4. `MediaProjection` ("Start Real-Time Floating Scanner" -> launches Pokémon GO)
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
+    private lateinit var switchAutoPaste: SwitchCompat
+    private lateinit var tvAutoPasteToggleState: TextView
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
+    private var suppressSwitchCallback: Boolean = false
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -60,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val catalog = ShowcaseEngine.loadSpeciesCatalog(this)
+        PokeScalePasteAccessibilityService.syncAutoPastePreference(this)
 
         val rootScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F6F7F9"))
@@ -78,13 +85,54 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         val subtitle = TextView(this).apply {
-            text = "100% offline ML Kit OCR + IV bar scanner + real-time Pokémon GO auto-paste (${catalog.size} species loaded)."
+            text = "100% offline ML Kit OCR + IV bar scanner + single-shot Pokémon GO auto-paste (${catalog.size} species loaded)."
             setTextColor(Color.parseColor("#475569"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(4), 0, dp(18))
         }
         container.addView(title)
         container.addView(subtitle)
+
+        // Prominent Main-App Auto-Paste ON / OFF Toggle Card
+        val autoPasteToggleCard = createCardLayout()
+        val toggleHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val toggleTextColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            }
+        }
+        val toggleTitle = TextView(this).apply {
+            text = "Auto-Paste Nickname in Pokémon GO"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        tvAutoPasteToggleState = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3), 0, 0)
+        }
+        toggleTextColumn.addView(toggleTitle)
+        toggleTextColumn.addView(tvAutoPasteToggleState)
+
+        switchAutoPaste = SwitchCompat(this).apply {
+            isChecked = ShowcaseEngine.isAutoPasteEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, isChecked ->
+                if (!suppressSwitchCallback) {
+                    applyAutoPasteToggle(isChecked)
+                }
+            }
+        }
+        toggleHeaderRow.addView(toggleTextColumn)
+        toggleHeaderRow.addView(switchAutoPaste)
+        autoPasteToggleCard.setOnClickListener {
+            switchAutoPaste.isChecked = !switchAutoPaste.isChecked
+        }
+        autoPasteToggleCard.addView(toggleHeaderRow)
+        container.addView(autoPasteToggleCard)
 
         // Step 1 Card: Display Over Other Apps
         val step1Card = createCardLayout()
@@ -106,12 +154,12 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         val step2Hint = TextView(this).apply {
-            text = "Automatically fills X####Name into Pokémon GO's nickname box the instant you tap the rename pencil."
+            text = "Pastes each unique X####Name string ONLY ONCE when you open Pokémon GO's rename box. Turn off Auto-Paste above anytime for clipboard-only mode."
             setTextColor(Color.parseColor("#64748B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(4), 0, dp(10))
         }
-        val btnEnableA11y = createActionButton("2. Enable Real-Time Auto-Paste (Accessibility)", "#1E293B") {
+        val btnEnableA11y = createActionButton("2. Enable Accessibility Service", "#1E293B") {
             openAccessibilitySettings()
         }
         step2Card.addView(tvAccessibilityStatus)
@@ -183,6 +231,12 @@ class MainActivity : AppCompatActivity() {
         refreshNamingPreview()
     }
 
+    private fun applyAutoPasteToggle(enabled: Boolean) {
+        PokeScalePasteAccessibilityService.setAutoPastePreference(this, enabled)
+        PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+        refreshStatusLabels()
+    }
+
     private fun saveXxlSymbolPreference(symbol: String) {
         val safeSym = symbol.replace("\\", "\\\\").replace("\"", "\\\"")
         val json = """{"maxLength":12,"scoreDigits":4,"order":"symbol-score-name","separator":"","lettersOnly":true,"nameCase":"title","symbols":{"XXL":"$safeSym","XL":"","Normal":"","XS":"","XXS":""}}"""
@@ -194,7 +248,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshNamingPreview() {
         val prefs = ShowcaseEngine.loadNamingPreferences(this)
-        val sample = ShowcaseEngine.formatShowcaseNickname("Jigglypuff", "XXL", 1008, prefs)
+        val sample = ShowcaseEngine.formatShowcaseNickname("Rowlet", "XXL", 1116, prefs)
         tvNamingPreview.text = "Preview: $sample (${sample.length}/12)"
     }
 
@@ -256,6 +310,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatusLabels() {
+        val autoPasteOn = ShowcaseEngine.isAutoPasteEnabled(this)
+        suppressSwitchCallback = true
+        switchAutoPaste.isChecked = autoPasteOn
+        suppressSwitchCallback = false
+
+        tvAutoPasteToggleState.text = if (autoPasteOn) {
+            "ON · Auto-pastes once per unique name"
+        } else {
+            "OFF · Copies to clipboard only (auto-paste disabled)"
+        }
+        tvAutoPasteToggleState.setTextColor(
+            Color.parseColor(if (autoPasteOn) "#059669" else "#64748B")
+        )
+
         val overlayOk = Settings.canDrawOverlays(this)
         tvOverlayStatus.text = if (overlayOk) {
             "Floating HUD Permission: Granted ✓"
@@ -267,13 +335,13 @@ class MainActivity : AppCompatActivity() {
         )
 
         val a11yOk = isAccessibilityPasteEnabled()
-        tvAccessibilityStatus.text = if (a11yOk) {
-            "Real-Time Auto-Paste Service: Enabled ✓"
-        } else {
-            "Real-Time Auto-Paste Service: Optional (Clipboard auto-copy always active)"
+        tvAccessibilityStatus.text = when {
+            a11yOk && autoPasteOn -> "Accessibility Service: Enabled ✓ (1× per unique name)"
+            a11yOk && !autoPasteOn -> "Accessibility Service: Enabled (Paused — Auto-Paste OFF)"
+            else -> "Accessibility Service: Not enabled (Clipboard auto-copy active)"
         }
         tvAccessibilityStatus.setTextColor(
-            Color.parseColor(if (a11yOk) "#059669" else "#475569")
+            Color.parseColor(if (a11yOk && autoPasteOn) "#059669" else "#475569")
         )
 
         val running = PokeScaleOverlayService.isRunning
@@ -346,6 +414,14 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isAccessibilityPasteEnabled(): Boolean = this@MainActivity.isAccessibilityPasteEnabled()
+
+        @JavascriptInterface
+        fun isAutoPasteEnabled(): Boolean = ShowcaseEngine.isAutoPasteEnabled(this@MainActivity)
+
+        @JavascriptInterface
+        fun setAutoPasteEnabled(enabled: Boolean) {
+            runOnUiThread { applyAutoPasteToggle(enabled) }
+        }
 
         @JavascriptInterface
         fun isOverlayRunning(): Boolean = PokeScaleOverlayService.isRunning

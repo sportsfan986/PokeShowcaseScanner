@@ -144,6 +144,8 @@ export interface PokeScaleAndroidBridge {
   isNativeApk: () => boolean;
   hasOverlayPermission: () => boolean;
   isAccessibilityPasteEnabled: () => boolean;
+  isAutoPasteEnabled?: () => boolean;
+  setAutoPasteEnabled?: (enabled: boolean) => void;
   isOverlayRunning: () => boolean;
   openOverlaySettings: () => void;
   openAccessibilitySettings: () => void;

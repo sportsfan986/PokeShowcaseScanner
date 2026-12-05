@@ -78,6 +78,7 @@ class PokeScaleOverlayService : Service() {
     companion object {
         const val ACTION_START = "app.pokescale.scanner.action.START_OVERLAY"
         const val ACTION_STOP = "app.pokescale.scanner.action.STOP_OVERLAY"
+        const val ACTION_REFRESH_PREFS = "app.pokescale.scanner.action.REFRESH_PREFS"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
 
@@ -87,6 +88,17 @@ class PokeScaleOverlayService : Service() {
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        private var activeService: PokeScaleOverlayService? = null
+
+        fun refreshOverlayPrefsOnMainThread() {
+            val svc = activeService ?: return
+            svc.mainHandler.post {
+                PokeScalePasteAccessibilityService.syncAutoPastePreference(svc)
+                svc.refreshAutoPasteButtonStyle()
+            }
+        }
     }
 
     private data class VisionScanOutput(
@@ -134,13 +146,20 @@ class PokeScaleOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeService = this
         speciesCatalog = ShowcaseEngine.loadSpeciesCatalog(this)
+        PokeScalePasteAccessibilityService.syncAutoPastePreference(this)
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_REFRESH_PREFS) {
+            PokeScalePasteAccessibilityService.syncAutoPastePreference(this)
+            refreshAutoPasteButtonStyle()
             return START_NOT_STICKY
         }
 
@@ -387,10 +406,10 @@ class PokeScaleOverlayService : Service() {
     private fun onPokemonScanned(scan: ActivePokemonScan) {
         updateFloatingHudUi(scan)
 
-        // Update Accessibility Auto-Paste target & system clipboard in real time
+        // Update candidate nickname: arms auto-paste ONLY if this unique name has never been auto-pasted before
         if (scan.nickname.isNotBlank() && scan.nickname != lastCopiedNickname) {
             lastCopiedNickname = scan.nickname
-            PokeScalePasteAccessibilityService.latestNickname = scan.nickname
+            PokeScalePasteAccessibilityService.updateCandidateNickname(this, scan.nickname)
 
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", scan.nickname))
@@ -484,8 +503,11 @@ class PokeScaleOverlayService : Service() {
                 marginEnd = dp(6)
             }
             setOnClickListener {
-                PokeScalePasteAccessibilityService.autoPasteEnabled =
-                    !PokeScalePasteAccessibilityService.autoPasteEnabled
+                val nextEnabled = !ShowcaseEngine.isAutoPasteEnabled(this@PokeScaleOverlayService)
+                PokeScalePasteAccessibilityService.setAutoPastePreference(
+                    this@PokeScaleOverlayService,
+                    nextEnabled
+                )
                 refreshAutoPasteButtonStyle()
             }
         }
@@ -550,10 +572,11 @@ class PokeScaleOverlayService : Service() {
     private fun refreshAutoPasteButtonStyle() {
         val btn = btnAutoPasteToggle ?: return
         val a11yReady = PokeScalePasteAccessibilityService.instance != null
-        val active = PokeScalePasteAccessibilityService.autoPasteEnabled
+        val active = ShowcaseEngine.isAutoPasteEnabled(this)
+        PokeScalePasteAccessibilityService.autoPasteEnabled = active
         btn.text = when {
             !a11yReady -> "Auto-Paste (Enable A11y)"
-            active -> "Auto-Paste: ON"
+            active -> "Auto-Paste: ON (1×)"
             else -> "Auto-Paste: OFF"
         }
         btn.setTextColor(if (active && a11yReady) Color.parseColor("#ECFDF5") else Color.parseColor("#CBD5E1"))
@@ -687,6 +710,9 @@ class PokeScaleOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeService === this) {
+            activeService = null
+        }
         isRunning = false
         scanLoopJob?.cancel()
         serviceScope.cancel()

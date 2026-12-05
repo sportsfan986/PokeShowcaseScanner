@@ -247,16 +247,30 @@ export function parsePokemonScreenshotText(
     weight = Number(rawVal) || 0;
   }
 
-  // 3. Extract Height in m (supporting "3.82 m", "0.79 m", ".79 m", and adjacent "0.79mXXL")
+  // 3. Detect Appraisal overlay / Team Leader occlusion on right-side Height column:
+  //    Spark/Blanche/Candela stands on the right, clipping "0.46m" -> "46m" and "HEIGHT" -> "GHT".
+  const hasIntactWeightLabel = /\bWEIGHT\b/i.test(unitText);
+  const hasIntactHeightLabel = /\bHEIGHT\b/i.test(unitText);
+  const hasLeaderAppraisalSpeech =
+    /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny)\b/i.test(
+      unitText
+    );
+  const shouldMaskAppraisalHeight =
+    hasLeaderAppraisalSpeech ||
+    (hasIntactWeightLabel && !hasIntactHeightLabel) ||
+    (Boolean(barsResult?.detected) && hasIntactWeightLabel && !hasIntactHeightLabel);
+
+  // Extract Height in m ONLY when not masked, requiring a decimal point (never match clipped integer "46m")
   let height = 0;
-  const heightMatches = [
-    ...unitText.matchAll(
-      /(?:(\d{1,3}\.\d{1,3}|\.\d{1,3}))\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|(?![a-z]))/gi
-    ),
-    ...unitText.matchAll(/(\d{1,2})\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|\b(?![a-z]))/gi),
-  ];
-  if (heightMatches.length > 0) {
-    height = Number(heightMatches[0][1]) || 0;
+  if (!shouldMaskAppraisalHeight) {
+    const heightMatches = [
+      ...unitText.matchAll(
+        /(?:(\d{1,3}\.\d{1,3}|\.\d{1,3}))\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|(?![a-z]))/gi
+      ),
+    ];
+    if (heightMatches.length > 0) {
+      height = Number(heightMatches[0][1]) || 0;
+    }
   }
 
   // 4. Detect Explicit Size Badge (strip "<NAME> CANDY (XL)" and "CANDY XL" first so level 31+ screens never false-trigger XL)

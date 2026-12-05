@@ -84,7 +84,18 @@ export function ScannerPanel({
   fileInputRef,
 }: ScannerPanelProps) {
   const [linkState, setLinkState] = useState<LinkedScanState>(INITIAL_LINKED_SCAN_STATE);
-  const [autoCopyOnLink, setAutoCopyOnLink] = useState<boolean>(true);
+  const [autoCopyOnLink, setAutoCopyOnLink] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.PokeScaleAndroid?.isAutoPasteEnabled) {
+        return window.PokeScaleAndroid.isAutoPasteEnabled();
+      }
+      const saved = localStorage.getItem('pokescale:auto-paste-enabled');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const autoPastedUniqueNamesRef = useRef<Set<string>>(new Set());
 
   const [speciesQuery, setSpeciesQuery] = useState(input.speciesName);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -259,12 +270,32 @@ export function ScannerPanel({
     };
   }, [scrollQueue, activeQueueIndex, input, namingConfig, isLiveStreaming, linkState]);
 
+  function handleToggleMainAutoPaste(next: boolean) {
+    setAutoCopyOnLink(next);
+    try {
+      localStorage.setItem('pokescale:auto-paste-enabled', String(next));
+      window.PokeScaleAndroid?.setAutoPasteEnabled?.(next);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   async function notifyIfLinkedComplete(completed: boolean, nextInput: ScanInput, baseMsg: string) {
     if (completed && autoCopyRef.current && onLinkedComplete) {
-      const copiedNick = await onLinkedComplete(nextInput);
-      if (copiedNick) {
-        setScanNotice(`${baseMsg} Auto-copied "${copiedNick}" to clipboard.`);
-        return;
+      const previewScore = calculateShowcaseScore(nextInput);
+      const formatted = formatShowcaseNickname(
+        nextInput.speciesName,
+        nextInput.sizeClass,
+        previewScore.totalScore,
+        namingConfig
+      ).text;
+      if (formatted && !autoPastedUniqueNamesRef.current.has(formatted)) {
+        const copiedNick = await onLinkedComplete(nextInput);
+        if (copiedNick) {
+          autoPastedUniqueNamesRef.current.add(copiedNick);
+          setScanNotice(`${baseMsg} Auto-copied "${copiedNick}" once.`);
+          return;
+        }
       }
     }
     setScanNotice(baseMsg);
@@ -735,8 +766,8 @@ export function ScannerPanel({
               Overlay HUD &amp; Multi-Pokémon Scroll Scanner
             </h2>
             <p className="text-sm text-slate-500">
-              Queue multiple Pokémon as you scroll, auto-link IVs via height, and float a PiP HUD
-              over Pokémon GO.
+              Queue multiple Pokémon as you scroll, mask clipped Appraisal height, and auto-link IVs
+              via Weight &amp; CP.
             </p>
           </div>
 
@@ -798,10 +829,10 @@ export function ScannerPanel({
             </span>
           </div>
 
-          {/* Height Link Bridge */}
+          {/* Weight & CP Link Bridge */}
           <div className="p-3 flex flex-col gap-0.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-800">Height Link Key</span>
+              <span className="font-semibold text-slate-800">Weight &amp; CP Link</span>
               <Link2
                 className={`w-3.5 h-3.5 shrink-0 ${
                   linkState.isLinked ? 'text-emerald-600' : 'text-slate-400'
@@ -818,13 +849,17 @@ export function ScannerPanel({
                   : 'text-slate-500'
               }`}
             >
-              {linkState.isLinked && linkState.linkedHeightM
-                ? `Linked via ${linkState.linkedHeightM.toFixed(2)} m`
+              {linkState.isLinked && linkState.summaryStep
+                ? `Linked ${
+                    linkState.summaryStep.cp ? `CP${linkState.summaryStep.cp} · ` : ''
+                  }${linkState.summaryStep.weight.toFixed(2)} kg`
                 : linkState.summaryStep
-                ? `Waiting for ${linkState.summaryStep.height.toFixed(2)} m`
-                : linkState.appraisalStep && linkState.appraisalStep.height > 0
-                ? `Waiting for ${linkState.appraisalStep.height.toFixed(2)} m`
-                : 'Matches height (±0.01 m)'}
+                ? `Waiting (${
+                    linkState.summaryStep.cp ? `CP${linkState.summaryStep.cp} · ` : ''
+                  }${linkState.summaryStep.weight.toFixed(2)} kg)`
+                : linkState.appraisalStep && linkState.appraisalStep.weight > 0
+                ? `Waiting (${linkState.appraisalStep.weight.toFixed(2)} kg)`
+                : 'Matches Weight (±0.05 kg) & CP'}
             </span>
           </div>
 
@@ -838,12 +873,8 @@ export function ScannerPanel({
             </div>
             <span className="font-mono text-slate-600 tabular-nums truncate">
               {linkState.appraisalStep
-                ? `IVs ${linkState.appraisalStep.ivAttack}/${linkState.appraisalStep.ivDefense}/${linkState.appraisalStep.ivHp}${
-                    linkState.appraisalStep.height > 0
-                      ? ` · ${linkState.appraisalStep.height.toFixed(2)} m`
-                      : ''
-                  }`
-                : 'IV Bars + Height'}
+                ? `IVs ${linkState.appraisalStep.ivAttack}/${linkState.appraisalStep.ivDefense}/${linkState.appraisalStep.ivHp} · Height Masked`
+                : 'IV Bars · Height Masked'}
             </span>
           </div>
         </div>
@@ -966,7 +997,7 @@ export function ScannerPanel({
                     <p className="text-xs text-slate-500 mt-1">
                       {linkState.isLinked
                         ? 'Scan your next Pokémon Summary (or select 2 screenshots at once) anytime.'
-                        : 'Select the second screenshot (or paste via Ctrl+V) to auto-link via height.'}
+                        : 'Select the second screenshot (or paste via Ctrl+V) to auto-link via Weight & CP.'}
                     </p>
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1019,17 +1050,30 @@ export function ScannerPanel({
           </div>
         )}
 
-        {/* Auto-copy preference & feedback messages */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none min-h-[32px]">
-            <input
-              type="checkbox"
-              checked={autoCopyOnLink}
-              onChange={(e) => setAutoCopyOnLink(e.target.checked)}
-              className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
-            />
-            <span>Auto-copy rename string as soon as Summary + Appraisal link</span>
-          </label>
+        {/* Main-App Auto-Paste / Auto-Copy Toggle (Once Per Unique Name) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs">
+          <div className="min-w-0">
+            <span className="font-semibold text-slate-900">Auto-Paste Nickname</span>
+            <span className="text-slate-500 ml-2">
+              {autoCopyOnLink
+                ? 'ON · Pastes once per unique name (X####Name)'
+                : 'OFF · Manual copy / paste only'}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoCopyOnLink}
+            aria-label="Toggle Auto-Paste Nickname"
+            onClick={() => handleToggleMainAutoPaste(!autoCopyOnLink)}
+            className={`px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              autoCopyOnLink
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+            }`}
+          >
+            {autoCopyOnLink ? 'Auto-Paste: ON (1×)' : 'Auto-Paste: OFF'}
+          </button>
         </div>
 
         {scanError && (

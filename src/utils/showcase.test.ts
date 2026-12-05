@@ -645,6 +645,16 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(pasteKt.includes('ACTION_SET_SELECTION'));
   assert.ok(pasteKt.includes('ACTION_PASTE'));
   assert.ok(pasteKt.includes('com.nianticlabs.pokemongo'));
+  assert.ok(pasteKt.includes('hasAutoPastedUniqueName'));
+  assert.ok(pasteKt.includes('markUniqueNameAutoPasted'));
+
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+  assert.ok(mainActivityKt.includes('SwitchCompat'));
+  assert.ok(mainActivityKt.includes('Auto-Paste Nickname in Pokémon GO'));
+  assert.ok(mainActivityKt.includes('setAutoPastePreference'));
 
   const a11yXml = fs.readFileSync(
     path.join(root, 'android/app/src/main/res/xml/accessibility_service_config.xml'),
@@ -661,6 +671,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(!showcaseKt.includes('uppercaseChar() +'));
   assert.ok(showcaseKt.includes('candyXlPhraseRegex'));
+  assert.ok(showcaseKt.includes('hasAutoPastedUniqueName'));
+  assert.ok(showcaseKt.includes('markUniqueNameAutoPasted'));
+  assert.ok(showcaseKt.includes('isAutoPasteEnabled'));
+  assert.ok(showcaseKt.includes('setAutoPasteEnabled'));
 
   const appGradle = fs.readFileSync(
     path.join(root, 'android/app/build.gradle.kts'),
@@ -670,7 +684,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
-  assert.ok(appGradle.includes('versionName = "1.1.0"'));
+  assert.ok(appGradle.includes('versionName = "1.2.1"'));
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
@@ -678,7 +692,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(workflow.includes('assembleRelease'));
   assert.ok(workflow.includes('contents: write'));
-  assert.ok(workflow.includes('gh release create v1.1.0'));
+  assert.ok(workflow.includes('gh release create v1.2.1'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
@@ -710,6 +724,111 @@ test('parsePokemonScreenshotText handles CP thousands commas, adjacent 0.79mXXL 
   const parsedPika = parsePokemonScreenshotText(normalPika, POKEMON_SPECIES);
   assert.equal(parsedPika.speciesName, 'Pikachu');
   assert.equal(parsedPika.sizeClass, 'Normal');
+});
+
+test('Appraisal masks out right-side clipped partial height (0.46m -> 46m) and links via Weight + CP to produce 1116 pts (X1116Rowlet)', () => {
+  const baseInput: ScanInput = {
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 3.6,
+    weight: 950,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+
+  // Step 1: Summary screen from phone screenshot (CP881 Rowlet, 2.05kg, 0.46m XXL -> 1103 pts Est IVs)
+  const rowletSummary = parsePokemonScreenshotText(
+    `CP881
+     Rowlet
+     134 / 134 HP
+     2.05kg   XXL 0.46m
+     WEIGHT   GRASS / FLYING   HEIGHT
+     8,459,979 STARDUST   3,662 ROWLET CANDY   906 ROWLET CANDY XL`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(rowletSummary.speciesName, 'Rowlet');
+  assert.equal(rowletSummary.cp, 881);
+  assert.equal(rowletSummary.weight, 2.05);
+  assert.equal(rowletSummary.height, 0.46);
+  assert.equal(rowletSummary.sizeClass, 'XXL');
+
+  const s1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    baseInput,
+    rowletSummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  assert.equal(calculateShowcaseScore(s1.nextInput).totalScore, 1103);
+
+  // Transition: Spark Appraisal intro dialogue clips "0.46m" -> "46m" and "HEIGHT" -> "GHT"
+  const sparkIntro = parsePokemonScreenshotText(
+    `CP881
+     Rowlet
+     2.05kg   XXL 46m
+     WEIGHT   GRASS / FL   GHT
+     Hey, sportsfan986! You want me to check out your Rowlet? It's massive!`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(sparkIntro.height, 0); // Clipped "46m" MUST be masked out!
+  assert.equal(sparkIntro.weight, 2.05);
+  assert.equal(sparkIntro.cp, 881);
+
+  const sIntro = applyScannedFrameToLinker(
+    s1.nextLinkState,
+    s1.nextInput,
+    sparkIntro,
+    POKEMON_SPECIES,
+    { now: 2000 }
+  );
+  assert.equal(sIntro.nextInput.height, 0.46); // Preserves 0.46m!
+  assert.equal(calculateShowcaseScore(sIntro.nextInput).totalScore, 1103);
+
+  // Step 2: Appraisal IV bars (12/15/15) while Spark still clips "46m", with 2.05kg & CP881 visible
+  const sparkIvBars = parsePokemonScreenshotText(
+    `CP881
+     Rowlet
+     2.05kg   XXL 46m
+     WEIGHT   GHT
+     ATTACK
+     DEFENSE
+     HP`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 12, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(sparkIvBars.height, 0); // Masked out!
+  assert.equal(sparkIvBars.weight, 2.05);
+  assert.equal(sparkIvBars.cp, 881);
+
+  const s2 = applyScannedFrameToLinker(
+    sIntro.nextLinkState,
+    sIntro.nextInput,
+    sparkIvBars,
+    POKEMON_SPECIES,
+    { now: 3500 }
+  );
+  assert.equal(s2.completedFullPokemon, true);
+  assert.equal(s2.nextInput.height, 0.46);
+  assert.equal(s2.nextInput.weight, 2.05);
+  assert.equal(s2.nextInput.ivAttack, 12);
+  assert.equal(s2.nextInput.ivDefense, 15);
+  assert.equal(s2.nextInput.ivHp, 15);
+
+  const linkedScore = calculateShowcaseScore(s2.nextInput);
+  assert.equal(linkedScore.totalScore, 1116);
+  const linkedNick = formatShowcaseNickname(
+    s2.nextInput.speciesName,
+    s2.nextInput.sizeClass,
+    linkedScore.totalScore,
+    DEFAULT_NAMING_CONFIG
+  );
+  assert.equal(linkedNick.text, 'X1116Rowlet');
 });
 
 

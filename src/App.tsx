@@ -577,7 +577,7 @@ export default function App() {
             </h1>
             <p className="text-sm text-slate-500 mt-1">
               {activeTab === 'scanner' &&
-                'Scroll through multiple Pokémon, auto-link Summary + Appraisal via height, and float a PiP HUD over Pokémon GO.'}
+                'Scroll through multiple Pokémon, auto-link Summary + Appraisal via Weight & CP (masking Appraisal height), and float a HUD over Pokémon GO.'}
               {activeTab === 'box' &&
                 'Rank, search, and copy your saved XXL showcase contenders using your active naming format.'}
               {activeTab === 'species' &&

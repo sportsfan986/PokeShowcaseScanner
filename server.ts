@@ -20,7 +20,7 @@ const ANDROID_BUILD_README = `# PokeScale Native Android APK (Real-Time Overlay 
 
 This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`) for **PokeScale**:
 - **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL badge, and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry (zero cloud or LLM API calls).
-- **Floating Draggable HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####Name\` and Showcase points directly on top of Pokémon GO and links Step 1 (Summary) + Step 2 (Appraisal) automatically via height (\`±0.015 m\`).
+- **Floating Draggable HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####Name\` and Showcase points directly on top of Pokémon GO, masks occluded right-side Height during Appraisal, and links Step 1 (Summary) + Step 2 (Appraisal) automatically via Weight (\`±0.05 kg\`) and CP.
 - **Real-Time Auto-Paste (\`AccessibilityService\`)**: Automatically pastes \`X####Name\` into Pokémon GO's nickname box the instant you tap the rename pencil icon (plus instant clipboard auto-copy).
 - **1,148 Species & Forms Bundled**: Includes \`app/src/main/assets/speciesSeed.json\` from PokeMiners Game Master, PoGoAPI, and PokéAPI.
 

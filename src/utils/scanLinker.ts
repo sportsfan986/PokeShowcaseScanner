@@ -140,8 +140,17 @@ export function applyScannedFrameToLinker(
   const hasSummary = capture.height > 0 && capture.weight > 0;
   const hasAppraisal = capture.ivVisible;
 
-  // Case 1: Single frame already contains both Summary (height + weight) AND Appraisal (IV bars)
-  if (hasSummary && hasAppraisal) {
+  // If we already captured Step 1 Summary for this Pokémon (matching Weight/CP/Species),
+  // mask out any Appraisal height so Step 2 never overwrites Step 1's clean Summary height!
+  const matchesWaitingSummaryMeta =
+    hasAppraisal &&
+    prevState.summaryStep !== null &&
+    !speciesConflict(prevState.summaryStep.speciesName, capture.speciesName) &&
+    !cpConflict(prevState.summaryStep.cp, capture.cp) &&
+    !(capture.weight > 0 && !weightsMatch(prevState.summaryStep.weight, capture.weight));
+
+  // Case 1: Single combined demo screenshot (only when no pending Summary step is waiting to link)
+  if (hasSummary && hasAppraisal && !matchesWaitingSummaryMeta) {
     const sp =
       resolvedSpecies ?? findSpeciesByName(currentInput.speciesName, catalog);
     const baseHeight = sp?.baseHeight ?? currentInput.baseHeight;
@@ -193,9 +202,13 @@ export function applyScannedFrameToLinker(
     const canLinkWithPriorAppraisal =
       waitingAppraisal !== null &&
       !prevState.isLinked &&
-      ((waitingAppraisal.height > 0 &&
-        heightsMatchForLink(capture.height, waitingAppraisal.height)) ||
-        (waitingAppraisal.height <= 0 && now - waitingAppraisal.timestamp <= 120_000)) &&
+      now - waitingAppraisal.timestamp <= 120_000 &&
+      !(waitingAppraisal.weight > 0 && !weightsMatch(capture.weight, waitingAppraisal.weight)) &&
+      !(
+        waitingAppraisal.weight <= 0 &&
+        waitingAppraisal.height > 0 &&
+        !heightsMatchForLink(capture.height, waitingAppraisal.height)
+      ) &&
       !speciesConflict(capture.speciesName, waitingAppraisal.speciesName) &&
       !cpConflict(capture.cp, waitingAppraisal.cp);
 
@@ -292,27 +305,40 @@ export function applyScannedFrameToLinker(
     };
   }
 
-  // Case 3: Appraisal screen scanned (IV bars visible; weight occluded by Team Leader / dialog)
+  // Case 3: Appraisal screen scanned (Height masked on Appraisal; match via Weight & CP if visible!)
   if (hasAppraisal) {
     const waitingSummary = prevState.summaryStep;
-    const heightMatches =
+    const weightMatches =
       waitingSummary !== null &&
+      capture.weight > 0 &&
+      weightsMatch(waitingSummary.weight, capture.weight);
+    const cpMatches =
+      waitingSummary !== null &&
+      typeof waitingSummary.cp === 'number' &&
+      typeof capture.cp === 'number' &&
+      waitingSummary.cp === capture.cp;
+    const heightMatchesWhenWeightAbsent =
+      waitingSummary !== null &&
+      capture.weight <= 0 &&
       capture.height > 0 &&
       heightsMatchForLink(waitingSummary.height, capture.height);
-
-    const heightOccludedFallback =
+    const recentUnoccludedFallback =
       waitingSummary !== null &&
+      capture.weight <= 0 &&
       capture.height <= 0 &&
-      now - waitingSummary.timestamp <= 120_000 &&
-      !speciesConflict(waitingSummary.speciesName, capture.speciesName) &&
-      !cpConflict(waitingSummary.cp, capture.cp);
+      now - waitingSummary.timestamp <= 120_000;
 
     const compatibleMeta =
       waitingSummary !== null &&
       !speciesConflict(waitingSummary.speciesName, capture.speciesName) &&
-      !cpConflict(waitingSummary.cp, capture.cp);
+      !cpConflict(waitingSummary.cp, capture.cp) &&
+      !(capture.weight > 0 && !weightsMatch(waitingSummary.weight, capture.weight));
 
-    if (waitingSummary && compatibleMeta && (heightMatches || heightOccludedFallback)) {
+    if (
+      waitingSummary &&
+      compatibleMeta &&
+      (weightMatches || cpMatches || heightMatchesWhenWeightAbsent || recentUnoccludedFallback)
+    ) {
       const mergedSpecies =
         waitingSummary.matchedSpecies ??
         resolvedSpecies ??
@@ -345,9 +371,14 @@ export function applyScannedFrameToLinker(
         cp: waitingSummary.cp ?? capture.cp,
       };
 
-      const linkNote = heightMatches
-        ? `via matching ${waitingSummary.height.toFixed(2)} m height`
-        : `to active ${finalSpeciesName} summary`;
+      const linkNote =
+        cpMatches && weightMatches
+          ? `via CP ${waitingSummary.cp} & ${waitingSummary.weight.toFixed(2)} kg`
+          : cpMatches
+          ? `via CP ${waitingSummary.cp}`
+          : weightMatches
+          ? `via ${waitingSummary.weight.toFixed(2)} kg weight`
+          : `to active ${finalSpeciesName} summary`;
 
       return {
         nextLinkState: {
