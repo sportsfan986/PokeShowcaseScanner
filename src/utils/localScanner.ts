@@ -251,25 +251,39 @@ export function parsePokemonScreenshotText(
   //    Spark/Blanche/Candela stands on the right, clipping "0.46m" -> "46m" and "HEIGHT" -> "GHT".
   const hasIntactWeightLabel = /\bWEIGHT\b/i.test(unitText);
   const hasIntactHeightLabel = /\bHEIGHT\b/i.test(unitText);
+  const hasSummaryBottomControls = /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK)\b/i.test(
+    unitText
+  );
   const hasLeaderAppraisalSpeech =
     /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny)\b/i.test(
       unitText
     );
   const shouldMaskAppraisalHeight =
     hasLeaderAppraisalSpeech ||
-    (hasIntactWeightLabel && !hasIntactHeightLabel) ||
-    (Boolean(barsResult?.detected) && hasIntactWeightLabel && !hasIntactHeightLabel);
+    Boolean(barsResult?.detected && hasIntactWeightLabel && !hasIntactHeightLabel) ||
+    (hasIntactWeightLabel && !hasIntactHeightLabel && !hasSummaryBottomControls);
 
-  // Extract Height in m ONLY when not masked, requiring a decimal point (never match clipped integer "46m")
-  let height = 0;
+  // Extract Height in m ONLY when not masked:
+  // - Decimal heights ("0.46m", "18.42m") on Summary
+  // - Whole-meter heights ("2m", "9m", "18m") for tall Pokémon ONLY when intact "HEIGHT" label is visible
+  let rawHeight = 0;
   if (!shouldMaskAppraisalHeight) {
-    const heightMatches = [
+    const decimalHeightMatches = [
       ...unitText.matchAll(
         /(?:(\d{1,3}\.\d{1,3}|\.\d{1,3}))\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|(?![a-z]))/gi
       ),
     ];
-    if (heightMatches.length > 0) {
-      height = Number(heightMatches[0][1]) || 0;
+    if (decimalHeightMatches.length > 0) {
+      rawHeight = Number(decimalHeightMatches[0][1]) || 0;
+    } else if (hasIntactHeightLabel) {
+      const wholeMeterMatches = [
+        ...unitText.matchAll(
+          /(?:^|[^0-9.])([1-9]\d{0,2})\s*m(?:(?=\s*(?:XXL|XXS|XL|XS)(?![a-z]))|(?![a-z]))/gi
+        ),
+      ];
+      if (wholeMeterMatches.length > 0) {
+        rawHeight = Number(wholeMeterMatches[0][1]) || 0;
+      }
     }
   }
 
@@ -278,9 +292,17 @@ export function parsePokemonScreenshotText(
     .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.-]+\s+CANDY(?:\s*XL)?\b/gi, ' ')
     .replace(/\b(?:CANDY\s*XL|XL\s*CANDY)\b/gi, ' ');
   let explicitSize: SizeClass | null = null;
-  const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(candyStrippedText);
-  if (badgeMatch) {
-    explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
+  if (!shouldMaskAppraisalHeight) {
+    const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(candyStrippedText);
+    if (badgeMatch) {
+      explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
+    }
+  } else {
+    // Allow explicit XXL badge on Appraisal if visible on an unoccluded screenshot
+    const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(candyStrippedText);
+    if (badgeMatch) {
+      explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
+    }
   }
 
   // 5. Match Species Name against the local 1,148+ species catalog (prefer non-candy lines first, then full text fallback)
@@ -337,6 +359,68 @@ export function parsePokemonScreenshotText(
       }
     }
   }
+
+  // Disambiguate tall regional/size forms (e.g. "Exeggutor" 18m/720kg -> "Exeggutor (Alolan)")
+  if (matchedSpecies && (rawHeight > 0 || weight > 0)) {
+    const baseName = matchedSpecies.name.split(' (')[0].trim().toLowerCase();
+    const siblings = catalog.filter(
+      (s) =>
+        s.dexNumber === matchedSpecies!.dexNumber ||
+        s.name.split(' (')[0].trim().toLowerCase() === baseName
+    );
+    const hasExplicitParenFormInText =
+      matchedSpecies.name.includes('(') && lowerText.includes(matchedSpecies.name.toLowerCase());
+    if (siblings.length > 1 && !hasExplicitParenFormInText) {
+      const expectedRatio =
+        explicitSize === 'XXL'
+          ? 1.62
+          : explicitSize === 'XL'
+          ? 1.35
+          : explicitSize === 'XS'
+          ? 0.65
+          : explicitSize === 'XXS'
+          ? 0.48
+          : 1.0;
+      const initialHRatio =
+        rawHeight > 0 ? rawHeight / Math.max(0.05, matchedSpecies.baseHeight) : expectedRatio;
+      const initialWRatio =
+        weight > 0 ? weight / Math.max(0.05, matchedSpecies.baseWeight) : expectedRatio;
+      const isPumpkabooFamily = matchedSpecies.dexNumber === 710 || matchedSpecies.dexNumber === 711;
+      const initialPlausible =
+        !isPumpkabooFamily &&
+        initialHRatio >= expectedRatio * 0.68 &&
+        initialHRatio <= (explicitSize === 'XXL' ? 2.25 : expectedRatio * 1.32) &&
+        initialWRatio >= 0.25 &&
+        initialWRatio <= 2.95;
+
+      if (!initialPlausible) {
+        let bestSib = matchedSpecies;
+        let bestErr = Infinity;
+        for (const sib of siblings) {
+          const hRatio = rawHeight > 0 ? rawHeight / Math.max(0.05, sib.baseHeight) : expectedRatio;
+          const hPenalty = rawHeight > 0 && (hRatio < 0.35 || hRatio > 2.45) ? 4 : 0;
+          const hErr =
+            rawHeight > 0 ? Math.abs(Math.log(Math.max(0.05, hRatio) / expectedRatio)) + hPenalty : 0;
+          const wRatio = weight > 0 ? weight / Math.max(0.05, sib.baseWeight) : expectedRatio;
+          const wErr =
+            weight > 0 ? Math.abs(Math.log(Math.max(0.05, wRatio) / expectedRatio)) * 0.65 : 0;
+          if (hErr + wErr < bestErr) {
+            bestErr = hErr + wErr;
+            bestSib = sib;
+          }
+        }
+        matchedSpecies = bestSib;
+      }
+    }
+  }
+
+  // Plausibility guard against clipped integer spikes
+  const height =
+    rawHeight > 0 && matchedSpecies && matchedSpecies.baseHeight > 0
+      ? rawHeight / matchedSpecies.baseHeight >= 0.2 && rawHeight / matchedSpecies.baseHeight <= 3.6
+        ? rawHeight
+        : 0
+      : rawHeight;
 
   // Determine final size class (explicit badge wins; otherwise infer from species height ratio)
   let sizeClass: SizeClass = explicitSize ?? 'Normal';

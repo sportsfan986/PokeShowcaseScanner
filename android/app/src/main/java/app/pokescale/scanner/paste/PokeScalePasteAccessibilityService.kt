@@ -70,6 +70,12 @@ class PokeScalePasteAccessibilityService : AccessibilityService() {
             autoPasteArmed = enabled && current.isNotBlank() &&
                 !ShowcaseEngine.hasAutoPastedUniqueName(context, current)
         }
+
+        fun clearCandidateOnNewWeight() {
+            latestNickname = ""
+            autoPasteArmed = false
+            pastedInCurrentInputSession = false
+        }
     }
 
     override fun onServiceConnected() {

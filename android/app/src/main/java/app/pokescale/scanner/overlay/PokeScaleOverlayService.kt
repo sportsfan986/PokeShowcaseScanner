@@ -323,14 +323,31 @@ class PokeScaleOverlayService : Service() {
                             frameHeight = frameBitmap.height
                         )
                         val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
-                        scanLinker.processFrame(parsed, namingPrefs, nowMs)
+                        val result = scanLinker.processFrame(parsed, namingPrefs, nowMs)
+                        result to scanLinker.didResetForNewWeight
                     } finally {
                         frameBitmap.recycle()
                     }
+                } ?: continue
+
+                val (resolvedScan, resetForNewWeight) = activeScan
+
+                if (resetForNewWeight) {
+                    lastCopiedNickname = ""
+                    PokeScalePasteAccessibilityService.clearCandidateOnNewWeight()
+                    if (resolvedScan == null) {
+                        // New weight caught mid-swipe before height settled: clear stale HUD & rescan immediately
+                        lastAnalyzedSignature = null
+                        forceNextScan = true
+                        tvHeaderBadge?.text = "PokeScale · Fresh Scan…"
+                        tvNickname?.text = "Scanning…"
+                        tvScore?.text = "— pts"
+                        tvMeta?.text = "New weight detected · Reading fresh stats…"
+                    }
                 }
 
-                if (activeScan != null) {
-                    onPokemonScanned(activeScan)
+                if (resolvedScan != null) {
+                    onPokemonScanned(resolvedScan)
                 }
             }
         }

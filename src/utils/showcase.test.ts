@@ -675,6 +675,11 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('markUniqueNameAutoPasted'));
   assert.ok(showcaseKt.includes('isAutoPasteEnabled'));
   assert.ok(showcaseKt.includes('setAutoPasteEnabled'));
+  assert.ok(showcaseKt.includes('summaryWholeMeterHeightRegex'));
+  assert.ok(showcaseKt.includes('didResetForNewWeight'));
+  assert.ok(showcaseKt.includes('canLinkByWeight'));
+  assert.ok(pasteKt.includes('clearCandidateOnNewWeight'));
+  assert.ok(overlayKt.includes('clearCandidateOnNewWeight'));
 
   const appGradle = fs.readFileSync(
     path.join(root, 'android/app/build.gradle.kts'),
@@ -684,7 +689,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
-  assert.ok(appGradle.includes('versionName = "1.2.1"'));
+  assert.ok(appGradle.includes('versionCode = 5'));
+  assert.ok(appGradle.includes('versionName = "1.2.2"'));
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
@@ -692,7 +698,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(workflow.includes('assembleRelease'));
   assert.ok(workflow.includes('contents: write'));
-  assert.ok(workflow.includes('gh release create v1.2.1'));
+  assert.ok(workflow.includes('gh release create v1.2.2'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
@@ -830,6 +836,130 @@ test('Appraisal masks out right-side clipped partial height (0.46m -> 46m) and l
   );
   assert.equal(linkedNick.text, 'X1116Rowlet');
 });
+
+test('Taller Pokémon: ignores sprite-occluded CP mismatches, resolves whole-meter tall regional forms, and resets cached scans immediately on new weight', () => {
+  const baseInput: ScanInput = {
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 3.6,
+    weight: 950,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+
+  // 1. Tall Pokémon Summary: Alolan Exeggutor ("Exeggutor" on screen, 18m whole-meter height, 720.4kg)
+  //    Sprite neck blocks top CP arc ("CP 84" partial read instead of "CP 2984")
+  const tallSummary = parsePokemonScreenshotText(
+    `CP 84
+     Exeggutor
+     720.4kg   XXL 18m
+     WEIGHT   GRASS / DRAGON   HEIGHT
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(tallSummary.speciesName, 'Exeggutor (Alolan)');
+  assert.equal(tallSummary.height, 18);
+  assert.equal(tallSummary.weight, 720.4);
+  assert.equal(tallSummary.sizeClass, 'XXL');
+
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    baseInput,
+    tallSummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  assert.equal(step1.nextInput.speciesName, 'Exeggutor (Alolan)');
+  assert.equal(step1.nextInput.height, 18);
+  assert.equal(step1.nextInput.weight, 720.4);
+
+  // 2. Tall Pokémon Appraisal: camera shifts so CP reads "CP 2984" (differs from "CP 84"!),
+  //    Spark clips right-side "18m" -> "8m" and "HEIGHT" -> "GHT", while 720.4kg & 15/14/15 IVs are read.
+  const tallAppraisal = parsePokemonScreenshotText(
+    `CP 2984
+     Exeggutor
+     720.4kg   XXL 8m
+     WEIGHT   GHT
+     ATTACK
+     DEFENSE
+     HP`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 15, ivDefense: 14, ivHp: 15 }
+  );
+  assert.equal(tallAppraisal.height, 0); // Clipped "8m" masked out on Appraisal!
+  assert.equal(tallAppraisal.weight, 720.4);
+
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    tallAppraisal,
+    POKEMON_SPECIES,
+    { now: 2500 }
+  );
+  // Must link cleanly via 720.4kg weight even though CP differed (84 vs 2984)!
+  assert.equal(step2.completedFullPokemon, true);
+  assert.equal(step2.nextLinkState.isLinked, true);
+  assert.equal(step2.nextInput.height, 18);
+  assert.equal(step2.nextInput.weight, 720.4);
+  assert.equal(step2.nextInput.ivAttack, 15);
+  assert.equal(step2.nextInput.ivDefense, 14);
+  assert.equal(step2.nextInput.ivHp, 15);
+
+  // 3. Swipe to next tall Pokémon (Onix, 318.5kg): mid-swipe frame sees new weight BEFORE height settles.
+  //    Must immediately discard ALL cached previous scan state (no stale 18m height or 15/14/15 IVs)!
+  const midSwipeNewWeight = parsePokemonScreenshotText(
+    `Onix
+     318.5kg
+     WEIGHT`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  const resetFrame = applyScannedFrameToLinker(
+    step2.nextLinkState,
+    step2.nextInput,
+    midSwipeNewWeight,
+    POKEMON_SPECIES,
+    { now: 4000 }
+  );
+  assert.equal(resetFrame.didResetForNewWeight, true);
+  assert.equal(resetFrame.nextLinkState.summaryStep, null);
+  assert.equal(resetFrame.nextLinkState.appraisalStep, null);
+  assert.equal(resetFrame.nextLinkState.isLinked, false);
+  assert.equal(resetFrame.nextInput.height, 0);
+  assert.equal(resetFrame.nextInput.weight, 318.5);
+  assert.equal(resetFrame.nextInput.ivAttack, 10);
+  assert.equal(resetFrame.nextInput.ivDefense, 10);
+  assert.equal(resetFrame.nextInput.ivHp, 10);
+
+  // 4. Settled Onix Summary frame (15.42m, 318.5kg, XXL) gets a 100% fresh scan!
+  const onixSummary = parsePokemonScreenshotText(
+    `CP 112
+     Onix
+     318.5kg   15.42m XXL
+     WEIGHT   ROCK / GROUND   HEIGHT
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  const freshOnix = applyScannedFrameToLinker(
+    resetFrame.nextLinkState,
+    resetFrame.nextInput,
+    onixSummary,
+    POKEMON_SPECIES,
+    { now: 4500 }
+  );
+  assert.equal(freshOnix.nextInput.speciesName, 'Onix');
+  assert.equal(freshOnix.nextInput.height, 15.42);
+  assert.equal(freshOnix.nextInput.weight, 318.5);
+  assert.equal(freshOnix.nextInput.ivAttack, 10);
+  assert.equal(freshOnix.nextLinkState.statusKind, 'awaiting-appraisal');
+});
+
 
 
 

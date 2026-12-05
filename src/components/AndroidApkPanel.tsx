@@ -437,10 +437,10 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     01. Live MediaProjection + Offline ML Kit OCR (Zero Cloud / Zero AI Calls)
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Captures 720p single-app frames, reads weight/height/CP/XXL via bundled
-                    on-device Google ML Kit Latin OCR, masks out right-side height during Appraisal
-                    (where the Team Leader clips leading digits), and links Summary + Appraisal via{' '}
-                    <code className="font-mono">Weight + CP</code>.
+                    Captures 720p single-app frames, reads weight/height/XXL via bundled on-device
+                    Google ML Kit Latin OCR (ignoring sprite-occluded CP on taller Pokémon), masks
+                    out right-side height during Appraisal, and wipes cached state whenever a new{' '}
+                    <code className="font-mono">Weight</code> is detected for fresh scans.
                   </p>
                 </div>
 
@@ -515,7 +515,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     <span className="font-bold text-sky-400 truncate">
                       PokeScale ·{' '}
                       {isCurrentLinked
-                        ? `Linked CP${currentMon.cp} · ${currentMon.input.weight.toFixed(2)}kg ✓`
+                        ? `Linked ${currentMon.input.weight.toFixed(2)}kg ✓`
                         : 'Step 1/2 · Tap Appraise'}
                     </span>
                     <span className="font-mono text-slate-400 tabular-nums shrink-0">

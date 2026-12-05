@@ -28,6 +28,7 @@ export interface LinkedScanState {
   appraisalStep: ScanStepCapture | null;
   isLinked: boolean;
   linkedHeightM: number | null;
+  lastSeenWeightKg?: number;
   statusKind: 'idle' | 'awaiting-appraisal' | 'awaiting-summary' | 'linked' | 'single-complete';
   statusMessage: string;
 }
@@ -37,9 +38,10 @@ export const INITIAL_LINKED_SCAN_STATE: LinkedScanState = {
   appraisalStep: null,
   isLinked: false,
   linkedHeightM: null,
+  lastSeenWeightKg: 0,
   statusKind: 'idle',
   statusMessage:
-    'Scan Pokémon Summary (height + weight + XXL), then Appraisal (IV bars + height) to auto-link.',
+    'Scan Pokémon Summary (height + weight + XXL), then Appraisal (IV bars) to auto-link by weight.',
 };
 
 export interface ScrollQueueEntry {
@@ -67,26 +69,24 @@ function weightsMatch(w1: number, w2: number): boolean {
   return Math.abs(w1 - w2) <= WEIGHT_MATCH_TOLERANCE_KG;
 }
 
-function speciesConflict(a?: string, b?: string): boolean {
-  if (!a || !b) return false;
-  return a.trim().toLowerCase() !== b.trim().toLowerCase();
+function baseSpeciesKey(name?: string): string {
+  if (!name) return '';
+  return name.split(' (')[0].trim().toLowerCase();
 }
 
-function cpConflict(cpA?: number, cpB?: number): boolean {
-  if (typeof cpA !== 'number' || typeof cpB !== 'number') return false;
-  return cpA !== cpB;
+function speciesConflict(a?: string, b?: string): boolean {
+  const keyA = baseSpeciesKey(a);
+  const keyB = baseSpeciesKey(b);
+  if (!keyA || !keyB) return false;
+  return keyA !== keyB;
 }
 
 /**
  * Checks whether a newly scanned frame represents the exact same individual Pokémon
- * as an existing ScrollQueueEntry (used to deduplicate consecutive video/live stream frames
- * and to upgrade a Summary entry in-place when its Appraisal frame arrives).
+ * as an existing ScrollQueueEntry. Ignores CP completely (tall Pokémon sprites occlude CP).
  */
 export function isSamePokemonEntry(entry: ScrollQueueEntry, candidate: ScanInput, candidateWeightKnown: boolean): boolean {
   if (speciesConflict(entry.input.speciesName, candidate.speciesName)) {
-    return false;
-  }
-  if (cpConflict(entry.input.cp, candidate.cp)) {
     return false;
   }
   if (!heightsMatchForLink(entry.input.height, candidate.height)) {
@@ -104,11 +104,13 @@ export interface ApplyScanStepResult {
   nextLinkState: LinkedScanState;
   nextInput: ScanInput;
   completedFullPokemon: boolean;
+  didResetForNewWeight?: boolean;
 }
 
 /**
  * Pure state machine that links a Pokémon GO Summary scan (height + weight + XXL)
- * with a second Appraisal scan (IV bars + height) in either order using height (and optional CP/species) as the link key.
+ * with a second Appraisal scan (IV bars) while ignoring CP and immediately discarding
+ * cached previous scans whenever a new weight is detected.
  */
 export function applyScannedFrameToLinker(
   prevState: LinkedScanState,
@@ -126,7 +128,7 @@ export function applyScannedFrameToLinker(
     timestamp: now,
     speciesName: resolvedSpecies?.name ?? scanned.speciesName ?? '',
     matchedSpecies: resolvedSpecies,
-    cp: scanned.cp,
+    cp: undefined,
     height: scanned.height,
     weight: scanned.weight,
     sizeClass: scanned.sizeClass,
@@ -137,17 +139,34 @@ export function applyScannedFrameToLinker(
     previewUrl: options?.previewUrl,
   };
 
+  // Fresh-Scan Guarantee: Once a new weight is detected (> 0.01 kg difference),
+  // immediately wipe ALL cached previous scan steps so stale height/IVs never carry over!
+  const priorWeight =
+    prevState.lastSeenWeightKg ||
+    prevState.summaryStep?.weight ||
+    prevState.appraisalStep?.weight ||
+    0;
+  const didResetForNewWeight =
+    capture.weight > 0 && priorWeight > 0 && Math.abs(capture.weight - priorWeight) > 0.01;
+
+  const activePrevState: LinkedScanState = didResetForNewWeight
+    ? {
+        ...INITIAL_LINKED_SCAN_STATE,
+        lastSeenWeightKg: capture.weight,
+      }
+    : prevState;
+  const nextSeenWeight = capture.weight > 0 ? capture.weight : priorWeight;
+
   const hasSummary = capture.height > 0 && capture.weight > 0;
   const hasAppraisal = capture.ivVisible;
 
-  // If we already captured Step 1 Summary for this Pokémon (matching Weight/CP/Species),
+  // If we already captured Step 1 Summary for this Pokémon (matching Weight & Species, ignoring CP),
   // mask out any Appraisal height so Step 2 never overwrites Step 1's clean Summary height!
   const matchesWaitingSummaryMeta =
     hasAppraisal &&
-    prevState.summaryStep !== null &&
-    !speciesConflict(prevState.summaryStep.speciesName, capture.speciesName) &&
-    !cpConflict(prevState.summaryStep.cp, capture.cp) &&
-    !(capture.weight > 0 && !weightsMatch(prevState.summaryStep.weight, capture.weight));
+    activePrevState.summaryStep !== null &&
+    !speciesConflict(activePrevState.summaryStep.speciesName, capture.speciesName) &&
+    !(capture.weight > 0 && !weightsMatch(activePrevState.summaryStep.weight, capture.weight));
 
   // Case 1: Single combined demo screenshot (only when no pending Summary step is waiting to link)
   if (hasSummary && hasAppraisal && !matchesWaitingSummaryMeta) {
@@ -175,7 +194,7 @@ export function applyScannedFrameToLinker(
       ivAttack: capture.ivAttack,
       ivDefense: capture.ivDefense,
       ivHp: capture.ivHp,
-      cp: capture.cp ?? currentInput.cp,
+      cp: undefined,
     };
 
     return {
@@ -184,6 +203,7 @@ export function applyScannedFrameToLinker(
         appraisalStep: capture,
         isLinked: true,
         linkedHeightM: capture.height,
+        lastSeenWeightKg: nextSeenWeight,
         statusKind: 'single-complete',
         statusMessage: `Complete in 1 scan: ${nextInput.speciesName} (${capture.height.toFixed(
           2
@@ -193,15 +213,16 @@ export function applyScannedFrameToLinker(
       },
       nextInput,
       completedFullPokemon: true,
+      didResetForNewWeight,
     };
   }
 
   // Case 2: Summary screen scanned (height + weight visible, appraisal IV bars not open yet)
   if (hasSummary && !hasAppraisal) {
-    const waitingAppraisal = prevState.appraisalStep;
+    const waitingAppraisal = activePrevState.appraisalStep;
     const canLinkWithPriorAppraisal =
       waitingAppraisal !== null &&
-      !prevState.isLinked &&
+      !activePrevState.isLinked &&
       now - waitingAppraisal.timestamp <= 120_000 &&
       !(waitingAppraisal.weight > 0 && !weightsMatch(capture.weight, waitingAppraisal.weight)) &&
       !(
@@ -209,8 +230,7 @@ export function applyScannedFrameToLinker(
         waitingAppraisal.height > 0 &&
         !heightsMatchForLink(capture.height, waitingAppraisal.height)
       ) &&
-      !speciesConflict(capture.speciesName, waitingAppraisal.speciesName) &&
-      !cpConflict(capture.cp, waitingAppraisal.cp);
+      !speciesConflict(capture.speciesName, waitingAppraisal.speciesName);
 
     const mergedSpecies =
       resolvedSpecies ??
@@ -249,7 +269,7 @@ export function applyScannedFrameToLinker(
         ivAttack: waitingAppraisal.ivAttack,
         ivDefense: waitingAppraisal.ivDefense,
         ivHp: waitingAppraisal.ivHp,
-        cp: capture.cp ?? waitingAppraisal.cp,
+        cp: undefined,
       };
       return {
         nextLinkState: {
@@ -257,15 +277,17 @@ export function applyScannedFrameToLinker(
           appraisalStep: waitingAppraisal,
           isLinked: true,
           linkedHeightM: capture.height,
+          lastSeenWeightKg: nextSeenWeight,
           statusKind: 'linked',
-          statusMessage: `Linked Summary + Appraisal via ${capture.height.toFixed(
+          statusMessage: `Linked Summary + Appraisal via ${capture.weight.toFixed(
             2
-          )} m height — ${enrichedSummary.speciesName} (${capture.weight.toFixed(2)} kg · IVs ${
+          )} kg weight — ${enrichedSummary.speciesName} (${capture.height.toFixed(2)} m · IVs ${
             waitingAppraisal.ivAttack
           }/${waitingAppraisal.ivDefense}/${waitingAppraisal.ivHp}).`,
         },
         nextInput,
         completedFullPokemon: true,
+        didResetForNewWeight,
       };
     }
 
@@ -282,7 +304,7 @@ export function applyScannedFrameToLinker(
       ivAttack: 10,
       ivDefense: 10,
       ivHp: 10,
-      cp: capture.cp,
+      cp: undefined,
     };
 
     return {
@@ -291,32 +313,29 @@ export function applyScannedFrameToLinker(
         appraisalStep: null,
         isLinked: false,
         linkedHeightM: null,
+        lastSeenWeightKg: nextSeenWeight,
         statusKind: 'awaiting-appraisal',
         statusMessage: `Step 1 captured (${enrichedSummary.speciesName || 'Pokémon'} · ${capture.height.toFixed(
           2
         )} m · ${capture.weight.toFixed(
           2
-        )} kg · ${sizeClass}). Open Appraisal & scan Step 2 to link IVs via ${capture.height.toFixed(
+        )} kg · ${sizeClass}). Open Appraisal & scan Step 2 to link IVs via ${capture.weight.toFixed(
           2
-        )} m height.`,
+        )} kg weight.`,
       },
       nextInput,
       completedFullPokemon: false,
+      didResetForNewWeight,
     };
   }
 
-  // Case 3: Appraisal screen scanned (Height masked on Appraisal; match via Weight & CP if visible!)
+  // Case 3: Appraisal screen scanned (Height masked on Appraisal; CP ignored; match via Weight!)
   if (hasAppraisal) {
-    const waitingSummary = prevState.summaryStep;
+    const waitingSummary = activePrevState.summaryStep;
     const weightMatches =
       waitingSummary !== null &&
       capture.weight > 0 &&
       weightsMatch(waitingSummary.weight, capture.weight);
-    const cpMatches =
-      waitingSummary !== null &&
-      typeof waitingSummary.cp === 'number' &&
-      typeof capture.cp === 'number' &&
-      waitingSummary.cp === capture.cp;
     const heightMatchesWhenWeightAbsent =
       waitingSummary !== null &&
       capture.weight <= 0 &&
@@ -331,13 +350,12 @@ export function applyScannedFrameToLinker(
     const compatibleMeta =
       waitingSummary !== null &&
       !speciesConflict(waitingSummary.speciesName, capture.speciesName) &&
-      !cpConflict(waitingSummary.cp, capture.cp) &&
       !(capture.weight > 0 && !weightsMatch(waitingSummary.weight, capture.weight));
 
     if (
       waitingSummary &&
       compatibleMeta &&
-      (weightMatches || cpMatches || heightMatchesWhenWeightAbsent || recentUnoccludedFallback)
+      (weightMatches || heightMatchesWhenWeightAbsent || recentUnoccludedFallback)
     ) {
       const mergedSpecies =
         waitingSummary.matchedSpecies ??
@@ -368,17 +386,12 @@ export function applyScannedFrameToLinker(
         ivAttack: capture.ivAttack,
         ivDefense: capture.ivDefense,
         ivHp: capture.ivHp,
-        cp: waitingSummary.cp ?? capture.cp,
+        cp: undefined,
       };
 
-      const linkNote =
-        cpMatches && weightMatches
-          ? `via CP ${waitingSummary.cp} & ${waitingSummary.weight.toFixed(2)} kg`
-          : cpMatches
-          ? `via CP ${waitingSummary.cp}`
-          : weightMatches
-          ? `via ${waitingSummary.weight.toFixed(2)} kg weight`
-          : `to active ${finalSpeciesName} summary`;
+      const linkNote = weightMatches
+        ? `via ${waitingSummary.weight.toFixed(2)} kg weight`
+        : `to active ${finalSpeciesName} summary`;
 
       return {
         nextLinkState: {
@@ -386,27 +399,30 @@ export function applyScannedFrameToLinker(
           appraisalStep: capture,
           isLinked: true,
           linkedHeightM: waitingSummary.height,
+          lastSeenWeightKg: nextSeenWeight,
           statusKind: 'linked',
           statusMessage: `Linked Step 1 + Step 2 ${linkNote} — IVs ${capture.ivAttack}/${capture.ivDefense}/${capture.ivHp} applied!`,
         },
         nextInput,
         completedFullPokemon: true,
+        didResetForNewWeight,
       };
     }
 
-    // Either no summaryStep yet, OR height belonged to a different Pokémon -> start fresh with Step 2 (Appraisal)
+    // Either no summaryStep yet, OR weight/species belonged to a different Pokémon -> start fresh with Step 2 (Appraisal)
     const sp =
       resolvedSpecies ?? findSpeciesByName(currentInput.speciesName, catalog);
     const baseHeight = sp?.baseHeight ?? currentInput.baseHeight;
     const baseWeight = sp?.baseWeight ?? currentInput.baseWeight;
     const xxlMaxRatio = sp?.xxlMaxRatio ?? currentInput.xxlMaxRatio;
 
-    const mismatchReason =
-      waitingSummary && capture.height > 0 && !heightsMatchForLink(waitingSummary.height, capture.height)
-        ? `Height ${capture.height.toFixed(2)} m differs from prior ${waitingSummary.height.toFixed(
-            2
-          )} m — started new Pokémon. `
-        : '';
+    const mismatchReason = didResetForNewWeight
+      ? `New weight ${capture.weight.toFixed(2)} kg detected — started fresh Pokémon scan. `
+      : waitingSummary && capture.height > 0 && !heightsMatchForLink(waitingSummary.height, capture.height)
+      ? `Height ${capture.height.toFixed(2)} m differs from prior ${waitingSummary.height.toFixed(
+          2
+        )} m — started new Pokémon. `
+      : '';
 
     const nextInput: ScanInput = {
       ...currentInput,
@@ -414,13 +430,18 @@ export function applyScannedFrameToLinker(
       baseHeight,
       baseWeight,
       xxlMaxRatio,
-      height: capture.height > 0 ? capture.height : currentInput.height,
+      height: capture.height > 0 ? capture.height : didResetForNewWeight ? 0 : currentInput.height,
+      weight: capture.weight > 0 ? capture.weight : currentInput.weight,
       sizeClass:
-        capture.sizeClass !== 'Normal' ? capture.sizeClass : currentInput.sizeClass,
+        capture.sizeClass !== 'Normal'
+          ? capture.sizeClass
+          : didResetForNewWeight
+          ? 'Normal'
+          : currentInput.sizeClass,
       ivAttack: capture.ivAttack,
       ivDefense: capture.ivDefense,
       ivHp: capture.ivHp,
-      cp: capture.cp ?? currentInput.cp,
+      cp: undefined,
     };
 
     return {
@@ -429,6 +450,7 @@ export function applyScannedFrameToLinker(
         appraisalStep: capture,
         isLinked: false,
         linkedHeightM: null,
+        lastSeenWeightKg: nextSeenWeight,
         statusKind: 'awaiting-summary',
         statusMessage: `${mismatchReason}Captured Appraisal IVs (${capture.ivAttack}/${capture.ivDefense}/${capture.ivHp}${
           capture.height > 0 ? ` · ${capture.height.toFixed(2)} m` : ''
@@ -436,13 +458,39 @@ export function applyScannedFrameToLinker(
       },
       nextInput,
       completedFullPokemon: false,
+      didResetForNewWeight,
     };
   }
 
-  // Case 4: Partial frame (e.g. only height or only species read during transition)
+  // Case 4: Partial frame (e.g. new weight read mid-swipe before height settled, or Appraisal intro speech)
   const sp = resolvedSpecies ?? findSpeciesByName(currentInput.speciesName, catalog);
+  if (didResetForNewWeight) {
+    return {
+      nextLinkState: activePrevState,
+      nextInput: {
+        ...currentInput,
+        speciesName: sp?.name || capture.speciesName || '',
+        baseHeight: sp?.baseHeight ?? currentInput.baseHeight,
+        baseWeight: sp?.baseWeight ?? currentInput.baseWeight,
+        xxlMaxRatio: sp?.xxlMaxRatio ?? currentInput.xxlMaxRatio,
+        height: capture.height > 0 ? capture.height : 0,
+        weight: capture.weight,
+        sizeClass: capture.sizeClass,
+        ivAttack: 10,
+        ivDefense: 10,
+        ivHp: 10,
+        cp: undefined,
+      },
+      completedFullPokemon: false,
+      didResetForNewWeight: true,
+    };
+  }
+
   return {
-    nextLinkState: prevState,
+    nextLinkState: {
+      ...activePrevState,
+      lastSeenWeightKg: nextSeenWeight,
+    },
     nextInput: {
       ...currentInput,
       speciesName: sp?.name || capture.speciesName || currentInput.speciesName,
@@ -453,6 +501,7 @@ export function applyScannedFrameToLinker(
       weight: capture.weight > 0 ? capture.weight : currentInput.weight,
     },
     completedFullPokemon: false,
+    didResetForNewWeight: false,
   };
 }
 

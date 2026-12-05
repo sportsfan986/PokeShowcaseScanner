@@ -766,8 +766,8 @@ export function ScannerPanel({
               Overlay HUD &amp; Multi-Pokémon Scroll Scanner
             </h2>
             <p className="text-sm text-slate-500">
-              Queue multiple Pokémon as you scroll, mask clipped Appraisal height, and auto-link IVs
-              via Weight &amp; CP.
+              Queue multiple Pokémon as you scroll, ignore sprite-occluded CP, mask Appraisal height,
+              and start a fresh scan whenever a new weight is detected.
             </p>
           </div>
 
@@ -829,10 +829,10 @@ export function ScannerPanel({
             </span>
           </div>
 
-          {/* Weight & CP Link Bridge */}
+          {/* Weight Link Bridge */}
           <div className="p-3 flex flex-col gap-0.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-800">Weight &amp; CP Link</span>
+              <span className="font-semibold text-slate-800">Weight Link (No CP)</span>
               <Link2
                 className={`w-3.5 h-3.5 shrink-0 ${
                   linkState.isLinked ? 'text-emerald-600' : 'text-slate-400'
@@ -850,16 +850,12 @@ export function ScannerPanel({
               }`}
             >
               {linkState.isLinked && linkState.summaryStep
-                ? `Linked ${
-                    linkState.summaryStep.cp ? `CP${linkState.summaryStep.cp} · ` : ''
-                  }${linkState.summaryStep.weight.toFixed(2)} kg`
+                ? `Linked ${linkState.summaryStep.weight.toFixed(2)} kg ✓`
                 : linkState.summaryStep
-                ? `Waiting (${
-                    linkState.summaryStep.cp ? `CP${linkState.summaryStep.cp} · ` : ''
-                  }${linkState.summaryStep.weight.toFixed(2)} kg)`
+                ? `Waiting (${linkState.summaryStep.weight.toFixed(2)} kg)`
                 : linkState.appraisalStep && linkState.appraisalStep.weight > 0
                 ? `Waiting (${linkState.appraisalStep.weight.toFixed(2)} kg)`
-                : 'Matches Weight (±0.05 kg) & CP'}
+                : 'Fresh scan on new weight'}
             </span>
           </div>
 
@@ -996,8 +992,8 @@ export function ScannerPanel({
                   ) : (
                     <p className="text-xs text-slate-500 mt-1">
                       {linkState.isLinked
-                        ? 'Scan your next Pokémon Summary (or select 2 screenshots at once) anytime.'
-                        : 'Select the second screenshot (or paste via Ctrl+V) to auto-link via Weight & CP.'}
+                        ? 'Scan your next Pokémon Summary (new weight resets cached scan immediately).'
+                        : 'Select the second screenshot (or paste via Ctrl+V) to auto-link via Weight.'}
                     </p>
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
