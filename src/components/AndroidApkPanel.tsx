@@ -178,9 +178,25 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
         effectiveSimInput.speciesName,
         effectiveSimInput.sizeClass,
         simScore.totalScore,
-        namingConfig
+        namingConfig,
+        isCurrentLinked
+          ? {
+              ivAttack: effectiveSimInput.ivAttack,
+              ivDefense: effectiveSimInput.ivDefense,
+              ivHp: effectiveSimInput.ivHp,
+            }
+          : null
       ),
-    [effectiveSimInput.speciesName, effectiveSimInput.sizeClass, simScore.totalScore, namingConfig]
+    [
+      effectiveSimInput.speciesName,
+      effectiveSimInput.sizeClass,
+      effectiveSimInput.ivAttack,
+      effectiveSimInput.ivDefense,
+      effectiveSimInput.ivHp,
+      simScore.totalScore,
+      namingConfig,
+      isCurrentLinked,
+    ]
   );
 
   function handleSelectPokemonIndex(nextIdx: number) {
@@ -434,52 +450,53 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
               <div className="divide-y divide-slate-100">
                 <div className="pb-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    01. Live MediaProjection + Offline ML Kit OCR (Zero Cloud / Zero AI Calls)
+                    01. Live MediaProjection + Candy &amp; Evolve Cost Matching (Zero AI Calls)
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Captures 720p single-app frames, reads weight/height/XXL via bundled on-device
-                    Google ML Kit Latin OCR (ignoring sprite-occluded CP on taller Pokémon), masks
-                    out right-side height during Appraisal, and wipes cached state whenever a new{' '}
-                    <code className="font-mono">Weight</code> is detected for fresh scans.
+                    Captures 720p single-app frames via bundled offline Google ML Kit OCR, resolves
+                    already-renamed Pokémon using <code className="font-mono">CANDY</code> family +{' '}
+                    <code className="font-mono">EVOLVE</code> cost + types (stripping Mega Energy),
+                    masks Appraisal height, and resets cached scans on any new{' '}
+                    <code className="font-mono">Weight</code>.
                   </p>
                 </div>
 
                 <div className="py-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    02. Once-Per-Unique-Name Auto-Paste + Main-App Toggle
+                    02. Hex IV Suffix (X1077Pidg9EC) + Optional Auto-Paste Toggle
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Scoped strictly to <code className="font-mono">com.nianticlabs.pokemongo</code>.
-                    Each unique <code className="font-mono">X####Name</code> string auto-pastes{' '}
-                    <strong>only once</strong> when you open Pokémon GO&apos;s rename box, and you
-                    can toggle Auto-Paste ON or OFF anytime right on the main PokeScale app screen
-                    or on the floating HUD.
+                    Appends uppercase hex IVs (<code className="font-mono">0–F</code>) once
+                    Appraisal links. Auto-copies to clipboard by default, with an optional{' '}
+                    <code className="font-mono">com.nianticlabs.pokemongo</code> Accessibility
+                    auto-paste toggle (1× per unique name) that can be turned OFF anytime for
+                    100% manual clipboard pasting.
                   </p>
                 </div>
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Download Signed Release .apk from GitHub Releases (~90 Seconds)
+                    03. Cross-Repo In-Place APK Updates (v1.2.5 Account-Wide Signing)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
-                      <strong>Push to GitHub:</strong> Click the <strong>GitHub</strong> button in
-                      the top bar (or upload this ZIP) to push the latest workflow. GitHub Actions
-                      automatically builds a signed release APK and publishes{' '}
-                      <code className="font-mono">PokeScale.apk</code> directly under your repo&apos;s{' '}
-                      <strong>Releases</strong> section (and <strong>Actions &gt; Artifacts</strong>).
+                      <strong>Works even when AI Studio creates a new GitHub repo:</strong>{' '}
+                      <code className="font-mono">v1.2.5</code> derives your release certificate
+                      from your GitHub account username (<code className="font-mono">repository_owner</code>)
+                      instead of repo ID and stamps a UTC timestamp{' '}
+                      <code className="font-mono">versionCode</code> on every build.
+                    </li>
+                    <li>
+                      <strong>One final switch to v1.2.5:</strong> Uninstall your older APK one last
+                      time to install <code className="font-mono">v1.2.5</code>—every build after{' '}
+                      <code className="font-mono">v1.2.5</code> (even from brand-new GitHub repos)
+                      installs directly as <strong>Update</strong> and keeps your Overlay &amp;
+                      Accessibility permissions intact.
                     </li>
                     <li>
                       <strong>Local Android Studio / CLI:</strong> Open the{' '}
                       <code className="font-mono">android/</code> folder in Android Studio (JDK 17,
                       SDK 34) and run <code className="font-mono">gradle assembleRelease</code>.
-                    </li>
-                    <li>
-                      <strong>On your phone:</strong> Tap <code className="font-mono">PokeScale.apk</code>{' '}
-                      in GitHub <strong>Releases</strong> to install, grant{' '}
-                      <em>Display over other apps</em> +{' '}
-                      <em>PokeScale Real-Time Nickname Auto-Paste</em>, and tap{' '}
-                      <strong>Start Real-Time Scanner</strong>.
                     </li>
                   </ol>
                 </div>

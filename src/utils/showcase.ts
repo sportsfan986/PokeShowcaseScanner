@@ -17,6 +17,7 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   separator: '',
   lettersOnly: true,
   nameCase: 'title',
+  appendHexIvs: true,
   symbols: {
     XXL: 'X',
     XL: '',
@@ -29,6 +30,22 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
 export const XXL_SYMBOL_PRESETS = ['X', '♛', '★', '▲', 'Ω', 'XXL'] as const;
 
 export const SIZE_CLASSES: SizeClass[] = ['XXS', 'XS', 'Normal', 'XL', 'XXL'];
+
+/**
+ * Formats 0–15 Attack/Defense/HP IVs into a compact 3-character uppercase hexadecimal suffix
+ * (e.g. 9/14/12 -> "9EC", 3/2/7 -> "327", 15/15/15 -> "FFF").
+ */
+export function formatIvHexSuffix(
+  ivAttack: number,
+  ivDefense: number,
+  ivHp: number
+): string {
+  const toHexDigit = (val: number) =>
+    Math.min(15, Math.max(0, Math.round(Number.isFinite(val) ? val : 0)))
+      .toString(16)
+      .toUpperCase();
+  return `${toHexDigit(ivAttack)}${toHexDigit(ivDefense)}${toHexDigit(ivHp)}`;
+}
 
 /**
  * Validates scanner inputs without silently substituting fallback values.
@@ -257,13 +274,14 @@ export function normalizeSpeciesForNickname(
 
 /**
  * Generates a pasteable Pokémon GO rename string adhering strictly to maxLength (default 12).
- * Default format: X####Name
+ * Default format: X####NameHEX when linked IVs are supplied (e.g. X1077Pidg9EC), or X####Name otherwise.
  */
 export function formatShowcaseNickname(
   speciesName: string,
   sizeClass: SizeClass,
   totalScore: number,
-  config: NamingConfig = DEFAULT_NAMING_CONFIG
+  config: NamingConfig = DEFAULT_NAMING_CONFIG,
+  ivs?: { ivAttack: number; ivDefense: number; ivHp: number } | null
 ): FormattedNickname {
   const maxLength = Math.max(
     4,
@@ -279,6 +297,11 @@ export function formatShowcaseNickname(
       ? String(clampedScore).padStart(config.scoreDigits, '0')
       : String(clampedScore);
 
+  const ivPart =
+    config.appendHexIvs !== false && ivs
+      ? formatIvHexSuffix(ivs.ivAttack, ivs.ivDefense, ivs.ivHp)
+      : '';
+
   const sep = config.separator ?? '';
   const fullNormalizedName = normalizeSpeciesForNickname(
     speciesName,
@@ -287,23 +310,26 @@ export function formatShowcaseNickname(
   );
 
   const buildOrderedSegments = (nameCandidate: string) => {
-    const raw: Array<{ text: string; kind: 'symbol' | 'score' | 'name' }> =
+    const raw: Array<{ text: string; kind: 'symbol' | 'score' | 'name' | 'iv' }> =
       config.order === 'symbol-score-name'
         ? [
             { text: symbolPart, kind: 'symbol' },
             { text: scorePart, kind: 'score' },
             { text: nameCandidate, kind: 'name' },
+            { text: ivPart, kind: 'iv' },
           ]
         : config.order === 'score-symbol-name'
         ? [
             { text: scorePart, kind: 'score' },
             { text: symbolPart, kind: 'symbol' },
             { text: nameCandidate, kind: 'name' },
+            { text: ivPart, kind: 'iv' },
           ]
         : [
             { text: nameCandidate, kind: 'name' },
             { text: symbolPart, kind: 'symbol' },
             { text: scorePart, kind: 'score' },
+            { text: ivPart, kind: 'iv' },
           ];
     return raw.filter((seg) => seg.text.length > 0);
   };
@@ -312,6 +338,7 @@ export function formatShowcaseNickname(
   const fixedNonNameLen =
     symbolPart.length +
     scorePart.length +
+    ivPart.length +
     (nonNameSegments > 1 ? sep.length * (nonNameSegments - 1) : 0);
 
   const extraSepForName = nonNameSegments > 0 && fullNormalizedName.length > 0 ? sep.length : 0;
@@ -345,6 +372,7 @@ export function formatShowcaseNickname(
     symbolPart,
     scorePart,
     namePart,
+    ivPart,
     length: text.length,
     maxLength,
     isTruncated,
@@ -381,7 +409,12 @@ export function buildShowcaseCsv(scans: SavedScan[], config: NamingConfig): stri
       scan.speciesName,
       scan.sizeClass,
       scan.score.totalScore,
-      config
+      config,
+      {
+        ivAttack: scan.ivAttack,
+        ivDefense: scan.ivDefense,
+        ivHp: scan.ivHp,
+      }
     );
     return [
       nick.text,

@@ -116,7 +116,14 @@ export function OverlayScannerDeck({
       entry.input.speciesName,
       entry.input.sizeClass,
       entry.score.totalScore,
-      namingConfig
+      namingConfig,
+      entry.ivStatus === 'linked'
+        ? {
+            ivAttack: entry.input.ivAttack,
+            ivDefense: entry.input.ivDefense,
+            ivHp: entry.input.ivHp,
+          }
+        : null
     ).text;
     if (!nick) return;
     await copyTextWithFallback(nick, targetWin);
@@ -438,7 +445,14 @@ export function OverlayScannerDeck({
                 entry.input.speciesName,
                 entry.input.sizeClass,
                 entry.score.totalScore,
-                namingConfig
+                namingConfig,
+                entry.ivStatus === 'linked'
+                  ? {
+                      ivAttack: entry.input.ivAttack,
+                      ivDefense: entry.input.ivDefense,
+                      ivHp: entry.input.ivHp,
+                    }
+                  : null
               );
               const active = idx === activeQueueIndex;
               const copied = copiedId === entry.id;

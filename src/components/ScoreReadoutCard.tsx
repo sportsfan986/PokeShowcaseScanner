@@ -85,12 +85,13 @@ export function ScoreReadoutCard({
   const patternSummary = (() => {
     const sym = namingConfig.symbols.XXL || '';
     const digits = namingConfig.scoreDigits > 0 ? '#'.repeat(namingConfig.scoreDigits) : '#';
+    const hexTag = namingConfig.appendHexIvs !== false ? 'HEX' : '';
     const parts =
       namingConfig.order === 'symbol-score-name'
-        ? [sym, digits, 'Name']
+        ? [sym, digits, 'Name', hexTag]
         : namingConfig.order === 'score-symbol-name'
-        ? [digits, sym, 'Name']
-        : ['Name', sym, digits];
+        ? [digits, sym, 'Name', hexTag]
+        : ['Name', sym, digits, hexTag];
     return parts.filter(Boolean).join(namingConfig.separator);
   })();
 
@@ -296,6 +297,8 @@ export function ScoreReadoutCard({
                   ? 'bg-amber-50 border-amber-300 text-amber-900'
                   : slot.kind === 'score'
                   ? 'bg-blue-50 border-blue-200 text-blue-900'
+                  : slot.kind === 'iv'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                   : slot.kind === 'separator'
                   ? 'bg-slate-100 border-slate-200 text-slate-500'
                   : 'bg-slate-50 border-slate-200 text-slate-900';
@@ -320,6 +323,7 @@ export function ScoreReadoutCard({
             <span>
               Symbol ({nickname.symbolPart.length}) · Score ({nickname.scorePart.length}) · Name (
               {nickname.namePart.length})
+              {nickname.ivPart.length > 0 ? ` · Hex IVs (${nickname.ivPart.length})` : ''}
             </span>
             {nickname.isTruncated && (
               <span className="text-slate-600 font-medium">

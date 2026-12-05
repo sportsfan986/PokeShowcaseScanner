@@ -217,6 +217,15 @@ interface RawSizeSettings {
   xxlUpperBound?: number;
 }
 
+interface RawEvolutionBranch {
+  evolution?: string;
+  form?: string;
+  candyCost?: number;
+  candyCostPurified?: number;
+  noCandyCostViaTrade?: boolean;
+  temporaryEvolution?: string;
+}
+
 interface RawGameMasterEntry {
   templateId?: string;
   data?: {
@@ -226,6 +235,9 @@ interface RawGameMasterEntry {
       form?: string;
       type?: string;
       type2?: string;
+      familyId?: string;
+      candyToEvolve?: number;
+      evolutionBranch?: RawEvolutionBranch[];
       pokedexHeightM?: number;
       pokedexWeightKg?: number;
       heightStdDev?: number;
@@ -245,10 +257,46 @@ interface RawGameMasterEntry {
   };
 }
 
+function extractCandyNameFromFamilyId(familyId?: string, fallbackName?: string): string | undefined {
+  if (!familyId) return fallbackName;
+  const raw = familyId.startsWith('FAMILY_') ? familyId.slice('FAMILY_'.length) : familyId;
+  if (!raw) return fallbackName;
+  return titleCaseIdentifier(raw);
+}
+
+function extractEvolutionMeta(
+  ps: NonNullable<NonNullable<RawGameMasterEntry['data']>['pokemonSettings']>
+): {
+  evolveCandyCost: number | null;
+  evolveCandyCostPurified?: number | null;
+  freeTradeEvolve?: boolean;
+} {
+  const permanentBranches = (ps.evolutionBranch ?? []).filter(
+    (b) => Boolean(b.evolution) && !b.temporaryEvolution
+  );
+  if (permanentBranches.length > 0) {
+    const firstWithCost = permanentBranches.find(
+      (b) => typeof b.candyCost === 'number' && b.candyCost > 0
+    );
+    const evolveCandyCost = firstWithCost?.candyCost ?? null;
+    const purified = permanentBranches.find(
+      (b) => typeof b.candyCostPurified === 'number' && b.candyCostPurified > 0
+    )?.candyCostPurified;
+    const freeTrade = permanentBranches.some((b) => Boolean(b.noCandyCostViaTrade));
+    return {
+      evolveCandyCost,
+      ...(typeof purified === 'number' ? { evolveCandyCostPurified: purified } : {}),
+      ...(freeTrade ? { freeTradeEvolve: true } : {}),
+    };
+  }
+  return { evolveCandyCost: null };
+}
+
 /**
  * Parses raw PokeMiners Game Master JSON into clean, showcase-ready PokemonSpecies records.
  * Joins V####_POKEMON_* with EXTENDED_V####_POKEMON_* to extract each species' exact
- * Niantic sizeSettings (`xxlUpperBound` -> `xxlMaxRatio` k = 1.55, 1.75, 2.00, etc.).
+ * Niantic sizeSettings (`xxlUpperBound` -> `xxlMaxRatio` k = 1.55, 1.75, 2.00, etc.),
+ * plus Candy Family (`familyId`, `candyName`) and permanent Evolution Candy Cost (`evolveCandyCost`).
  */
 export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
   const baseByDex = new Map<number, PokemonSpecies>();
@@ -298,34 +346,51 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
     return { xxlThresholdRatio, xxlMaxRatio };
   };
 
-  // Pass 1: Establish base species for each Pokédex number
+  // Pass 1: Establish base species for each Pokédex number (merging _NORMAL evolution updates if present)
   for (const { dex, ps, sizeSettings } of validTemplates) {
     const suffix = extractFormSuffix(ps.pokemonId!, ps.form);
-    if (!suffix && !baseByDex.has(dex)) {
-      const types = [cleanTypeString(ps.type), cleanTypeString(ps.type2)].filter(
-        (x): x is string => Boolean(x)
-      );
-      const baseName = titleCaseIdentifier(ps.pokemonId!);
-      const baseH = Number(ps.pokedexHeightM!.toFixed(3));
-      const baseW = Number(ps.pokedexWeightKg!.toFixed(3));
-      const { xxlThresholdRatio, xxlMaxRatio } = computeSizeRatios(baseH, sizeSettings);
+    if (!suffix) {
+      const evoMeta = extractEvolutionMeta(ps);
+      const existing = baseByDex.get(dex);
+      if (!existing) {
+        const types = [cleanTypeString(ps.type), cleanTypeString(ps.type2)].filter(
+          (x): x is string => Boolean(x)
+        );
+        const baseName = titleCaseIdentifier(ps.pokemonId!);
+        const baseH = Number(ps.pokedexHeightM!.toFixed(3));
+        const baseW = Number(ps.pokedexWeightKg!.toFixed(3));
+        const { xxlThresholdRatio, xxlMaxRatio } = computeSizeRatios(baseH, sizeSettings);
+        const familyId = ps.familyId || `FAMILY_${ps.pokemonId!}`;
+        const candyName = extractCandyNameFromFamilyId(familyId, baseName);
 
-      baseByDex.set(dex, {
-        id: `${String(dex).padStart(4, '0')}-${ps.pokemonId!.toLowerCase()}`,
-        dexNumber: dex,
-        pokemonId: ps.pokemonId,
-        name: baseName,
-        types: types.length > 0 ? types : ['Normal'],
-        baseHeight: baseH,
-        baseWeight: baseW,
-        heightStdDev: ps.heightStdDev ? Number(ps.heightStdDev.toFixed(4)) : undefined,
-        weightStdDev: ps.weightStdDev ? Number(ps.weightStdDev.toFixed(4)) : undefined,
-        baseAttack: ps.stats?.baseAttack,
-        baseDefense: ps.stats?.baseDefense,
-        baseStamina: ps.stats?.baseStamina,
-        xxlThresholdRatio,
-        xxlMaxRatio,
-      });
+        baseByDex.set(dex, {
+          id: `${String(dex).padStart(4, '0')}-${ps.pokemonId!.toLowerCase()}`,
+          dexNumber: dex,
+          pokemonId: ps.pokemonId,
+          name: baseName,
+          types: types.length > 0 ? types : ['Normal'],
+          baseHeight: baseH,
+          baseWeight: baseW,
+          heightStdDev: ps.heightStdDev ? Number(ps.heightStdDev.toFixed(4)) : undefined,
+          weightStdDev: ps.weightStdDev ? Number(ps.weightStdDev.toFixed(4)) : undefined,
+          baseAttack: ps.stats?.baseAttack,
+          baseDefense: ps.stats?.baseDefense,
+          baseStamina: ps.stats?.baseStamina,
+          xxlThresholdRatio,
+          xxlMaxRatio,
+          familyId,
+          candyName,
+          ...evoMeta,
+        });
+      } else if (existing.evolveCandyCost == null && evoMeta.evolveCandyCost != null) {
+        existing.evolveCandyCost = evoMeta.evolveCandyCost;
+        if (evoMeta.evolveCandyCostPurified != null) {
+          existing.evolveCandyCostPurified = evoMeta.evolveCandyCostPurified;
+        }
+        if (evoMeta.freeTradeEvolve) {
+          existing.freeTradeEvolve = true;
+        }
+      }
     }
   }
 
@@ -339,6 +404,9 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
       const baseH = Number(ps.pokedexHeightM!.toFixed(3));
       const baseW = Number(ps.pokedexWeightKg!.toFixed(3));
       const { xxlThresholdRatio, xxlMaxRatio } = computeSizeRatios(baseH, sizeSettings);
+      const familyId = ps.familyId || `FAMILY_${ps.pokemonId!}`;
+      const candyName = extractCandyNameFromFamilyId(familyId, baseName);
+      const evoMeta = extractEvolutionMeta(ps);
 
       baseByDex.set(dex, {
         id: `${String(dex).padStart(4, '0')}-${ps.pokemonId!.toLowerCase()}`,
@@ -355,6 +423,9 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
         baseStamina: ps.stats?.baseStamina,
         xxlThresholdRatio,
         xxlMaxRatio,
+        familyId,
+        candyName,
+        ...evoMeta,
       });
     }
   }
@@ -422,6 +493,9 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
     const types = [cleanTypeString(ps.type), cleanTypeString(ps.type2)].filter(
       (x): x is string => Boolean(x)
     );
+    const familyId = ps.familyId || base.familyId || `FAMILY_${ps.pokemonId!}`;
+    const candyName = extractCandyNameFromFamilyId(familyId, base.candyName || base.name);
+    const evoMeta = extractEvolutionMeta(ps);
 
     formsResult.push({
       id: `${String(dex).padStart(4, '0')}-${ps.pokemonId!.toLowerCase()}-${suffix.toLowerCase()}`,
@@ -439,6 +513,9 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
       baseStamina: ps.stats?.baseStamina ?? base.baseStamina,
       xxlThresholdRatio,
       xxlMaxRatio,
+      familyId,
+      candyName,
+      ...evoMeta,
     });
   }
 
@@ -544,10 +621,11 @@ export async function fetchOpenSourceSpeciesDatabase(
           );
           const baseH = Number((p.height / 10).toFixed(3));
           const baseW = Number((p.weight / 10).toFixed(3));
+          const pid = p.name.toUpperCase().replace(/-/g, '_');
           species.push({
             id: `${String(dex).padStart(4, '0')}-${p.name.toLowerCase()}`,
             dexNumber: dex,
-            pokemonId: p.name.toUpperCase().replace(/-/g, '_'),
+            pokemonId: pid,
             name: cleanName,
             types: types.length > 0 ? types : ['Normal'],
             baseHeight: baseH,
@@ -556,6 +634,9 @@ export async function fetchOpenSourceSpeciesDatabase(
             weightStdDev: Number((baseW * 0.125).toFixed(4)),
             xxlThresholdRatio: 1.5,
             xxlMaxRatio: 1.75,
+            familyId: `FAMILY_${pid}`,
+            candyName: cleanName,
+            evolveCandyCost: null,
           });
           pokeApiFilled++;
         })

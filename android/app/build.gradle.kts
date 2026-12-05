@@ -7,35 +7,51 @@ android {
     namespace = "app.pokescale.scanner"
     compileSdk = 34
 
+    // Auto-incrementing UTC 10-second timestamp (~179,645,000 in 2026; max 2,147,483,647 in year 2650).
+    // Guarantees EVERY build — even across brand-new GitHub repos where run_number resets to 1 — has a
+    // strictly higher versionCode so Android Package Installer always offers an in-place "Update".
+    val autoVersionCode = System.getenv("POKE_VERSION_CODE")?.toIntOrNull()
+        ?: ((System.currentTimeMillis() / 10_000L).toInt())
+
     defaultConfig {
         applicationId = "app.pokescale.scanner"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.2.3"
+        versionCode = autoVersionCode
+        versionName = "1.2.5"
     }
 
     val releaseKeystoreFile = file("pokescale-release.keystore")
+    val keystoreGeneratorScript = rootProject.projectDir.resolve("scripts/generate_deterministic_keystore.py")
+    if (!releaseKeystoreFile.exists() && keystoreGeneratorScript.exists()) {
+        val proc = ProcessBuilder(
+            "python3",
+            keystoreGeneratorScript.absolutePath,
+            releaseKeystoreFile.absolutePath
+        ).inheritIO().start()
+        val exitCode = proc.waitFor()
+        if (exitCode != 0) {
+            throw GradleException("Failed to generate deterministic release keystore (exit $exitCode)")
+        }
+    }
 
     signingConfigs {
-        if (releaseKeystoreFile.exists()) {
-            create("release") {
-                storeFile = releaseKeystoreFile
-                storePassword = System.getenv("POKE_KEYSTORE_PASSWORD") ?: "pokescale123"
-                keyAlias = System.getenv("POKE_KEY_ALIAS") ?: "pokescale"
-                keyPassword = System.getenv("POKE_KEY_PASSWORD") ?: "pokescale123"
-            }
+        create("release") {
+            storeFile = releaseKeystoreFile
+            storeType = "PKCS12"
+            storePassword = System.getenv("POKE_KEYSTORE_PASSWORD") ?: "pokescale123"
+            keyAlias = System.getenv("POKE_KEY_ALIAS") ?: "pokescale"
+            keyPassword = System.getenv("POKE_KEY_PASSWORD") ?: "pokescale123"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = if (releaseKeystoreFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -76,7 +92,7 @@ val syncSpeciesSeedAsset by tasks.registering {
     val repoSeed = rootProject.projectDir.resolve("../src/data/speciesSeed.json")
     val targetAssetDir = projectDir.resolve("src/main/assets")
     val targetSeed = targetAssetDir.resolve("speciesSeed.json")
-    onlyIf { repoSeed.exists() && !targetSeed.exists() }
+    onlyIf { repoSeed.exists() }
     doLast {
         targetAssetDir.mkdirs()
         repoSeed.copyTo(targetSeed, overwrite = true)

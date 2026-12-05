@@ -226,11 +226,21 @@ export function ScannerPanel({
     const activeEntry = scrollQueue[activeQueueIndex];
     const targetInput = activeEntry ? activeEntry.input : input;
     const targetScore = activeEntry ? activeEntry.score : calculateShowcaseScore(targetInput);
+    const hasKnownIvs = activeEntry
+      ? activeEntry.ivStatus === 'linked'
+      : linkState.statusKind !== 'awaiting-appraisal';
     const nick = formatShowcaseNickname(
       targetInput.speciesName,
       targetInput.sizeClass,
       targetScore.totalScore,
-      namingConfig
+      namingConfig,
+      hasKnownIvs
+        ? {
+            ivAttack: targetInput.ivAttack,
+            ivDefense: targetInput.ivDefense,
+            ivHp: targetInput.ivHp,
+          }
+        : null
     ).text;
 
     const ivLabel = activeEntry
@@ -287,7 +297,12 @@ export function ScannerPanel({
         nextInput.speciesName,
         nextInput.sizeClass,
         previewScore.totalScore,
-        namingConfig
+        namingConfig,
+        {
+          ivAttack: nextInput.ivAttack,
+          ivDefense: nextInput.ivDefense,
+          ivHp: nextInput.ivHp,
+        }
       ).text;
       if (formatted && !autoPastedUniqueNamesRef.current.has(formatted)) {
         const copiedNick = await onLinkedComplete(nextInput);
@@ -1052,7 +1067,9 @@ export function ScannerPanel({
             <span className="font-semibold text-slate-900">Auto-Paste Nickname</span>
             <span className="text-slate-500 ml-2">
               {autoCopyOnLink
-                ? 'ON · Pastes once per unique name (X####Name)'
+                ? `ON · Pastes once per unique name (${
+                    namingConfig.appendHexIvs !== false ? 'X####NameHEX' : 'X####Name'
+                  })`
                 : 'OFF · Manual copy / paste only'}
             </span>
           </div>

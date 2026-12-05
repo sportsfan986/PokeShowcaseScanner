@@ -23,6 +23,11 @@ export interface PokemonSpecies {
   xxlThresholdRatio?: number; // Height ratio where XXL starts (typically 1.50)
   xxlMaxRatio?: number; // Game Master XXL ceiling multiplier k (typically 1.55, 1.75, or 2.00)
   xxsThresholdRatio?: number; // Default 0.5 unless overridden by species sizeSettings
+  familyId?: string; // Game Master candy family ID (e.g. "FAMILY_WEEDLE")
+  candyName?: string; // Display candy species name on Pokémon GO Summary (e.g. "Weedle")
+  evolveCandyCost?: number | null; // Candy cost to evolve (12, 25, 50, 100, 200, 400), or null if final/non-evolving
+  evolveCandyCostPurified?: number | null; // Purified evolution candy cost (e.g. 10, 22, 45, 90, 180, 360)
+  freeTradeEvolve?: boolean; // True if traded individuals evolve for 0 candy
 }
 
 export interface SpeciesDatabaseMeta {
@@ -87,6 +92,7 @@ export interface NamingConfig {
   separator: '' | ' ' | '·' | '-';
   lettersOnly: boolean; // strip spaces/punctuation from species name
   nameCase: NameCaseMode;
+  appendHexIvs?: boolean; // Append 3-char uppercase hex IVs at end (e.g. 9/14/12 -> 9EC => X1077Pidg9EC)
   symbols: Record<SizeClass, string>;
 }
 
@@ -95,12 +101,13 @@ export interface FormattedNickname {
   symbolPart: string;
   scorePart: string;
   namePart: string;
+  ivPart: string;
   length: number;
   maxLength: number;
   isTruncated: boolean;
   slots: Array<{
     char: string;
-    kind: 'symbol' | 'score' | 'name' | 'separator';
+    kind: 'symbol' | 'score' | 'name' | 'iv' | 'separator';
   }>;
 }
 

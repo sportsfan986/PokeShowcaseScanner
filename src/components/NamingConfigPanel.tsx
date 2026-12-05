@@ -18,15 +18,58 @@ const PREVIEW_SAMPLES: Array<{
   species: string;
   size: SizeClass;
   score: number;
+  ivs: { ivAttack: number; ivDefense: number; ivHp: number };
   note: string;
 }> = [
-  { species: 'Snorlax', size: 'XXL', score: 1064, note: 'Typical XXL' },
-  { species: 'Dragonite', size: 'XXL', score: 1085, note: 'Long name truncation' },
-  { species: 'Pikachu', size: 'XXL', score: 895, note: 'Zero-padded < 1,000' },
-  { species: 'Wailord', size: 'XXL', score: 1312, note: 'Large outlier' },
-  { species: 'Mr. Mime', size: 'XXL', score: 1012, note: 'Punctuation handling' },
-  { species: 'Zorua', size: 'XXL', score: 10420, note: '5-digit extreme outlier' },
-  { species: 'Eevee', size: 'Normal', score: 512, note: 'Non-XXL comparison' },
+  {
+    species: 'Pidgey',
+    size: 'XXL',
+    score: 1077,
+    ivs: { ivAttack: 9, ivDefense: 14, ivHp: 12 },
+    note: 'Appraised XXL + Hex IVs (9/14/12 → 9EC)',
+  },
+  {
+    species: 'Weedle',
+    size: 'XXL',
+    score: 1055,
+    ivs: { ivAttack: 3, ivDefense: 2, ivHp: 7 },
+    note: 'Candy + Evolve 12 match (3/2/7 → 327)',
+  },
+  {
+    species: 'Snorlax',
+    size: 'XXL',
+    score: 1064,
+    ivs: { ivAttack: 14, ivDefense: 12, ivHp: 15 },
+    note: 'Typical XXL (14/12/15 → ECF)',
+  },
+  {
+    species: 'Dragonite',
+    size: 'XXL',
+    score: 1085,
+    ivs: { ivAttack: 15, ivDefense: 15, ivHp: 13 },
+    note: 'Long name truncation (15/15/13 → FFD)',
+  },
+  {
+    species: 'Pikachu',
+    size: 'XXL',
+    score: 895,
+    ivs: { ivAttack: 10, ivDefense: 11, ivHp: 12 },
+    note: 'Zero-padded < 1,000 (10/11/12 → ABC)',
+  },
+  {
+    species: 'Mr. Mime',
+    size: 'XXL',
+    score: 1012,
+    ivs: { ivAttack: 12, ivDefense: 15, ivHp: 15 },
+    note: 'Punctuation handling (12/15/15 → CFF)',
+  },
+  {
+    species: 'Eevee',
+    size: 'Normal',
+    score: 512,
+    ivs: { ivAttack: 15, ivDefense: 15, ivHp: 15 },
+    note: 'Non-XXL comparison (15/15/15 → FFF)',
+  },
 ];
 
 export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) {
@@ -40,10 +83,24 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
     });
   }
 
+  const hexExample = config.appendHexIvs !== false ? '9EC' : '';
+  const nameExample = config.appendHexIvs !== false ? 'Pidg' : 'Pidgey';
   const orderOptions: Array<{ value: NamingOrder; label: string; example: string }> = [
-    { value: 'symbol-score-name', label: 'Symbol · Score · Name', example: 'X1064Snorlax' },
-    { value: 'score-symbol-name', label: 'Score · Symbol · Name', example: '1064XSnorlax' },
-    { value: 'name-symbol-score', label: 'Name · Symbol · Score', example: 'SnorlaxX1064' },
+    {
+      value: 'symbol-score-name',
+      label: 'Symbol · Score · Name',
+      example: `X1077${nameExample}${hexExample}`,
+    },
+    {
+      value: 'score-symbol-name',
+      label: 'Score · Symbol · Name',
+      example: `1077X${nameExample}${hexExample}`,
+    },
+    {
+      value: 'name-symbol-score',
+      label: 'Name · Symbol · Score',
+      example: `${nameExample}X1077${hexExample}`,
+    },
   ];
 
   const separatorOptions: Array<{ value: NamingConfig['separator']; label: string }> = [
@@ -74,7 +131,7 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            Reset to X####Name
+            Reset to Default
           </button>
         </div>
 
@@ -304,18 +361,39 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
           </div>
         </div>
 
-        <label className="flex items-center gap-3 cursor-pointer select-none pt-1">
-          <input
-            type="checkbox"
-            checked={config.lettersOnly}
-            onChange={(e) => onChange({ ...config, lettersOnly: e.target.checked })}
-            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
-          />
-          <span className="text-sm text-slate-700">
-            Letters only — strip spaces, hyphens, and punctuation (e.g.{' '}
-            <span className="font-mono text-xs text-slate-500">Mr. Mime → MrMime</span>)
-          </span>
-        </label>
+        <div className="flex flex-col gap-3 pt-1">
+          <label className="flex items-start gap-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={config.appendHexIvs !== false}
+              onChange={(e) => onChange({ ...config, appendHexIvs: e.target.checked })}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+            />
+            <span className="text-sm text-slate-700">
+              <strong className="font-semibold text-slate-900">
+                Append Hex IVs at end (0–F per stat)
+              </strong>{' '}
+              — adds 3 uppercase hex digits when IVs are linked (e.g.{' '}
+              <span className="font-mono text-xs text-slate-600">
+                9/14/12 → X1077Pidg9EC
+              </span>
+              )
+            </span>
+          </label>
+
+          <label className="flex items-center gap-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={config.lettersOnly}
+              onChange={(e) => onChange({ ...config, lettersOnly: e.target.checked })}
+              className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+            />
+            <span className="text-sm text-slate-700">
+              Letters only — strip spaces, hyphens, and punctuation (e.g.{' '}
+              <span className="font-mono text-xs text-slate-500">Mr. Mime → MrMime</span>)
+            </span>
+          </label>
+        </div>
       </section>
 
       {/* Right: Live Preview Matrix */}
@@ -326,7 +404,7 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
         <div>
           <h3 className="text-base font-bold text-slate-900">Live Format Preview</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Verifies standard XXL scores, long names, and 5-digit outliers within your{' '}
+            Verifies standard XXL scores, long names, and hex IV suffixes within your{' '}
             {config.maxLength}-character budget.
           </p>
         </div>
@@ -337,7 +415,8 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
               sample.species,
               sample.size,
               sample.score,
-              config
+              config,
+              sample.ivs
             );
             return (
               <div

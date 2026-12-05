@@ -85,6 +85,7 @@ function loadNamingConfig(): NamingConfig {
     return {
       ...DEFAULT_NAMING_CONFIG,
       ...parsed,
+      appendHexIvs: parsed?.appendHexIvs ?? true,
       symbols: {
         ...DEFAULT_NAMING_CONFIG.symbols,
         ...(parsed?.symbols ?? {}),
@@ -163,6 +164,9 @@ export default function App() {
     [speciesDb.species, customOverrides]
   );
 
+  const activeQueueEntry = scrollQueue[activeQueueIndex];
+  const isActiveIvKnown = !activeQueueEntry || activeQueueEntry.ivStatus === 'linked';
+
   const validation = useMemo(() => validateScanInput(scanInput), [scanInput]);
   const liveScore = useMemo(() => calculateShowcaseScore(scanInput), [scanInput]);
   const liveNickname = useMemo(
@@ -171,9 +175,25 @@ export default function App() {
         scanInput.speciesName,
         scanInput.sizeClass,
         liveScore.totalScore,
-        namingConfig
+        namingConfig,
+        isActiveIvKnown
+          ? {
+              ivAttack: scanInput.ivAttack,
+              ivDefense: scanInput.ivDefense,
+              ivHp: scanInput.ivHp,
+            }
+          : null
       ),
-    [scanInput.speciesName, scanInput.sizeClass, liveScore.totalScore, namingConfig]
+    [
+      scanInput.speciesName,
+      scanInput.sizeClass,
+      scanInput.ivAttack,
+      scanInput.ivDefense,
+      scanInput.ivHp,
+      liveScore.totalScore,
+      namingConfig,
+      isActiveIvKnown,
+    ]
   );
 
   function handleInputChange(next: ScanInput, source: 'ocr' | 'manual' | 'sample' = 'manual') {
@@ -334,7 +354,12 @@ export default function App() {
       scan.speciesName,
       scan.sizeClass,
       scan.score.totalScore,
-      namingConfig
+      namingConfig,
+      {
+        ivAttack: scan.ivAttack,
+        ivDefense: scan.ivDefense,
+        ivHp: scan.ivHp,
+      }
     ).text;
     await copyText(text);
     setCopiedQuickId(scan.id);
@@ -348,7 +373,12 @@ export default function App() {
       completedInput.speciesName,
       completedInput.sizeClass,
       computedScore.totalScore,
-      namingConfig
+      namingConfig,
+      {
+        ivAttack: completedInput.ivAttack,
+        ivDefense: completedInput.ivDefense,
+        ivHp: completedInput.ivHp,
+      }
     ).text;
     if (!nick) return null;
     await copyText(nick);
@@ -374,14 +404,20 @@ export default function App() {
       .slice(0, 4);
   }, [savedScans]);
 
-  const activeQueueEntry = scrollQueue[activeQueueIndex];
   const compactInput = activeQueueEntry ? activeQueueEntry.input : scanInput;
   const compactScore = activeQueueEntry ? activeQueueEntry.score : liveScore;
   const compactNick = formatShowcaseNickname(
     compactInput.speciesName,
     compactInput.sizeClass,
     compactScore.totalScore,
-    namingConfig
+    namingConfig,
+    isActiveIvKnown
+      ? {
+          ivAttack: compactInput.ivAttack,
+          ivDefense: compactInput.ivDefense,
+          ivHp: compactInput.ivHp,
+        }
+      : null
   );
   const canAdvanceCompact = scrollQueue.length > 1 && activeQueueIndex < scrollQueue.length - 1;
 
@@ -704,7 +740,12 @@ export default function App() {
                       scan.speciesName,
                       scan.sizeClass,
                       scan.score.totalScore,
-                      namingConfig
+                      namingConfig,
+                      {
+                        ivAttack: scan.ivAttack,
+                        ivDefense: scan.ivDefense,
+                        ivHp: scan.ivHp,
+                      }
                     );
                     const isCopied = copiedQuickId === scan.id;
                     return (

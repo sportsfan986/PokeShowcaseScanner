@@ -16,6 +16,7 @@ import {
 import {
   DEFAULT_NAMING_CONFIG,
   calculateShowcaseScore,
+  formatIvHexSuffix,
   formatShowcaseNickname,
   inferSizeClassFromRatio,
   validateScanInput,
@@ -689,8 +690,17 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('tasks.matching { it.name == "preBuild" }'));
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
-  assert.ok(appGradle.includes('versionCode = 6'));
-  assert.ok(appGradle.includes('versionName = "1.2.3"'));
+  assert.ok(appGradle.includes('versionCode = autoVersionCode'));
+  assert.ok(appGradle.includes('versionName = "1.2.5"'));
+  assert.ok(appGradle.includes('enableV2Signing = true'));
+  assert.ok(appGradle.includes('enableV3Signing = true'));
+  assert.ok(!appGradle.includes('signingConfigs.getByName("debug")'));
+  assert.ok(showcaseKt.includes('formatIvHexSuffix'));
+  assert.ok(showcaseKt.includes('rankBestCandidateInCandyFamily'));
+  assert.ok(showcaseKt.includes('megaEnergyLineRegex'));
+  assert.ok(showcaseKt.includes('caughtBannerSpeciesRegex'));
+  assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
+  assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
 
   const workflow = fs.readFileSync(
     path.join(root, '.github/workflows/build-android-apk.yml'),
@@ -698,7 +708,11 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(workflow.includes('assembleRelease'));
   assert.ok(workflow.includes('contents: write'));
-  assert.ok(workflow.includes('gh release create v1.2.3'));
+  assert.ok(workflow.includes('github.repository_owner'));
+  assert.ok(!workflow.includes('github.repository_id'));
+  assert.ok(workflow.includes('POKE_VERSION_CODE'));
+  assert.ok(workflow.includes('apksigner'));
+  assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
@@ -1268,6 +1282,219 @@ test('Toxicroak TALLEST record label + Appraisal-first swipe never fabricates a 
   );
   assert.equal(nick.text, 'X1105Toxicro');
 });
+
+test('Custom-named Pokémon disambiguation via CANDY family + EVOLVE cost + types + Mega Energy stripping (Weedle X1055Weed327, Kakuna, Beedrill, Alolan Vulpix, Vaporeon)', () => {
+  // 1. Exact regression for Screenshot_20261204-212601.png:
+  //    Custom-named "X1055Weed327", WEEDLE CANDY, BEEDRILL MEGA ENERGY, EVOLVE 12, BUG / POISON, 0.5m XXL, 4.89kg
+  //    Previously matched "Beedrill" (451 pts) because of "BEEDRILL MEGA ENERGY". Must resolve to "Weedle" (1055 pts -> X1055Weed327)!
+  const weedleCustomOcr = parsePokemonScreenshotText(
+    `CP35
+     X1055Weed327
+     32 / 32 HP
+     ShowcaseXXL
+     4.89kg   XXL 0.5m
+     WEIGHT   BUG / POISON   HEIGHT
+     8,459,979 STARDUST   6,113 WEEDLE CANDY
+     782 WEEDLE CANDY XL   5,990 BEEDRILL MEGA ENERGY
+     POWER UP   400   1
+     EVOLVE   12
+     GYMS & RAIDS   TRAINER BATTLES
+     Poison Sting`,
+    POKEMON_SPECIES,
+    { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
+  );
+  assert.equal(weedleCustomOcr.speciesName, 'Weedle');
+  assert.equal(weedleCustomOcr.height, 0.5);
+  assert.equal(weedleCustomOcr.weight, 4.89);
+  assert.equal(weedleCustomOcr.sizeClass, 'XXL');
+
+  const weedleScore = calculateShowcaseScore({
+    speciesName: 'Weedle',
+    baseHeight: weedleCustomOcr.matchedSpecies!.baseHeight,
+    baseWeight: weedleCustomOcr.matchedSpecies!.baseWeight,
+    xxlMaxRatio: weedleCustomOcr.matchedSpecies!.xxlMaxRatio,
+    height: 0.5,
+    weight: 4.89,
+    sizeClass: 'XXL',
+    ivAttack: 3,
+    ivDefense: 2,
+    ivHp: 7,
+  });
+  assert.equal(weedleScore.totalScore, 1055);
+  const weedleNick = formatShowcaseNickname(
+    'Weedle',
+    'XXL',
+    weedleScore.totalScore,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 3, ivDefense: 2, ivHp: 7 }
+  );
+  assert.equal(weedleNick.text, 'X1055Weed327');
+  assert.equal(weedleNick.ivPart, '327');
+  assert.equal(weedleNick.length, 12);
+
+  // 2. Custom-named middle evolution Kakuna ("MyCocoon", WEEDLE CANDY, BEEDRILL MEGA ENERGY, EVOLVE 50)
+  const kakunaCustom = parsePokemonScreenshotText(
+    `CP 182
+     MyCocoon
+     4.89kg   XXL 0.98m
+     WEIGHT   BUG / POISON   HEIGHT
+     6,113 WEEDLE CANDY   5,990 BEEDRILL MEGA ENERGY
+     POWER UP   1,300   2
+     EVOLVE   50
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(kakunaCustom.speciesName, 'Kakuna');
+
+  // 3. Custom-named final evolution Beedrill ("Stinger99", WEEDLE CANDY, BEEDRILL MEGA ENERGY, POWER UP + MEGA EVOLVE, no standalone EVOLVE)
+  const beedrillCustom = parsePokemonScreenshotText(
+    `CP 1,845
+     Stinger99
+     46.5kg   XXL 1.62m
+     WEIGHT   BUG / POISON   HEIGHT
+     6,113 WEEDLE CANDY   5,990 BEEDRILL MEGA ENERGY
+     POWER UP   4,000   4
+     MEGA EVOLVE   20
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(beedrillCustom.speciesName, 'Beedrill');
+
+  // 4. Custom-named regional form Vulpix (Alolan) ("Snowy99", VULPIX CANDY, EVOLVE 50, ICE single-type)
+  const alolanVulpixCustom = parsePokemonScreenshotText(
+    `CP 412
+     Snowy99
+     15.4kg   XXL 0.96m
+     WEIGHT   ICE   HEIGHT
+     1,240 VULPIX CANDY
+     POWER UP   2,500   2
+     EVOLVE   50
+     GYMS & RAIDS`,
+    POKEMON_SPECIES
+  );
+  assert.equal(alolanVulpixCustom.speciesName, 'Vulpix (Alolan)');
+
+  // 5. Custom-named split final evolution Vaporeon ("HydroKing", EEVEE CANDY, WATER type, no EVOLVE button)
+  const vaporeonCustom = parsePokemonScreenshotText(
+    `CP 2,614
+     HydroKing
+     48.0kg   XXL 1.65m
+     WEIGHT   WATER   HEIGHT
+     4,100 EEVEE CANDY
+     POWER UP   5,000   4
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(vaporeonCustom.speciesName, 'Vaporeon');
+});
+
+test('Hex IV nickname formatting & custom-named Pidgey Appraisal caught-banner link produce exact X1077Pidg9EC', () => {
+  assert.equal(formatIvHexSuffix(9, 14, 12), '9EC');
+  assert.equal(formatIvHexSuffix(3, 2, 7), '327');
+  assert.equal(formatIvHexSuffix(15, 15, 15), 'FFF');
+  assert.equal(formatIvHexSuffix(0, 10, 15), '0AF');
+
+  // Step 1 Summary on custom-named Pidgey (0.49m, 3.05kg, XXL, PIDGEY CANDY + PIDGEOT MEGA ENERGY + EVOLVE 12)
+  const pidgeySummary = parsePokemonScreenshotText(
+    `CP503
+     X1077Pidg9EC
+     93 / 93 HP
+     ShowcaseXXL
+     3.05kg   XXL 0.49m
+     WEIGHT   NORMAL / FLYING   HEIGHT
+     8,459,979 STARDUST   4,210 PIDGEY CANDY
+     890 PIDGEY CANDY XL   2,400 PIDGEOT MEGA ENERGY
+     POWER UP   2,500   2
+     EVOLVE   12
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(pidgeySummary.speciesName, 'Pidgey');
+
+  // Step 2 Appraisal from Screenshot_20261204-212833.png ("This Pidgey was caught on 11/17/2025...", IVs 9/14/12, 3.05kg)
+  const pidgeyAppraisal = parsePokemonScreenshotText(
+    `CP503
+     X1077Pidg9EC
+     93 / 93 HP
+     ShowcaseXXL
+     3.05kg   XXL m
+     WEIGHT   NORMAL / FL
+     Attack
+     Defense
+     HP
+     This Pidgey was caught on 11/17/2025 around Olathe, Kansas, United States.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 9, ivDefense: 14, ivHp: 12 }
+  );
+  assert.equal(pidgeyAppraisal.speciesName, 'Pidgey');
+  assert.equal(pidgeyAppraisal.height, 0); // Masked on Appraisal!
+  assert.equal(pidgeyAppraisal.weight, 3.05);
+
+  const s1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    {
+      speciesName: 'Snorlax',
+      baseHeight: 2.1,
+      baseWeight: 460,
+      xxlMaxRatio: 1.75,
+      height: 3.6,
+      weight: 950,
+      sizeClass: 'XXL',
+      ivAttack: 10,
+      ivDefense: 10,
+      ivHp: 10,
+    },
+    pidgeySummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  // Unlinked Step 1 omits hex IVs so fake "AAA" is never pasted
+  const unlinkedNick = formatShowcaseNickname(
+    s1.nextInput.speciesName,
+    s1.nextInput.sizeClass,
+    calculateShowcaseScore(s1.nextInput).totalScore,
+    DEFAULT_NAMING_CONFIG,
+    null
+  );
+  assert.equal(unlinkedNick.text, 'X1071Pidgey');
+
+  // Linked Step 2 produces 1077 pts and appends 9EC -> X1077Pidg9EC!
+  const s2 = applyScannedFrameToLinker(
+    s1.nextLinkState,
+    s1.nextInput,
+    pidgeyAppraisal,
+    POKEMON_SPECIES,
+    { now: 2500 }
+  );
+  assert.equal(s2.completedFullPokemon, true);
+  const linkedScore = calculateShowcaseScore(s2.nextInput);
+  assert.equal(linkedScore.totalScore, 1077);
+  const linkedNick = formatShowcaseNickname(
+    s2.nextInput.speciesName,
+    s2.nextInput.sizeClass,
+    linkedScore.totalScore,
+    DEFAULT_NAMING_CONFIG,
+    {
+      ivAttack: s2.nextInput.ivAttack,
+      ivDefense: s2.nextInput.ivDefense,
+      ivHp: s2.nextInput.ivHp,
+    }
+  );
+  assert.equal(linkedNick.text, 'X1077Pidg9EC');
+  assert.equal(linkedNick.length, 12);
+  assert.equal(linkedNick.ivPart, '9EC');
+
+  // Turning off appendHexIvs restores X1077Pidgey
+  const withoutHex = formatShowcaseNickname(
+    'Pidgey',
+    'XXL',
+    1077,
+    { ...DEFAULT_NAMING_CONFIG, appendHexIvs: false },
+    { ivAttack: 9, ivDefense: 14, ivHp: 12 }
+  );
+  assert.equal(withoutHex.text, 'X1077Pidgey');
+});
+
 
 
 

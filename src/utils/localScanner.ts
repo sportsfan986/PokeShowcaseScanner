@@ -246,6 +246,275 @@ export function analyzeAppraisalBarsFromImageData(
   return { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 };
 }
 
+const POKEMON_TYPES_SET = new Set([
+  'normal',
+  'fire',
+  'water',
+  'grass',
+  'electric',
+  'ice',
+  'fighting',
+  'poison',
+  'ground',
+  'flying',
+  'psychic',
+  'bug',
+  'rock',
+  'ghost',
+  'dragon',
+  'dark',
+  'steel',
+  'fairy',
+]);
+
+const POKEMON_TYPES_PATTERN =
+  'NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY';
+
+interface EvolutionSignal {
+  evolveCandyCost: number | null;
+  hasEvolveButton: boolean;
+  confirmedNoEvolveButton: boolean;
+}
+
+function extractEvolutionSignal(text: string): EvolutionSignal {
+  const withoutTempEvolve = text
+    .replace(/\b(?:MEGA\s+EVOLVE|PRIMAL\s+REVERSION|FUSION)\b/gi, ' ')
+    .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+\s+(?:MEGA|PRIMAL|FUSION|SOLAR|LUNAR)\s+ENERGY\b/gi, ' ');
+
+  const upperControlsSlice = withoutTempEvolve.split(
+    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK)\b/i
+  )[0];
+
+  const costMatch = /\bEVOLVE\b[^\n0-9]{0,24}\b(12|25|50|100|200|400|22|45|90|180|360|0)\b/i.exec(
+    upperControlsSlice
+  );
+  if (costMatch) {
+    return {
+      evolveCandyCost: Number(costMatch[1]),
+      hasEvolveButton: true,
+      confirmedNoEvolveButton: false,
+    };
+  }
+
+  const multilineCostMatch = /\bEVOLVE\s*\n\s*(12|25|50|100|200|400|22|45|90|180|360|0)\b/i.exec(
+    upperControlsSlice
+  );
+  if (multilineCostMatch) {
+    return {
+      evolveCandyCost: Number(multilineCostMatch[1]),
+      hasEvolveButton: true,
+      confirmedNoEvolveButton: false,
+    };
+  }
+
+  const hasEvolveButton = /\bEVOLVE\b/i.test(upperControlsSlice);
+  const hasPowerUp = /\bPOWER\s+UP\b/i.test(upperControlsSlice);
+  const hasLowerAnchors =
+    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK|MEGA\s+EVOLVE)\b/i.test(text);
+
+  return {
+    evolveCandyCost: null,
+    hasEvolveButton,
+    confirmedNoEvolveButton: !hasEvolveButton && hasPowerUp && hasLowerAnchors,
+  };
+}
+
+function extractObservedTypes(text: string): string[] {
+  const upperSlice = text.split(/\b(?:STARDUST|POWER\s+UP|GYMS\s*&\s*RAIDS)\b/i)[0];
+  const dualRe = new RegExp(
+    `\\b(${POKEMON_TYPES_PATTERN})\\s*\\/\\s*(${POKEMON_TYPES_PATTERN})\\b`,
+    'i'
+  );
+  const dualMatch = dualRe.exec(upperSlice);
+  if (dualMatch) {
+    const t1 = dualMatch[1].toLowerCase();
+    const t2 = dualMatch[2].toLowerCase();
+    return t1 === t2 ? [t1] : [t1, t2];
+  }
+
+  // Single-type center badge sits on the WEIGHT / HEIGHT row or immediately between them
+  const singleNearLabelsRe = new RegExp(
+    `(?:WEIGHT|HEAVIEST|LIGHTEST)\\s+(${POKEMON_TYPES_PATTERN})\\b|\\b(${POKEMON_TYPES_PATTERN})\\s+(?:HEIGHT|TALLEST|SHORTEST)`,
+    'i'
+  );
+  const nearMatch = singleNearLabelsRe.exec(upperSlice);
+  if (nearMatch) {
+    return [(nearMatch[1] || nearMatch[2]).toLowerCase()];
+  }
+
+  for (const rawLine of upperSlice.split('\n')) {
+    const clean = rawLine.trim().toLowerCase();
+    if (POKEMON_TYPES_SET.has(clean)) {
+      return [clean];
+    }
+  }
+  return [];
+}
+
+function extractCandyFamilyMembers(text: string, catalog: PokemonSpecies[]): PokemonSpecies[] {
+  const candyRegex = /\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)\s+CANDY(?:\s*XL)?\b/gi;
+  const ignoreWords = new Set(['rare', 'xl', 'stardust', 'mega', 'primal', 'bonus']);
+  const detectedNames: string[] = [];
+
+  for (const match of text.matchAll(candyRegex)) {
+    const rawCandy = match[1]
+      .replace(/^\d+\s+/, '')
+      .trim();
+    if (!rawCandy) continue;
+    // Take trailing species word(s) if preceded by OCR noise words
+    const tokens = rawCandy.split(/\s+/).filter((t) => !ignoreWords.has(t.toLowerCase()));
+    if (tokens.length === 0) continue;
+    detectedNames.push(tokens.join(' ').toLowerCase());
+    if (tokens.length > 1) {
+      detectedNames.push(tokens[tokens.length - 1].toLowerCase());
+    }
+  }
+
+  if (detectedNames.length === 0) return [];
+
+  for (const cand of detectedNames) {
+    const directFamily = catalog.filter(
+      (sp) =>
+        sp.candyName?.toLowerCase() === cand ||
+        sp.name.split(' (')[0].trim().toLowerCase() === cand
+    );
+    if (directFamily.length > 0) {
+      const familyIds = new Set(
+        directFamily.map((sp) => sp.familyId).filter((fid): fid is string => Boolean(fid))
+      );
+      if (familyIds.size > 0) {
+        return catalog.filter(
+          (sp) =>
+            (sp.familyId && familyIds.has(sp.familyId)) ||
+            sp.candyName?.toLowerCase() === cand
+        );
+      }
+      return directFamily;
+    }
+  }
+
+  return [];
+}
+
+function extractCustomNicknameHints(lines: string[]): string[] {
+  const hints: string[] = [];
+  for (const line of lines.slice(0, 8)) {
+    if (/\b(?:CP|HP|WEIGHT|HEIGHT|STARDUST|CANDY|POWER|EVOLVE|SHOWCASE)\b/i.test(line)) {
+      continue;
+    }
+    const compact = line.replace(/[^A-Za-z0-9]/g, '');
+    if (compact.length < 4 || compact.length > 14) continue;
+    // Strip leading Showcase prefix like "X1055" and trailing hex IVs/digits like "327" or "9EC"
+    const stripped = compact
+      .replace(/^[A-Za-z]?\d{3,5}/, '')
+      .replace(/[0-9A-Fa-f]{3}$/, '')
+      .replace(/\d+$/, '');
+    const alphaChunks = compact.match(/[A-Za-z]{3,}/g) ?? [];
+    for (const chunk of [stripped, ...alphaChunks]) {
+      const lower = chunk.toLowerCase();
+      if (lower.length >= 3 && !POKEMON_TYPES_SET.has(lower)) {
+        hints.push(lower);
+      }
+    }
+  }
+  return [...new Set(hints)];
+}
+
+function rankBestCandidateInCandyFamily(
+  family: PokemonSpecies[],
+  evoSignal: EvolutionSignal,
+  observedTypes: string[],
+  rawHeight: number,
+  weight: number,
+  explicitSize: SizeClass | null,
+  nicknameHints: string[]
+): PokemonSpecies | undefined {
+  if (family.length === 0) return undefined;
+  if (family.length === 1) return family[0];
+
+  const expectedRatio =
+    explicitSize === 'XXL'
+      ? 1.62
+      : explicitSize === 'XL'
+      ? 1.35
+      : explicitSize === 'XS'
+      ? 0.65
+      : explicitSize === 'XXS'
+      ? 0.48
+      : 1.0;
+
+  let bestSpecies = family[0];
+  let bestScore = -Infinity;
+
+  for (const sp of family) {
+    let score = 0;
+
+    // 1. Evolution candy cost & Evolve button presence
+    const spCost = sp.evolveCandyCost ?? null;
+    const spPurifiedCost = sp.evolveCandyCostPurified ?? null;
+    if (evoSignal.evolveCandyCost !== null) {
+      if (spCost === evoSignal.evolveCandyCost || spPurifiedCost === evoSignal.evolveCandyCost) {
+        score += 85;
+      } else if (sp.freeTradeEvolve && evoSignal.evolveCandyCost === 0) {
+        score += 75;
+      } else if (spCost !== null) {
+        score -= 55;
+      } else {
+        score -= 90;
+      }
+    } else if (evoSignal.hasEvolveButton) {
+      score += spCost !== null ? 35 : -45;
+    } else if (evoSignal.confirmedNoEvolveButton) {
+      score += spCost === null ? 55 : -55;
+    }
+
+    // 2. Observed Pokémon types (disambiguates regional forms like Alolan Vulpix ICE vs FIRE, Eeveelutions, Kakuna vs Butterfree, etc.)
+    if (observedTypes.length > 0 && sp.types.length > 0) {
+      const spTypes = sp.types.map((t) => t.toLowerCase());
+      const matchedCount = observedTypes.filter((t) => spTypes.includes(t)).length;
+      if (matchedCount === observedTypes.length && spTypes.length === observedTypes.length) {
+        score += 50;
+      } else if (matchedCount > 0) {
+        score += 12 - 15 * Math.abs(spTypes.length - matchedCount);
+      } else {
+        score -= 60;
+      }
+    }
+
+    // 3. Height & Weight physical plausibility against Pokédex base dimensions
+    if (rawHeight > 0 && sp.baseHeight > 0) {
+      const hRatio = rawHeight / sp.baseHeight;
+      const logErr = Math.abs(Math.log(Math.max(0.05, hRatio) / expectedRatio));
+      const outOfBoundsPenalty = hRatio < 0.32 || hRatio > 2.45 ? 35 : 0;
+      score += Math.max(-45, 24 - logErr * 28 - outOfBoundsPenalty);
+    }
+    if (weight > 0 && sp.baseWeight > 0) {
+      const wRatio = weight / sp.baseWeight;
+      const logErr = Math.abs(Math.log(Math.max(0.05, wRatio) / expectedRatio));
+      const outOfBoundsPenalty = wRatio < 0.15 || wRatio > 3.1 ? 25 : 0;
+      score += Math.max(-35, 16 - logErr * 18 - outOfBoundsPenalty);
+    }
+
+    // 4. Custom nickname prefix hint (e.g. "X1055Weed327" -> "weed" matches "Weedle")
+    const baseLower = sp.name.split(' (')[0].replace(/[^A-Za-z]/g, '').toLowerCase();
+    if (nicknameHints.some((h) => baseLower.startsWith(h) || (h.length >= 4 && baseLower.includes(h)))) {
+      score += 25;
+    }
+
+    // Mild tie-breaker preferring canonical base form over obscure size subforms when dimensions aren't visible
+    if (!sp.name.includes('(')) {
+      score += 1.5;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSpecies = sp;
+    }
+  }
+
+  return bestSpecies;
+}
+
 /**
  * Pure OCR text parser that extracts Pokémon species, CP, height (m), weight (kg),
  * and size badge (XXL, XL, XS, XXS) from raw Tesseract OCR output.
@@ -292,7 +561,7 @@ export function parsePokemonScreenshotText(
   const hasSummaryBottomControls =
     /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|NEW\s*ATTACK|POWER\s+UP)\b/i.test(unitText);
   const hasLeaderAppraisalSpeech =
-    /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny|caught\s+on)\b/i.test(
+    /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny|caught\s+on|hatched\s+on|traded\s+on)\b/i.test(
       unitText
     );
   const shouldMaskAppraisalHeight =
@@ -324,37 +593,55 @@ export function parsePokemonScreenshotText(
     }
   }
 
-  // 4. Detect Explicit Size Badge (strip "<NAME> CANDY (XL)" and "CANDY XL" first so level 31+ screens never false-trigger XL)
-  const candyStrippedText = unitText
-    .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.-]+\s+CANDY(?:\s*XL)?\b/gi, ' ')
-    .replace(/\b(?:CANDY\s*XL|XL\s*CANDY)\b/gi, ' ');
+  // 4. Detect Explicit Size Badge (strip "<NAME> CANDY (XL)", "<NAME> MEGA/PRIMAL/FUSION ENERGY", and Showcase tags first)
+  const candyAndEnergyStrippedText = unitText
+    .replace(
+      /\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+(?:MEGA|PRIMAL|FUSION|SOLAR|LUNAR|CROWNED)\s+ENERGY\b/gi,
+      ' '
+    )
+    .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+CANDY(?:\s*XL)?\b/gi, ' ')
+    .replace(/\b(?:CANDY\s*XL|XL\s*CANDY)\b/gi, ' ')
+    .replace(/\bShowcase(?:XXL|XXS|XL|XS)\b/gi, ' ');
+
   let explicitSize: SizeClass | null = null;
-  if (!shouldMaskAppraisalHeight) {
-    const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(candyStrippedText);
-    if (badgeMatch) {
-      explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
-    }
-  } else {
-    // Allow explicit XXL badge on Appraisal if visible on an unoccluded screenshot
-    const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(candyStrippedText);
-    if (badgeMatch) {
-      explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
+  const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(
+    candyAndEnergyStrippedText
+  );
+  if (badgeMatch) {
+    explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
+  }
+
+  // 5. Match Species Name against the local 1,148+ species catalog:
+  //    5a. Explicit caught/hatched/traded footer banner ("This Pidgey was caught on...") or Team Leader speech ("your Rowlet")
+  let matchedSpecies: PokemonSpecies | undefined;
+  const sortedByLen = [...catalog].sort((a, b) => b.name.length - a.name.length);
+  const lowerText = unitText.toLowerCase();
+
+  const caughtBannerMatch =
+    /\bThis\s+([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)\s+was\s+(?:caught|hatched|traded)\b/i.exec(
+      unitText
+    ) ??
+    /\b(?:check\s+out|size\s+of|overall,)\s+your\s+([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)(?=[?!.,\s]|$)/i.exec(
+      unitText
+    );
+  if (caughtBannerMatch) {
+    const bannerSpecies = findSpeciesByName(caughtBannerMatch[1].trim(), catalog);
+    if (bannerSpecies) {
+      matchedSpecies = bannerSpecies;
     }
   }
 
-  // 5. Match Species Name against the local 1,148+ species catalog (prefer non-candy lines first, then full text fallback)
-  let matchedSpecies: PokemonSpecies | undefined;
-  const candyStrippedLower = candyStrippedText.toLowerCase();
-  const lowerText = unitText.toLowerCase();
-  const sortedByLen = [...catalog].sort((a, b) => b.name.length - a.name.length);
-  for (const targetHaystack of [candyStrippedLower, lowerText]) {
-    if (matchedSpecies) break;
+  //    5b. Whole-word species match on upper card (excluding Candy, Mega Energy, and move list below GYMS & RAIDS)
+  if (!matchedSpecies) {
+    const upperNonMoveText = candyAndEnergyStrippedText
+      .split(/\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i)[0]
+      .toLowerCase();
     for (const sp of sortedByLen) {
       const spLower = sp.name.toLowerCase();
       if (spLower.length >= 3) {
         const escaped = spLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const re = new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`, 'i');
-        if (re.test(targetHaystack)) {
+        if (re.test(upperNonMoveText)) {
           matchedSpecies = sp;
           break;
         }
@@ -362,24 +649,64 @@ export function parsePokemonScreenshotText(
     }
   }
 
-  // Fuzzy token/line fallback if OCR slightly garbled a character (e.g. "Sn0rlax", "Drag0nite")
+  //    5c. Custom-Named Pokémon Resolver: narrow down exact species & evolution stage via
+  //        "<NAME> CANDY" family + "EVOLVE <cost>" dataset + observed Pokémon types + height/weight + custom-name prefix!
+  if (!matchedSpecies) {
+    const candyFamily = extractCandyFamilyMembers(unitText, catalog);
+    if (candyFamily.length > 0) {
+      const evoSignal = extractEvolutionSignal(unitText);
+      const observedTypes = extractObservedTypes(unitText);
+      const nicknameHints = extractCustomNicknameHints(lines);
+      matchedSpecies = rankBestCandidateInCandyFamily(
+        candyFamily,
+        evoSignal,
+        observedTypes,
+        rawHeight,
+        weight,
+        explicitSize,
+        nicknameHints
+      );
+    }
+  }
+
+  //    5d. Fuzzy token fallback if OCR slightly garbled a 1-digit typo (e.g. "Sn0rlax", "Drag0nite") —
+  //        strictly skip multi-digit custom nicknames like "X1055Weed327" or "X1077Pidg9EC"!
   if (!matchedSpecies) {
     const stopWords = new Set([
       'weight',
       'height',
+      'tallest',
+      'shortest',
+      'heaviest',
+      'lightest',
       'power',
       'candy',
+      'energy',
       'stardust',
       'evolve',
       'attack',
       'defense',
       'normal',
       'appraise',
+      'showcase',
+      'mighty',
+      'lucky',
     ]);
-    const candidateTokens = lines
+    const upperLines = candyAndEnergyStrippedText
+      .split(/\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i)[0]
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const candidateTokens = upperLines
       .flatMap((line) => line.split(/\s+/))
       .map((tok) => tok.replace(/[^A-Za-z0-9'.-]/g, ''))
-      .filter((tok) => tok.length >= 4 && !stopWords.has(tok.toLowerCase()) && !/^cp\d+/i.test(tok));
+      .filter((tok) => {
+        if (tok.length < 4) return false;
+        if (stopWords.has(tok.toLowerCase()) || POKEMON_TYPES_SET.has(tok.toLowerCase())) return false;
+        if (/^cp\d+/i.test(tok)) return false;
+        const digitCount = (tok.match(/\d/g) ?? []).length;
+        return digitCount <= 1;
+      });
 
     let bestDist = Infinity;
     for (const tok of candidateTokens) {

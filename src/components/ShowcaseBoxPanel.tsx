@@ -44,7 +44,12 @@ export function ShowcaseBoxPanel({
           scan.speciesName,
           scan.sizeClass,
           scan.score.totalScore,
-          namingConfig
+          namingConfig,
+          {
+            ivAttack: scan.ivAttack,
+            ivDefense: scan.ivDefense,
+            ivHp: scan.ivHp,
+          }
         ).text;
         return (
           scan.speciesName.toLowerCase().includes(q) ||
@@ -85,7 +90,12 @@ export function ShowcaseBoxPanel({
       scan.speciesName,
       scan.sizeClass,
       scan.score.totalScore,
-      namingConfig
+      namingConfig,
+      {
+        ivAttack: scan.ivAttack,
+        ivDefense: scan.ivDefense,
+        ivHp: scan.ivHp,
+      }
     ).text;
     await copyText(nick);
     setCopiedId(scan.id);
@@ -94,13 +104,19 @@ export function ShowcaseBoxPanel({
 
   async function handleCopyAll() {
     if (visibleScans.length === 0) return;
-    const lines = visibleScans.map((scan) =>
-      formatShowcaseNickname(
-        scan.speciesName,
-        scan.sizeClass,
-        scan.score.totalScore,
-        namingConfig
-      ).text
+    const lines = visibleScans.map(
+      (scan) =>
+        formatShowcaseNickname(
+          scan.speciesName,
+          scan.sizeClass,
+          scan.score.totalScore,
+          namingConfig,
+          {
+            ivAttack: scan.ivAttack,
+            ivDefense: scan.ivDefense,
+            ivHp: scan.ivHp,
+          }
+        ).text
     );
     await copyText(lines.join('\n'));
     setCopiedAll(true);
@@ -291,7 +307,12 @@ export function ShowcaseBoxPanel({
                     scan.speciesName,
                     scan.sizeClass,
                     scan.score.totalScore,
-                    namingConfig
+                    namingConfig,
+                    {
+                      ivAttack: scan.ivAttack,
+                      ivDefense: scan.ivDefense,
+                      ivHp: scan.ivHp,
+                    }
                   );
                   const isCopied = copiedId === scan.id;
                   return (
@@ -383,7 +404,12 @@ export function ShowcaseBoxPanel({
                 scan.speciesName,
                 scan.sizeClass,
                 scan.score.totalScore,
-                namingConfig
+                namingConfig,
+                {
+                  ivAttack: scan.ivAttack,
+                  ivDefense: scan.ivDefense,
+                  ivHp: scan.ivHp,
+                }
               );
               const isCopied = copiedId === scan.id;
               return (

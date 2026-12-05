@@ -6,11 +6,14 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
+import java.security.MessageDigest
 import android.view.Gravity
 import android.webkit.JavascriptInterface
 import android.widget.LinearLayout
@@ -40,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var switchAutoPaste: SwitchCompat
+    private lateinit var switchAppendHexIvs: SwitchCompat
     private lateinit var tvAutoPasteToggleState: TextView
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
@@ -85,9 +89,9 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         val subtitle = TextView(this).apply {
-            text = "100% offline ML Kit OCR + IV bar scanner + single-shot Pokémon GO auto-paste (${catalog.size} species loaded)."
+            text = "${getInstalledBuildSummary()} · Offline ML Kit OCR + IV bar scanner (${catalog.size} species loaded)."
             setTextColor(Color.parseColor("#475569"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(4), 0, dp(18))
         }
         container.addView(title)
@@ -154,7 +158,7 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         }
         val step2Hint = TextView(this).apply {
-            text = "Pastes each unique X####Name string ONLY ONCE when you open Pokémon GO's rename box. Turn off Auto-Paste above anytime for clipboard-only mode."
+            text = "Pastes each unique X####NameHEX string ONLY ONCE when you open Pokémon GO's rename box. Turn off Auto-Paste above anytime for 100% manual clipboard mode."
             setTextColor(Color.parseColor("#64748B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(4), 0, dp(10))
@@ -182,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
         }
         val namingTitle = TextView(this).apply {
-            text = "XXL Nickname Symbol (12-char limit)"
+            text = "Nickname Format & Hex IVs (12-char limit)"
             setTextColor(Color.parseColor("#0F172A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -193,6 +197,33 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(6), 0, dp(10))
         }
+        val hexIvRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val hexIvLabel = TextView(this).apply {
+            text = "Append Hex IVs at end (e.g. 9/14/12 → 9EC)"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+        }
+        switchAppendHexIvs = SwitchCompat(this).apply {
+            isChecked = ShowcaseEngine.loadNamingPreferences(this@MainActivity).appendHexIvs
+            setOnCheckedChangeListener { _, isChecked ->
+                if (!suppressSwitchCallback) {
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(curPrefs.xxlSymbol, isChecked)
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+        }
+        hexIvRow.addView(hexIvLabel)
+        hexIvRow.addView(switchAppendHexIvs)
+
         val symbolRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -214,7 +245,9 @@ class MainActivity : AppCompatActivity() {
                     marginEnd = dp(6)
                 }
                 setOnClickListener {
-                    saveXxlSymbolPreference(sym)
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(sym, curPrefs.appendHexIvs)
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
                     refreshNamingPreview()
                 }
             }
@@ -222,6 +255,7 @@ class MainActivity : AppCompatActivity() {
         }
         namingCard.addView(namingTitle)
         namingCard.addView(tvNamingPreview)
+        namingCard.addView(hexIvRow)
         namingCard.addView(symbolRow)
         container.addView(namingCard)
 
@@ -237,9 +271,9 @@ class MainActivity : AppCompatActivity() {
         refreshStatusLabels()
     }
 
-    private fun saveXxlSymbolPreference(symbol: String) {
+    private fun saveNamingPreferences(symbol: String, appendHexIvs: Boolean) {
         val safeSym = symbol.replace("\\", "\\\\").replace("\"", "\\\"")
-        val json = """{"maxLength":12,"scoreDigits":4,"order":"symbol-score-name","separator":"","lettersOnly":true,"nameCase":"title","symbols":{"XXL":"$safeSym","XL":"","Normal":"","XS":"","XXS":""}}"""
+        val json = """{"maxLength":12,"scoreDigits":4,"order":"symbol-score-name","separator":"","lettersOnly":true,"nameCase":"title","appendHexIvs":$appendHexIvs,"symbols":{"XXL":"$safeSym","XL":"","Normal":"","XS":"","XXS":""}}"""
         getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("naming_config_json", json)
@@ -248,7 +282,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshNamingPreview() {
         val prefs = ShowcaseEngine.loadNamingPreferences(this)
-        val sample = ShowcaseEngine.formatShowcaseNickname("Rowlet", "XXL", 1116, prefs)
+        suppressSwitchCallback = true
+        switchAppendHexIvs.isChecked = prefs.appendHexIvs
+        suppressSwitchCallback = false
+        val sample = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = "Pidgey",
+            sizeClass = "XXL",
+            totalScore = 1077,
+            prefs = prefs,
+            ivAttack = 9,
+            ivDefense = 14,
+            ivHp = 12,
+            includeHexIvs = true
+        )
         tvNamingPreview.text = "Preview: $sample (${sample.length}/12)"
     }
 
@@ -397,6 +443,38 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { onClick() }
         }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledBuildSummary(): String {
+        return try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val pkgInfo = packageManager.getPackageInfo(packageName, flags)
+            val vName = pkgInfo.versionName ?: "1.2.5"
+            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                pkgInfo.versionCode.toLong()
+            }
+            val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                pkgInfo.signatures?.firstOrNull()?.toByteArray()
+            }
+            val keyTag = if (certBytes != null) {
+                val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
+                digest.take(4).joinToString("") { "%02X".format(it) }
+            } else {
+                "LOCAL"
+            }
+            "v$vName (#$vCode · Key $keyTag)"
+        } catch (_: Exception) {
+            "v1.2.5"
+        }
+    }
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(
