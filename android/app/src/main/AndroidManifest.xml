@@ -43,20 +43,5 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
-        <!-- Real-Time Nickname Auto-Paste Accessibility Service (scoped to Pokémon GO) -->
-        <service
-            android:name=".paste.PokeScalePasteAccessibilityService"
-            android:enabled="true"
-            android:exported="false"
-            android:label="@string/accessibility_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
-
     </application>
 </manifest>

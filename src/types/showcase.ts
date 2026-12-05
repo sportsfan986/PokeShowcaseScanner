@@ -150,15 +150,12 @@ export interface LocalScanResult {
 export interface PokeScaleAndroidBridge {
   isNativeApk: () => boolean;
   hasOverlayPermission: () => boolean;
-  isAccessibilityPasteEnabled: () => boolean;
-  isAutoPasteEnabled?: () => boolean;
-  setAutoPasteEnabled?: (enabled: boolean) => void;
   isOverlayRunning: () => boolean;
   openOverlaySettings: () => void;
-  openAccessibilitySettings: () => void;
   syncNamingConfig: (json: string) => void;
   startRealtimeOverlay: () => void;
   stopRealtimeOverlay: () => void;
+  openGithubApkDownload?: () => void;
 }
 
 declare global {

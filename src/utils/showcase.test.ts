@@ -625,7 +625,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.equal(zip.readUInt32LE(eocdOffset), 0x06054b50);
   assert.equal(zip.readUInt16LE(eocdOffset + 8), 2);
 
-  // Verify required native Android Kotlin project & GitHub Actions workflow files exist and implement Android 14 + Auto-Paste
+  // Verify required native Android Kotlin project & GitHub Actions workflow files exist and enforce clean ToS-safe permissions
   const root = process.cwd();
   const manifest = fs.readFileSync(
     path.join(root, 'android/app/src/main/AndroidManifest.xml'),
@@ -633,10 +633,25 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'));
   assert.ok(manifest.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION'));
-  assert.ok(manifest.includes('android.permission.BIND_ACCESSIBILITY_SERVICE'));
+  assert.ok(!manifest.includes('android.permission.BIND_ACCESSIBILITY_SERVICE'));
+  assert.ok(!manifest.includes('AccessibilityService'));
+  assert.ok(!manifest.includes('PokeScalePasteAccessibilityService'));
   assert.ok(!manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES'));
   assert.ok(!manifest.includes('androidx.core.content.FileProvider'));
   assert.ok(!fs.existsSync(path.join(root, 'android/app/src/main/res/xml/file_paths.xml')));
+  assert.ok(
+    !fs.existsSync(
+      path.join(root, 'android/app/src/main/res/xml/accessibility_service_config.xml')
+    )
+  );
+  assert.ok(
+    !fs.existsSync(
+      path.join(
+        root,
+        'android/app/src/main/java/app/pokescale/scanner/paste/PokeScalePasteAccessibilityService.kt'
+      )
+    )
+  );
 
   const githubUpdaterKt = fs.readFileSync(
     path.join(
@@ -661,38 +676,23 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(overlayKt.includes('FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION'));
   assert.ok(overlayKt.includes('registerCallback'));
   assert.ok(overlayKt.includes('TYPE_APPLICATION_OVERLAY'));
+  assert.ok(overlayKt.includes('ClipboardManager'));
+  assert.ok(overlayKt.includes('Copy Nickname'));
+  assert.ok(!overlayKt.includes('PokeScalePasteAccessibilityService'));
+  assert.ok(!overlayKt.includes('AutoPaste'));
 
   assert.ok(overlayKt.includes('onCapturedContentResize'));
   assert.ok(overlayKt.includes('onCapturedContentVisibilityChanged'));
   assert.ok(!overlayKt.includes('maskHud'));
-
-  const pasteKt = fs.readFileSync(
-    path.join(
-      root,
-      'android/app/src/main/java/app/pokescale/scanner/paste/PokeScalePasteAccessibilityService.kt'
-    ),
-    'utf8'
-  );
-  assert.ok(pasteKt.includes('ACTION_SET_TEXT'));
-  assert.ok(pasteKt.includes('ACTION_SET_SELECTION'));
-  assert.ok(pasteKt.includes('ACTION_PASTE'));
-  assert.ok(pasteKt.includes('com.nianticlabs.pokemongo'));
-  assert.ok(pasteKt.includes('hasAutoPastedUniqueName'));
-  assert.ok(pasteKt.includes('markUniqueNameAutoPasted'));
 
   const mainActivityKt = fs.readFileSync(
     path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
     'utf8'
   );
   assert.ok(mainActivityKt.includes('SwitchCompat'));
-  assert.ok(mainActivityKt.includes('Auto-Paste Nickname in Pokémon GO'));
-  assert.ok(mainActivityKt.includes('setAutoPastePreference'));
-
-  const a11yXml = fs.readFileSync(
-    path.join(root, 'android/app/src/main/res/xml/accessibility_service_config.xml'),
-    'utf8'
-  );
-  assert.ok(a11yXml.includes('flagRetrieveInteractiveWindows'));
+  assert.ok(!mainActivityKt.includes('Accessibility'));
+  assert.ok(!mainActivityKt.includes('AutoPaste'));
+  assert.ok(!mainActivityKt.includes('Auto-Paste'));
 
   const showcaseKt = fs.readFileSync(
     path.join(
@@ -703,15 +703,13 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(!showcaseKt.includes('uppercaseChar() +'));
   assert.ok(showcaseKt.includes('candyXlPhraseRegex'));
-  assert.ok(showcaseKt.includes('hasAutoPastedUniqueName'));
-  assert.ok(showcaseKt.includes('markUniqueNameAutoPasted'));
-  assert.ok(showcaseKt.includes('isAutoPasteEnabled'));
-  assert.ok(showcaseKt.includes('setAutoPasteEnabled'));
+  assert.ok(!showcaseKt.includes('hasAutoPastedUniqueName'));
+  assert.ok(!showcaseKt.includes('markUniqueNameAutoPasted'));
+  assert.ok(!showcaseKt.includes('isAutoPasteEnabled'));
+  assert.ok(!showcaseKt.includes('setAutoPasteEnabled'));
   assert.ok(showcaseKt.includes('summaryWholeMeterHeightRegex'));
   assert.ok(showcaseKt.includes('didResetForNewWeight'));
   assert.ok(showcaseKt.includes('canLinkByWeight'));
-  assert.ok(pasteKt.includes('clearCandidateOnNewWeight'));
-  assert.ok(overlayKt.includes('clearCandidateOnNewWeight'));
 
   const appGradle = fs.readFileSync(
     path.join(root, 'android/app/build.gradle.kts'),
@@ -722,7 +720,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.10"'));
+  assert.ok(appGradle.includes('versionName = "1.2.11"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -771,7 +769,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'ivHp',
     'includeHexIvs',
   ]);
-  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, pasteKt, githubUpdaterKt]) {
+  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, githubUpdaterKt]) {
     for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
       const body = callMatch[1];
       for (const namedArg of body.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)) {

@@ -44,7 +44,6 @@ import app.pokescale.scanner.engine.OcrLineBox
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.engine.TwoStepScanLinker
-import app.pokescale.scanner.paste.PokeScalePasteAccessibilityService
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -71,7 +70,7 @@ import kotlin.math.max
  * - Dynamically adapts `VirtualDisplay` + `ImageReader` on `onCapturedContentResize` so single-app
  *   frames have zero letterboxing or aspect-ratio distortion.
  * - Runs 100% offline on-device OCR (Google ML Kit Latin) + label-anchored pixel IV bar scanning (`0-15`).
- * - Links Step 1 (Summary) + Step 2 (Appraisal) in real time and feeds `PokeScalePasteAccessibilityService`.
+ * - Links Step 1 (Summary) + Step 2 (Appraisal) in real time and copies computed nicknames to the system clipboard.
  */
 class PokeScaleOverlayService : Service() {
 
@@ -95,8 +94,7 @@ class PokeScaleOverlayService : Service() {
         fun refreshOverlayPrefsOnMainThread() {
             val svc = activeService ?: return
             svc.mainHandler.post {
-                PokeScalePasteAccessibilityService.syncAutoPastePreference(svc)
-                svc.refreshAutoPasteButtonStyle()
+                svc.forceNextScan = true
             }
         }
     }
@@ -118,8 +116,7 @@ class PokeScaleOverlayService : Service() {
     private var tvScore: TextView? = null
     private var tvMeta: TextView? = null
     private var btnFormOverride: TextView? = null
-    private var btnAutoPasteToggle: TextView? = null
-    private var btnPasteNow: TextView? = null
+    private var btnCopyNow: TextView? = null
 
     private val readerLock = Any()
     private var mediaProjection: MediaProjection? = null
@@ -150,7 +147,6 @@ class PokeScaleOverlayService : Service() {
         super.onCreate()
         activeService = this
         speciesCatalog = ShowcaseEngine.loadSpeciesCatalog(this)
-        PokeScalePasteAccessibilityService.syncAutoPastePreference(this)
         createNotificationChannel()
     }
 
@@ -160,8 +156,7 @@ class PokeScaleOverlayService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_REFRESH_PREFS) {
-            PokeScalePasteAccessibilityService.syncAutoPastePreference(this)
-            refreshAutoPasteButtonStyle()
+            forceNextScan = true
             return START_NOT_STICKY
         }
 
@@ -346,7 +341,6 @@ class PokeScaleOverlayService : Service() {
 
                 if (resetForNewWeight) {
                     lastCopiedNickname = ""
-                    PokeScalePasteAccessibilityService.clearCandidateOnNewWeight()
                     if (resolvedScan == null) {
                         // New weight caught mid-swipe before height settled: clear stale HUD & rescan immediately
                         lastAnalyzedSignature = null
@@ -436,11 +430,9 @@ class PokeScaleOverlayService : Service() {
     private fun onPokemonScanned(scan: ActivePokemonScan) {
         updateFloatingHudUi(scan)
 
-        // Update candidate nickname: arms auto-paste ONLY if this unique name has never been auto-pasted before
+        // Automatically copy newly scanned nickname to the system clipboard (read-only, zero UI injection)
         if (scan.nickname.isNotBlank() && scan.nickname != lastCopiedNickname) {
             lastCopiedNickname = scan.nickname
-            PokeScalePasteAccessibilityService.updateCandidateNickname(this, scan.nickname)
-
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", scan.nickname))
         }
@@ -547,52 +539,39 @@ class PokeScaleOverlayService : Service() {
             }
         }
 
-        // Action Row: Auto-Paste toggle + Paste Now button
+        // Action Row: Full-width Clipboard Copy button (ToS-safe, no input injection)
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val autoPasteBtn = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(6)
-            }
-            setOnClickListener {
-                val nextEnabled = !ShowcaseEngine.isAutoPasteEnabled(this@PokeScaleOverlayService)
-                PokeScalePasteAccessibilityService.setAutoPastePreference(
-                    this@PokeScaleOverlayService,
-                    nextEnabled
-                )
-                refreshAutoPasteButtonStyle()
-            }
-        }
-        val pasteNowBtn = TextView(this).apply {
-            text = "Paste / Copy"
+        val copyNowBtn = TextView(this).apply {
+            text = "Copy Nickname"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(Color.parseColor("#2563EB"))
             }
             setOnClickListener {
-                val pasted = PokeScalePasteAccessibilityService.instance?.pasteIntoFocusedFieldNow() ?: false
-                val nick = PokeScalePasteAccessibilityService.latestNickname
+                val nick = lastCopiedNickname
                 if (nick.isNotBlank()) {
                     val cb = this@PokeScaleOverlayService.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cb?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", nick))
+                    this@apply.text = "Copied ✓"
+                } else {
+                    this@apply.text = "Scan Summary First"
                 }
-                this@apply.text = if (pasted) "Pasted ✓" else "Copied ✓"
-                mainHandler.postDelayed({ this@apply.text = "Paste / Copy" }, 1200L)
+                mainHandler.postDelayed({ this@apply.text = "Copy Nickname" }, 1200L)
             }
         }
-        actionRow.addView(autoPasteBtn)
-        actionRow.addView(pasteNowBtn)
+        actionRow.addView(copyNowBtn)
 
         root.addView(topRow)
         root.addView(mainRow)
@@ -620,30 +599,11 @@ class PokeScaleOverlayService : Service() {
         tvScore = scoreView
         tvMeta = metaView
         btnFormOverride = formOverrideBtn
-        btnAutoPasteToggle = autoPasteBtn
-        btnPasteNow = pasteNowBtn
+        btnCopyNow = copyNowBtn
         overlayRoot = root
         layoutParams = params
 
-        refreshAutoPasteButtonStyle()
         wm.addView(root, params)
-    }
-
-    private fun refreshAutoPasteButtonStyle() {
-        val btn = btnAutoPasteToggle ?: return
-        val a11yReady = PokeScalePasteAccessibilityService.instance != null
-        val active = ShowcaseEngine.isAutoPasteEnabled(this)
-        PokeScalePasteAccessibilityService.autoPasteEnabled = active
-        btn.text = when {
-            !a11yReady -> "Auto-Paste (Enable A11y)"
-            active -> "Auto-Paste: ON (1×)"
-            else -> "Auto-Paste: OFF"
-        }
-        btn.setTextColor(if (active && a11yReady) Color.parseColor("#ECFDF5") else Color.parseColor("#CBD5E1"))
-        btn.background = GradientDrawable().apply {
-            cornerRadius = dp(10).toFloat()
-            setColor(if (active && a11yReady) Color.parseColor("#059669") else Color.parseColor("#1E293B"))
-        }
     }
 
     private fun refreshFormOverrideButton(speciesName: String) {
@@ -674,7 +634,6 @@ class PokeScaleOverlayService : Service() {
                 ""
             }
             tvMeta?.text = "${scan.speciesName}$weightPart · Close for Height"
-            refreshAutoPasteButtonStyle()
             return
         }
 
@@ -694,7 +653,6 @@ class PokeScaleOverlayService : Service() {
             scan.weightKg,
             ivTag
         )
-        refreshAutoPasteButtonStyle()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -763,7 +721,7 @@ class PokeScaleOverlayService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("PokeScale Real-Time Scanner Active")
-            .setContentText("Single-app Pokémon GO scan · Auto-copy & Auto-paste ready")
+            .setContentText("Single-app Pokémon GO scan · Auto-copies nickname to clipboard")
             .setContentIntent(openIntent)
             .addAction(0, "Stop Overlay", stopIntent)
             .setOngoing(true)

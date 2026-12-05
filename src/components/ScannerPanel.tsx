@@ -91,16 +91,13 @@ export function ScannerPanel({
   const [linkState, setLinkState] = useState<LinkedScanState>(INITIAL_LINKED_SCAN_STATE);
   const [autoCopyOnLink, setAutoCopyOnLink] = useState<boolean>(() => {
     try {
-      if (typeof window !== 'undefined' && window.PokeScaleAndroid?.isAutoPasteEnabled) {
-        return window.PokeScaleAndroid.isAutoPasteEnabled();
-      }
-      const saved = localStorage.getItem('pokescale:auto-paste-enabled');
+      const saved = localStorage.getItem('pokescale:auto-copy-enabled');
       return saved === null ? true : saved === 'true';
     } catch {
       return true;
     }
   });
-  const autoPastedUniqueNamesRef = useRef<Set<string>>(new Set());
+  const autoCopiedUniqueNamesRef = useRef<Set<string>>(new Set());
 
   const [speciesQuery, setSpeciesQuery] = useState(input.speciesName);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -316,11 +313,10 @@ export function ScannerPanel({
     };
   }, [scrollQueue, activeQueueIndex, input, namingConfig, isLiveStreaming, linkState]);
 
-  function handleToggleMainAutoPaste(next: boolean) {
+  function handleToggleAutoCopy(next: boolean) {
     setAutoCopyOnLink(next);
     try {
-      localStorage.setItem('pokescale:auto-paste-enabled', String(next));
-      window.PokeScaleAndroid?.setAutoPasteEnabled?.(next);
+      localStorage.setItem('pokescale:auto-copy-enabled', String(next));
     } catch {
       // Ignore storage errors
     }
@@ -340,11 +336,11 @@ export function ScannerPanel({
           ivHp: nextInput.ivHp,
         }
       ).text;
-      if (formatted && !autoPastedUniqueNamesRef.current.has(formatted)) {
+      if (formatted && !autoCopiedUniqueNamesRef.current.has(formatted)) {
         const copiedNick = await onLinkedComplete(nextInput);
         if (copiedNick) {
-          autoPastedUniqueNamesRef.current.add(copiedNick);
-          setScanNotice(`${baseMsg} Auto-copied "${copiedNick}" once.`);
+          autoCopiedUniqueNamesRef.current.add(copiedNick);
+          setScanNotice(`${baseMsg} Auto-copied "${copiedNick}" to clipboard.`);
           return;
         }
       }
@@ -1222,31 +1218,31 @@ export function ScannerPanel({
           </div>
         )}
 
-        {/* Main-App Auto-Paste / Auto-Copy Toggle (Once Per Unique Name) */}
+        {/* Clipboard Auto-Copy Toggle (ToS-Safe, Read-Only) */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs">
           <div className="min-w-0">
-            <span className="font-semibold text-slate-900">Auto-Paste Nickname</span>
+            <span className="font-semibold text-slate-900">Auto-Copy to Clipboard</span>
             <span className="text-slate-500 ml-2">
               {autoCopyOnLink
-                ? `ON · Pastes once per unique name (${
+                ? `ON · Copies linked nickname (${
                     namingConfig.appendHexIvs !== false ? 'X####NameHEX / 4*' : 'X####Name'
-                  })`
-                : 'OFF · Manual copy / paste only'}
+                  }) to clipboard`
+                : 'OFF · Manual copy button only'}
             </span>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={autoCopyOnLink}
-            aria-label="Toggle Auto-Paste Nickname"
-            onClick={() => handleToggleMainAutoPaste(!autoCopyOnLink)}
+            aria-label="Toggle Auto-Copy to Clipboard"
+            onClick={() => handleToggleAutoCopy(!autoCopyOnLink)}
             className={`px-3 py-1.5 min-h-[32px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
               autoCopyOnLink
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                 : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
             }`}
           >
-            {autoCopyOnLink ? 'Auto-Paste: ON (1×)' : 'Auto-Paste: OFF'}
+            {autoCopyOnLink ? 'Auto-Copy: ON' : 'Auto-Copy: OFF'}
           </button>
         </div>
 

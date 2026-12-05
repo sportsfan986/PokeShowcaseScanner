@@ -16,12 +16,12 @@ const GH_WORKFLOW_PATH = path.resolve(__dirname, '.github/workflows/build-androi
 const DISK_CACHE_DIR = path.resolve(__dirname, '.cache');
 const DISK_CACHE_PATH = path.resolve(DISK_CACHE_DIR, 'species-db.json');
 
-const ANDROID_BUILD_README = `# PokeScale Native Android APK (Real-Time Overlay + Auto-Paste)
+const ANDROID_BUILD_README = `# PokeScale Native Android APK (Read-Only Overlay + Clipboard Copy)
 
 This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`) for **PokeScale**:
-- **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL badge, and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry (zero cloud or LLM API calls).
-- **Floating Draggable HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####Name\` and Showcase points directly on top of Pokémon GO, ignores sprite-occluded CP on taller Pokémon, masks occluded right-side Height during Appraisal, links Step 1 + Step 2 via Weight, and immediately discards cached scans whenever a new Weight is detected.
-- **Real-Time Auto-Paste (\`AccessibilityService\`)**: Automatically pastes \`X####Name\` into Pokémon GO's nickname box the instant you tap the rename pencil icon (plus instant clipboard auto-copy).
+- **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL badge, gender icon (\`♂\`/\`♀\`), and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry (zero cloud or LLM API calls).
+- **Floating Draggable HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####NameHEX\` / \`4*\` and Showcase points directly on top of Pokémon GO, ignores sprite-occluded CP on taller Pokémon, masks occluded right-side Height during Appraisal, links Step 1 + Step 2 via Weight, and immediately discards cached scans whenever a new Weight is detected.
+- **ToS-Safe Clipboard Copy Only (Zero Input Injection)**: Automatically copies computed nicknames to your Android system clipboard and provides a 1-tap **Copy Nickname** button on the floating HUD — requests **no** \`AccessibilityService\` and never injects touches or text into Pokémon GO.
 - **Direct GitHub APK Download Link (\`GithubApkUpdater\`)**: Displays a direct HTTPS link (\`github.com/<owner>/<repo>/releases/latest/download/PokeScale.apk\`) plus an optional version check button so you can download updates straight from GitHub without extra install permissions.
 - **1,148 Species & Forms Bundled**: Includes \`app/src/main/assets/speciesSeed.json\` from PokeMiners Game Master, PoGoAPI, and PokéAPI.
 
@@ -46,9 +46,9 @@ This archive contains the complete native Android Kotlin application (\`app.poke
 
 ## First-Run Setup on Your Android Phone
 
-1. Open **PokeScale** and tap **1. Grant Floating Overlay Permission** (enable *Display over other apps*).
-2. *(Recommended)* Tap **2. Enable Real-Time Auto-Paste (Accessibility)** and enable **PokeScale Real-Time Nickname Auto-Paste** so tapping Pokémon GO's rename pencil fills \`X####Name\` automatically without long-pressing.
-3. Tap **Start Real-Time Scanner & Open Pokémon GO**, approve Android's screen-capture prompt, and scroll through your Pokémon!
+1. Open **PokeScale** and tap **Grant Floating Overlay Permission** (enable *Display over other apps*).
+2. Tap **Start Real-Time Scanner & Open Pokémon GO**, approve Android's single-app screen-capture prompt, and scroll through your Pokémon!
+3. Every scanned nickname is copied automatically to your system clipboard — tap Pokémon GO's rename pencil and paste from your keyboard clipboard bar.
 `;
 
 function collectDirectoryEntries(absDir: string, archivePrefix: string): ZipInputEntry[] {
@@ -174,13 +174,6 @@ async function startServer() {
           label: 'PokeScaleOverlayService.kt',
           relPath:
             'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt',
-          language: 'kotlin',
-        },
-        {
-          id: 'paste-service',
-          label: 'PokeScalePasteAccessibilityService.kt',
-          relPath:
-            'android/app/src/main/java/app/pokescale/scanner/paste/PokeScalePasteAccessibilityService.kt',
           language: 'kotlin',
         },
         {

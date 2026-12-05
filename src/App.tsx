@@ -621,7 +621,7 @@ export default function App() {
               {activeTab === 'format' &&
                 'Configure size symbols, zero-padding, segment ordering, and Pokémon GO name length limits.'}
               {activeTab === 'apk' &&
-                'Download the native Kotlin MediaProjection + AccessibilityService auto-paste APK project or build your .apk in the cloud in 90 seconds.'}
+                'Download the native Kotlin MediaProjection overlay APK project (read-only scan + clipboard copy, zero extra permissions) or build in GitHub Actions.'}
             </p>
           </div>
           <PWAInstallButton

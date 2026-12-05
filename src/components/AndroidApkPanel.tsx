@@ -137,27 +137,15 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   const isInsideNativeApk = Boolean(nativeBridge?.isNativeApk?.());
   const [nativeStatusTick, setNativeStatusTick] = useState(0);
 
-  // Interactive Overlay + Auto-Paste Simulator State
+  // Interactive Overlay & Clipboard Copy Simulator State
   const [simRoster, setSimRoster] = useState<SimPokemon[]>(SIM_ROSTER);
   const [simIndex, setSimIndex] = useState(0);
   const [appraisedIds, setAppraisedIds] = useState<Record<string, boolean>>({});
   const [isShowingAppraisal, setIsShowingAppraisal] = useState(false);
-  const [autoPasteEnabled, setAutoPasteEnabled] = useState<boolean>(() => {
-    try {
-      if (typeof window !== 'undefined' && window.PokeScaleAndroid?.isAutoPasteEnabled) {
-        return window.PokeScaleAndroid.isAutoPasteEnabled();
-      }
-      const saved = localStorage.getItem('pokescale:auto-paste-enabled');
-      return saved === null ? true : saved === 'true';
-    } catch {
-      return true;
-    }
-  });
-  const [pastedUniqueNames, setPastedUniqueNames] = useState<Record<string, boolean>>({});
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renameFieldValue, setRenameFieldValue] = useState('');
-  const [autoPasteEventBanner, setAutoPasteEventBanner] = useState<string | null>(null);
-  const [hudPasteFlash, setHudPasteFlash] = useState(false);
+  const [simEventBanner, setSimEventBanner] = useState<string | null>(null);
+  const [hudCopyFlash, setHudCopyFlash] = useState(false);
 
   // Native Source Inspector State
   const [sourceFiles, setSourceFiles] = useState<SourceFileEntry[]>([]);
@@ -267,7 +255,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
           : item
       )
     );
-    setAutoPasteEventBanner(
+    setSimEventBanner(
       `Overrode form to ${nextVariant.name} (kept ${currentMon.input.height.toFixed(2)}m · ${currentMon.input.weight.toFixed(2)}kg)`
     );
   }
@@ -276,7 +264,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
     setSimIndex(nextIdx);
     setIsShowingAppraisal(false);
     setIsRenameModalOpen(false);
-    setAutoPasteEventBanner(null);
+    setSimEventBanner(null);
   }
 
   function handleToggleAppraisal() {
@@ -287,46 +275,25 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
     }
   }
 
-  function toggleAutoPasteSetting(next: boolean) {
-    setAutoPasteEnabled(next);
-    try {
-      localStorage.setItem('pokescale:auto-paste-enabled', String(next));
-      nativeBridge?.setAutoPasteEnabled?.(next);
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
   async function handleOpenRenameModal() {
     setIsRenameModalOpen(true);
-    const targetName = simNickname.text;
-    if (autoPasteEnabled && targetName && !pastedUniqueNames[targetName]) {
-      setPastedUniqueNames((prev) => ({ ...prev, [targetName]: true }));
-      setRenameFieldValue(targetName);
-      await copyToClipboardSafe(targetName);
-      setAutoPasteEventBanner(
-        `Auto-pasted unique name "${targetName}" once (will not auto-paste "${targetName}" again)`
-      );
-    } else if (autoPasteEnabled && targetName && pastedUniqueNames[targetName]) {
-      setRenameFieldValue(currentMon.renamedTo ?? currentMon.input.speciesName);
-      setAutoPasteEventBanner(
-        `Skipped auto-paste — "${targetName}" was already auto-pasted once (tap Paste / Copy on HUD to paste manually)`
+    setRenameFieldValue(currentMon.renamedTo ?? currentMon.input.speciesName);
+    if (simNickname.text) {
+      await copyToClipboardSafe(simNickname.text);
+      setSimEventBanner(
+        `"${simNickname.text}" is ready on your clipboard — paste manually into Pokémon GO's rename field`
       );
     } else {
-      setRenameFieldValue(currentMon.renamedTo ?? currentMon.input.speciesName);
-      setAutoPasteEventBanner(null);
+      setSimEventBanner(null);
     }
   }
 
-  async function handleManualHudPaste() {
+  async function handleCopyHudNickname() {
     if (!simNickname.text) return;
     await copyToClipboardSafe(simNickname.text);
-    if (isRenameModalOpen) {
-      setRenameFieldValue(simNickname.text);
-      setAutoPasteEventBanner(`Injected "${simNickname.text}" via floating HUD Paste button`);
-    }
-    setHudPasteFlash(true);
-    window.setTimeout(() => setHudPasteFlash(false), 1200);
+    setSimEventBanner(`Copied "${simNickname.text}" to system clipboard (read-only, ToS safe)`);
+    setHudCopyFlash(true);
+    window.setTimeout(() => setHudCopyFlash(false), 1200);
   }
 
   function handleConfirmPokemonGoRename() {
@@ -336,7 +303,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
       prev.map((item, idx) => (idx === simIndex ? { ...item, renamedTo: trimmed } : item))
     );
     setIsRenameModalOpen(false);
-    setAutoPasteEventBanner(`Saved Pokémon GO nickname: ${trimmed}`);
+    setSimEventBanner(`Saved Pokémon GO nickname: ${trimmed}`);
   }
 
   function handleDownloadAndroidZip() {
@@ -368,7 +335,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.10');
+      const res = await checkGithubLatestRelease(normalized, '1.2.11');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -385,7 +352,6 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
   void nativeStatusTick;
   const overlayGranted = nativeBridge?.hasOverlayPermission?.() ?? false;
-  const a11yEnabled = nativeBridge?.isAccessibilityPasteEnabled?.() ?? false;
   const overlayRunning = nativeBridge?.isOverlayRunning?.() ?? false;
 
   return (
@@ -418,8 +384,8 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
         </div>
 
         <p className="text-xs text-slate-500">
-          Android 8.0+ (API 26–34) · Offline Google ML Kit OCR · MediaProjection HUD ·
-          Accessibility Auto-Paste
+          Android 8.0+ (API 26–34) · Offline Google ML Kit OCR · Read-Only MediaProjection HUD ·
+          Clipboard Copy Only (ToS Safe)
         </p>
       </div>
 
@@ -437,8 +403,8 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                 <div>
                   <h2 className="text-lg font-bold">PokeScale Native APK Active</h2>
                   <p className="text-xs text-slate-300 mt-0.5">
-                    Overlay Permission: {overlayGranted ? 'Granted' : 'Required'} · Auto-Paste
-                    Accessibility: {a11yEnabled ? 'Enabled' : 'Optional'}
+                    Overlay Permission: {overlayGranted ? 'Granted' : 'Required'} · Passive
+                    Read-Only Scan + System Clipboard Copy
                   </p>
                 </div>
 
@@ -452,33 +418,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }}
                       className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white whitespace-nowrap"
                     >
-                      1. Grant Overlay
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      toggleAutoPasteSetting(!autoPasteEnabled);
-                      window.setTimeout(() => setNativeStatusTick((n) => n + 1), 300);
-                    }}
-                    className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap ${
-                      autoPasteEnabled
-                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-                    }`}
-                  >
-                    Auto-Paste: {autoPasteEnabled ? 'ON (1× per name)' : 'OFF'}
-                  </button>
-                  {!a11yEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        nativeBridge.openAccessibilitySettings();
-                        window.setTimeout(() => setNativeStatusTick((n) => n + 1), 1000);
-                      }}
-                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white whitespace-nowrap"
-                    >
-                      2. Enable Accessibility
+                      Grant Overlay Permission
                     </button>
                   )}
                   <button
@@ -507,7 +447,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
             </section>
           )}
 
-          {/* Top 2-Column Split: Left = Download & 90s Cloud APK Build | Right = Interactive Real-Time Overlay & Auto-Paste Simulator */}
+          {/* Top 2-Column Split: Left = Download & 90s Cloud APK Build | Right = Interactive Real-Time Overlay Simulator */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Download Native Kotlin Project + Build APK in 90s */}
             <section
@@ -516,16 +456,16 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
             >
               <div className="flex flex-col gap-2">
                 <h2 className="text-lg font-bold text-slate-900">
-                  Real-Time Android Overlay &amp; Auto-Paste APK
+                  Real-Time Android Overlay APK (Clipboard-Only · ToS Safe)
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   Native Kotlin Android package (<code className="font-mono text-xs">app.pokescale.scanner</code>)
                   engineered like CalcyIV and PokéGenie: floats over Pokémon GO, scans height,
-                  weight, XXL status, and IV bars live as you swipe, and pastes{' '}
+                  weight, XXL status, gender icon, and IV bars live as you swipe, and copies{' '}
                   <code className="font-mono text-xs font-semibold text-slate-900">
                     {simNickname.text}
                   </code>{' '}
-                  straight into Pokémon GO&apos;s rename box the instant you tap the pencil icon.
+                  to your Android clipboard with zero input injection or extra permissions.
                 </p>
               </div>
 
@@ -549,37 +489,38 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                 </button>
               </div>
 
-              {/* How Native Real-Time Scanning + Auto-Paste Works */}
+              {/* How Native Real-Time Scanning + Clipboard Copy Works */}
               <div className="divide-y divide-slate-100">
                 <div className="pb-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    01. Live MediaProjection + Regional, Type, Move &amp; Evolve Matching (Zero AI)
+                    01. Live MediaProjection + Regional, Gender, Type &amp; Evolve Matching (Zero AI)
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Captures 720p single-app frames via bundled offline Google ML Kit OCR, auto-detects
-                    regional &amp; size forms using <code className="font-mono">TYPE</code> badges,
-                    STAB move types, regional <code className="font-mono">EVOLVE</code> costs, and
-                    Pumpkaboo/XXL ceilings, plus a 1-tap <strong>Form Override</strong> button right
-                    on the floating HUD and <strong>Manual / What-If</strong> tab.
+                    regional, gender-branching (<code className="font-mono">♂</code>/
+                    <code className="font-mono">♀</code>), &amp; size forms using{' '}
+                    <code className="font-mono">TYPE</code> badges, STAB move types,{' '}
+                    <code className="font-mono">EVOLVE</code> costs, and Pumpkaboo/XXL ceilings,
+                    plus a 1-tap <strong>Form Override</strong> button right on the floating HUD.
                   </p>
                 </div>
 
                 <div className="py-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    02. Hex IVs + 4* Hundo Suffix (X1178Vulp4*) &amp; Optional Auto-Paste
+                    02. Hex IVs + 4* Hundo Suffix (X1178Vulp4*) &amp; ToS-Safe Clipboard Copy
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Appends uppercase hex IVs (<code className="font-mono">0–F</code>) once
                     Appraisal links — and automatically marks <code className="font-mono">15/15/15</code>{' '}
                     hundos as <code className="font-mono">4*</code> at the end instead of{' '}
-                    <code className="font-mono">FFF</code>. Includes an optional 1× Accessibility
-                    auto-paste toggle.
+                    <code className="font-mono">FFF</code>. Copies exclusively to the Android
+                    system clipboard with zero UI automation or game interaction.
                   </p>
                 </div>
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.10)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.11)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -597,8 +538,8 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.10</code>, preserving Overlay &amp;
-                      Accessibility permissions across every update.
+                      <code className="font-mono">v1.2.11</code>, preserving Floating Overlay
+                      permission across every update.
                     </li>
                     <li>
                       <strong>Local Android Studio / CLI:</strong> Open the{' '}
@@ -696,7 +637,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.10`
+                        ? `Newer than v1.2.11`
                         : 'Matches latest Release'}
                     </span>
                   </div>
@@ -704,18 +645,18 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
               </form>
             </section>
 
-            {/* Right Column: Interactive Real-Time Floating Bubble + Auto-Paste Simulator */}
+            {/* Right Column: Interactive Real-Time Floating Bubble + Clipboard Copy Simulator */}
             <section
-              aria-label="Interactive Real-Time Android Overlay and Auto-Paste Simulator"
+              aria-label="Interactive Real-Time Android Overlay Simulator"
               className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-4"
             >
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Interactive Overlay &amp; Auto-Paste Preview
+                  Interactive Overlay &amp; Clipboard Copy Preview
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Test how the native Android floating bubble links Summary + Appraisal and
-                  auto-fills Pokémon GO&apos;s nickname box using your active naming format.
+                  Test how the native Android floating bubble links Summary + Appraisal and copies
+                  your formatted nickname to the clipboard for safe manual pasting in Pokémon GO.
                 </p>
               </div>
 
@@ -778,30 +719,18 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => toggleAutoPasteSetting(!autoPasteEnabled)}
-                      className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                        autoPasteEnabled
-                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                          : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-                      }`}
+                      onClick={() => void handleCopyHudNickname()}
+                      className="w-full min-h-[38px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >
-                      Auto-Paste: {autoPasteEnabled ? 'ON (1×)' : 'OFF'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleManualHudPaste()}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                    >
-                      {hudPasteFlash ? (
+                      {hudCopyFlash ? (
                         <>
                           <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          Pasted ✓
+                          Copied ✓
                         </>
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          Paste / Copy
+                          Copy Nickname
                         </>
                       )}
                     </button>
@@ -909,15 +838,24 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     </div>
                   )}
 
-                  {/* Pokémon GO Nickname EditText Modal (auto-filled by AccessibilityService) */}
+                  {/* Pokémon GO Nickname EditText Modal (manual clipboard paste — no UI injection) */}
                   {isRenameModalOpen && (
                     <div className="rounded-xl bg-slate-900 text-white p-3.5 flex flex-col gap-2.5">
-                      <label
-                        htmlFor="sim-pogo-nickname-input"
-                        className="text-xs font-semibold text-slate-300"
-                      >
-                        Pokémon GO Nickname Input (android.widget.EditText)
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="sim-pogo-nickname-input"
+                          className="text-xs font-semibold text-slate-300"
+                        >
+                          Pokémon GO Nickname Input
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setRenameFieldValue(simNickname.text)}
+                          className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-sky-300 transition-colors"
+                        >
+                          Paste from Clipboard
+                        </button>
+                      </div>
                       <input
                         id="sim-pogo-nickname-input"
                         type="text"
@@ -990,13 +928,13 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                   </div>
                 </div>
 
-                {autoPasteEventBanner && (
+                {simEventBanner && (
                   <div
                     role="status"
                     className="rounded-xl bg-emerald-950/90 px-3 py-2 text-xs text-emerald-200 flex items-center gap-2"
                   >
                     <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-                    <span>{autoPasteEventBanner}</span>
+                    <span>{simEventBanner}</span>
                   </div>
                 )}
               </div>

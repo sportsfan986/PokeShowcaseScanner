@@ -270,59 +270,6 @@ object ShowcaseEngine {
         }
     }
 
-    private val pastedNamesLock = Any()
-    private var memoryPastedNames: LinkedHashSet<String>? = null
-
-    fun isAutoPasteEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-        return prefs.getBoolean("auto_paste_enabled", true)
-    }
-
-    fun setAutoPasteEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("auto_paste_enabled", enabled)
-            .apply()
-    }
-
-    private fun getOrLoadPastedNames(context: Context): LinkedHashSet<String> {
-        memoryPastedNames?.let { return it }
-        val prefs = context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-        val raw = prefs.getString("auto_pasted_unique_names", "").orEmpty()
-        val loaded = LinkedHashSet<String>()
-        if (raw.isNotBlank()) {
-            for (item in raw.split("\n")) {
-                val trimmed = item.trim()
-                if (trimmed.isNotEmpty()) loaded.add(trimmed)
-            }
-        }
-        memoryPastedNames = loaded
-        return loaded
-    }
-
-    fun hasAutoPastedUniqueName(context: Context, nickname: String): Boolean {
-        if (nickname.isBlank()) return true
-        synchronized(pastedNamesLock) {
-            return getOrLoadPastedNames(context).contains(nickname)
-        }
-    }
-
-    fun markUniqueNameAutoPasted(context: Context, nickname: String) {
-        if (nickname.isBlank()) return
-        synchronized(pastedNamesLock) {
-            val set = getOrLoadPastedNames(context)
-            if (!set.add(nickname)) return
-            while (set.size > 500) {
-                val first = set.iterator().next()
-                set.remove(first)
-            }
-            context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .putString("auto_pasted_unique_names", set.joinToString("\n"))
-                .apply()
-        }
-    }
-
     /**
      * Exact Pokémon GO PokéStop Showcase Score using Game Master XXL ceiling multiplier k:
      *   Score = round( 800 * (h / baseH) / k + 150 * (w / baseW) / (k + 0.5) + 50 * (IVSum / 45) + B_XXL )
