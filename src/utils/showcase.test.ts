@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { POKEMON_SPECIES, findSpeciesByName } from '../data/pokemonSpecies';
+import {
+  POKEMON_SPECIES,
+  findSpeciesByName,
+  formatFormVariantLabel,
+  getFormVariantsForSpecies,
+} from '../data/pokemonSpecies';
 import type { NamingConfig, ScanInput } from '../types/showcase';
 import {
   analyzeAppraisalBarsFromImageData,
@@ -21,6 +26,13 @@ import {
   inferSizeClassFromRatio,
   validateScanInput,
 } from './showcase';
+import {
+  compareSemverStrings,
+  evaluateGithubReleaseJson,
+  isTrustedGithubDownloadUrl,
+  normalizeGithubRepoSlug,
+  parseReleaseTagMetadata,
+} from './githubReleaseUpdater';
 
 test('bundled open-source species database contains all 1,025 National Dex species plus regional/size forms', () => {
   assert.ok(POKEMON_SPECIES.length >= 1100);
@@ -619,6 +631,30 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'));
   assert.ok(manifest.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION'));
   assert.ok(manifest.includes('android.permission.BIND_ACCESSIBILITY_SERVICE'));
+  assert.ok(manifest.includes('android.permission.REQUEST_INSTALL_PACKAGES'));
+  assert.ok(manifest.includes('androidx.core.content.FileProvider'));
+  assert.ok(manifest.includes('${applicationId}.fileprovider'));
+
+  const filePathsXml = fs.readFileSync(
+    path.join(root, 'android/app/src/main/res/xml/file_paths.xml'),
+    'utf8'
+  );
+  assert.ok(filePathsXml.includes('name="apk_updates"'));
+  assert.ok(filePathsXml.includes('path="updates/"'));
+
+  const githubUpdaterKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/update/GithubApkUpdater.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(githubUpdaterKt.includes('checkLatestRelease'));
+  assert.ok(githubUpdaterKt.includes('downloadReleaseApk'));
+  assert.ok(githubUpdaterKt.includes('launchPackageInstaller'));
+  assert.ok(githubUpdaterKt.includes('pendingDownloadedApk'));
+  assert.ok(githubUpdaterKt.includes('ACTION_MANAGE_UNKNOWN_APP_SOURCES'));
+  assert.ok(githubUpdaterKt.includes('application/vnd.android.package-archive'));
 
   const overlayKt = fs.readFileSync(
     path.join(
@@ -691,18 +727,29 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.6"'));
+  assert.ok(appGradle.includes('versionName = "1.2.8"'));
+  assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
   assert.ok(!appGradle.includes('signingConfigs.getByName("debug")'));
   assert.ok(showcaseKt.includes('formatIvHexSuffix'));
+  assert.ok(showcaseKt.includes('return "4*"'));
+  assert.ok(showcaseKt.includes('getFormVariants'));
+  assert.ok(showcaseKt.includes('cycleFormOverride'));
+  assert.ok(showcaseKt.includes('inferMoveTypesFromText'));
   assert.ok(showcaseKt.includes('rankBestCandidateInCandyFamily'));
   assert.ok(showcaseKt.includes('megaEnergyLineRegex'));
   assert.ok(showcaseKt.includes('activeMegaSpeciesHint'));
   assert.ok(showcaseKt.includes('cand.xxlMaxRatio * 1.06'));
   assert.ok(showcaseKt.includes('caughtBannerSpeciesRegex'));
+  assert.ok(overlayKt.includes('btnFormOverride'));
+  assert.ok(overlayKt.includes('cycleFormOverride'));
+  assert.ok(mainActivityKt.includes('refreshManualFormOverrideChips'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
+  assert.ok(mainActivityKt.includes('buildGithubUpdateCard'));
+  assert.ok(mainActivityKt.includes('performGithubUpdateCheck'));
+  assert.ok(mainActivityKt.includes('performDownloadAndInstallUpdate'));
   assert.ok(mainActivityKt.includes('Manual / What-If'));
   assert.ok(mainActivityKt.includes('AutoCompleteTextView'));
   assert.ok(mainActivityKt.includes('recalculateManualWhatIf'));
@@ -720,7 +767,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'ivHp',
     'includeHexIvs',
   ]);
-  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, pasteKt]) {
+  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, pasteKt, githubUpdaterKt]) {
     for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
       const body = callMatch[1];
       for (const namedArg of body.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)) {
@@ -741,6 +788,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('github.repository_owner'));
   assert.ok(!workflow.includes('github.repository_id'));
   assert.ok(workflow.includes('POKE_VERSION_CODE'));
+  assert.ok(workflow.includes('POKE_GITHUB_REPO'));
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
@@ -1421,7 +1469,8 @@ test('Custom-named Pokémon disambiguation via CANDY family + EVOLVE cost + type
 test('Hex IV nickname formatting & custom-named Pidgey Appraisal caught-banner link produce exact X1077Pidg9EC', () => {
   assert.equal(formatIvHexSuffix(9, 14, 12), '9EC');
   assert.equal(formatIvHexSuffix(3, 2, 7), '327');
-  assert.equal(formatIvHexSuffix(15, 15, 15), 'FFF');
+  assert.equal(formatIvHexSuffix(15, 15, 15), '4*');
+  assert.equal(formatIvHexSuffix(14, 15, 15), 'EFF');
   assert.equal(formatIvHexSuffix(0, 10, 15), '0AF');
 
   // Step 1 Summary on custom-named Pidgey (0.49m, 3.05kg, XXL, PIDGEY CANDY + PIDGEOT MEGA ENERGY + EVOLVE 12)
@@ -1635,7 +1684,264 @@ test('Custom-named Mega-capable Pidgeot (Screenshot_20261205-060844.png) ignores
   assert.equal(linkedNick.length, 12);
 });
 
+test('15/15/15 (100%) IVs append 4* instead of FFF and re-scanning X1178Pidge4* resolves Pidgeot cleanly', () => {
+  const hundoPidgeotNick = formatShowcaseNickname(
+    'Pidgeot',
+    'XXL',
+    1178,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(hundoPidgeotNick.ivPart, '4*');
+  assert.equal(hundoPidgeotNick.namePart, 'Pidge'); // 2-char 4* leaves 5 chars for species!
+  assert.equal(hundoPidgeotNick.text, 'X1178Pidge4*');
+  assert.equal(hundoPidgeotNick.length, 12);
 
+  const hundoEeveeNick = formatShowcaseNickname(
+    'Eevee',
+    'Normal',
+    512,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(hundoEeveeNick.text, '0512Eevee4*');
 
+  // Re-scanning a Pokémon already renamed with 4* at the end still strips 4* and resolves Pidgeot
+  const rescannedHundoPidgeot = parsePokemonScreenshotText(
+    `CP 2,407
+     X1178Pidge4*
+     169 / 169 HP
+     68.10kg   XXL 2.62m
+     WEIGHT   NORMAL / FLYING   TALLEST
+     8,008 PIDGEY CANDY   1,090 PIDGEOT MEGA ENERGY
+     POWER UP   15,000
+     MEGA
+     EVOLVE   100`,
+    POKEMON_SPECIES
+  );
+  assert.equal(rescannedHundoPidgeot.speciesName, 'Pidgeot');
+});
 
+test('Multi-signal regional & size form auto-detection differentiates same-size regionals, move fallbacks, regional evolutions, and Pumpkaboo sizes', () => {
+  // 1. Default-named Vulpix (identical 0.6m / 9.9kg base stats): ICE vs FIRE center type
+  const defaultAlolanVulpix = parsePokemonScreenshotText(
+    `CP 480
+     Vulpix
+     64 / 64 HP
+     14.8kg   XXL 0.92m
+     WEIGHT   ICE   HEIGHT
+     650 VULPIX CANDY
+     POWER UP   3,000   3
+     EVOLVE   50
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(defaultAlolanVulpix.speciesName, 'Vulpix (Alolan)');
+
+  const defaultKantoVulpix = parsePokemonScreenshotText(
+    `CP 480
+     Vulpix
+     64 / 64 HP
+     14.8kg   XXL 0.92m
+     WEIGHT   FIRE   HEIGHT
+     650 VULPIX CANDY
+     POWER UP   3,000   3
+     EVOLVE   50
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(defaultKantoVulpix.speciesName, 'Vulpix');
+
+  // 2. Fallback to STAB Move Types when OCR misses the small center Type text
+  const moveFallbackAlolanVulpix = parsePokemonScreenshotText(
+    `CP 480
+     Vulpix
+     64 / 64 HP
+     14.8kg   XXL 0.92m
+     WEIGHT      HEIGHT
+     650 VULPIX CANDY
+     POWER UP   3,000   3
+     EVOLVE   50
+     GYMS & RAIDS   TRAINER BATTLES
+     Powder Snow   10
+     Weather Ball   55`,
+    POKEMON_SPECIES
+  );
+  assert.equal(moveFallbackAlolanVulpix.speciesName, 'Vulpix (Alolan)');
+
+  // 3. OCR pipe/I separator on dual-type regional ("POISON | GROUND" -> Wooper (Paldean))
+  const paldeanWooper = parsePokemonScreenshotText(
+    `CP 310
+     Wooper
+     78 / 78 HP
+     13.2kg   XXL 0.66m
+     WEIGHT   POISON | GROUND   HEIGHT
+     900 WOOPER CANDY
+     POWER UP   2,500   2
+     EVOLVE   50`,
+    POKEMON_SPECIES
+  );
+  assert.equal(paldeanWooper.speciesName, 'Wooper (Paldean)');
+
+  // 4. Regional Evolution Candy Cost separator: Galarian Farfetch'd has EVOLVE 50, Kanto Farfetch'd has none
+  const galarianFarfetchd = parsePokemonScreenshotText(
+    `CP 912
+     Farfetch'd
+     95 / 95 HP
+     48.0kg   XXL 1.28m
+     WEIGHT      HEIGHT
+     320 FARFETCH'D CANDY
+     POWER UP   4,000   4
+     EVOLVE   50
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(galarianFarfetchd.speciesName, "Farfetch'd (Galarian)");
+
+  // 5. Pumpkaboo (#710) exact Pokémon GO badge-to-form mapping (XXL -> Super, XL -> Large, XS -> Small, unbadged -> Average)
+  const superPumpkaboo = parsePokemonScreenshotText(
+    `CP 795
+     Pumpkaboo
+     94 / 94 HP
+     14.8kg   XXL 0.78m
+     WEIGHT   GHOST / GRASS   TALLEST
+     1,200 PUMPKABOO CANDY
+     POWER UP   4,000   4
+     EVOLVE   200`,
+    POKEMON_SPECIES
+  );
+  assert.equal(superPumpkaboo.speciesName, 'Pumpkaboo (Super)');
+
+  const largePumpkaboo = parsePokemonScreenshotText(
+    `CP 690
+     Pumpkaboo
+     84 / 84 HP
+     7.5kg   XL 0.50m
+     WEIGHT   GHOST / GRASS   HEIGHT
+     1,200 PUMPKABOO CANDY
+     EVOLVE   200`,
+    POKEMON_SPECIES
+  );
+  assert.equal(largePumpkaboo.speciesName, 'Pumpkaboo (Large)');
+
+  const smallPumpkaboo = parsePokemonScreenshotText(
+    `CP 540
+     Pumpkaboo
+     70 / 70 HP
+     3.4kg   XS 0.30m
+     WEIGHT   GHOST / GRASS   HEIGHT
+     1,200 PUMPKABOO CANDY
+     EVOLVE   200`,
+    POKEMON_SPECIES
+  );
+  assert.equal(smallPumpkaboo.speciesName, 'Pumpkaboo (Small)');
+
+  // 6. Form Override variant helper lists
+  assert.deepEqual(
+    getFormVariantsForSpecies('Vulpix', POKEMON_SPECIES).map((s) => formatFormVariantLabel(s.name)),
+    ['Base', 'Alolan']
+  );
+  assert.deepEqual(
+    getFormVariantsForSpecies('Meowth (Galarian)', POKEMON_SPECIES).map((s) =>
+      formatFormVariantLabel(s.name)
+    ),
+    ['Base', 'Alolan', 'Galarian']
+  );
+  assert.deepEqual(
+    getFormVariantsForSpecies('Pumpkaboo', POKEMON_SPECIES).map((s) =>
+      formatFormVariantLabel(s.name)
+    ),
+    ['Small', 'Average', 'Large', 'Super']
+  );
+});
+
+test('githubReleaseUpdater normalizes repo inputs, enforces HTTPS GitHub download hosts, and compares versionCode / semver accurately', () => {
+  assert.equal(normalizeGithubRepoSlug('sportsfan986/pokescale'), 'sportsfan986/pokescale');
+  assert.equal(
+    normalizeGithubRepoSlug('https://github.com/sportsfan986/pokescale/releases/latest'),
+    'sportsfan986/pokescale'
+  );
+  assert.equal(
+    normalizeGithubRepoSlug('git@github.com:sportsfan986/pokescale.git'),
+    'sportsfan986/pokescale'
+  );
+  assert.equal(normalizeGithubRepoSlug(''), '');
+  assert.equal(normalizeGithubRepoSlug('not-a-valid-slug'), '');
+
+  assert.equal(
+    isTrustedGithubDownloadUrl(
+      'https://github.com/sportsfan986/pokescale/releases/download/v1.2.8-b179650000/PokeScale.apk'
+    ),
+    true
+  );
+  assert.equal(
+    isTrustedGithubDownloadUrl(
+      'https://objects.githubusercontent.com/github-production-release-asset/PokeScale.apk'
+    ),
+    true
+  );
+  assert.equal(
+    isTrustedGithubDownloadUrl('http://github.com/sportsfan986/pokescale/PokeScale.apk'),
+    false
+  );
+  assert.equal(isTrustedGithubDownloadUrl('https://evil-example.com/PokeScale.apk'), false);
+
+  const meta = parseReleaseTagMetadata('v1.2.8-b179650000', 'PokeScale Android v1.2.8');
+  assert.equal(meta.versionName, '1.2.8');
+  assert.equal(meta.versionCode, 179650000);
+
+  assert.equal(compareSemverStrings('1.2.9', '1.2.8'), 1);
+  assert.equal(compareSemverStrings('1.2.8', '1.2.8'), 0);
+  assert.equal(compareSemverStrings('1.2.7', '1.2.8'), -1);
+
+  const sampleReleasePayload = {
+    tag_name: 'v1.2.8-b179650000',
+    name: 'PokeScale Android v1.2.8 (Build 179650000)',
+    body: 'Added in-app GitHub auto-update check and 1-tap APK installer.',
+    html_url: 'https://github.com/sportsfan986/pokescale/releases/tag/v1.2.8-b179650000',
+    published_at: '2026-12-05T13:30:00Z',
+    assets: [
+      {
+        name: 'PokeScale-v1.2.8-b179650000.apk',
+        browser_download_url:
+          'https://github.com/sportsfan986/pokescale/releases/download/v1.2.8-b179650000/PokeScale-v1.2.8-b179650000.apk',
+        size: 8421376,
+      },
+      {
+        name: 'PokeScale.apk',
+        browser_download_url:
+          'https://github.com/sportsfan986/pokescale/releases/download/v1.2.8-b179650000/PokeScale.apk',
+        size: 8421376,
+      },
+    ],
+  };
+
+  // Update detected when remote versionCode is newer even on same semver
+  const newerBuildCheck = evaluateGithubReleaseJson(
+    'sportsfan986/pokescale',
+    sampleReleasePayload,
+    '1.2.8',
+    179640000
+  );
+  assert.equal(newerBuildCheck.isUpdateAvailable, true);
+  assert.equal(newerBuildCheck.apkFileName, 'PokeScale.apk');
+  assert.equal(newerBuildCheck.remoteVersionCode, 179650000);
+
+  // Up-to-date when installed versionCode matches remote versionCode
+  const upToDateCheck = evaluateGithubReleaseJson(
+    'sportsfan986/pokescale',
+    sampleReleasePayload,
+    '1.2.8',
+    179650000
+  );
+  assert.equal(upToDateCheck.isUpdateAvailable, false);
+
+  // Semver fallback when installedVersionCode is omitted (e.g. web release checker)
+  const semverNewerCheck = evaluateGithubReleaseJson(
+    'sportsfan986/pokescale',
+    sampleReleasePayload,
+    '1.2.7'
+  );
+  assert.equal(semverNewerCheck.isUpdateAvailable, true);
+});
 

@@ -348,9 +348,9 @@ function extractEvolutionSignal(text: string): EvolutionSignal {
 }
 
 function extractObservedTypes(text: string): string[] {
-  const upperSlice = text.split(/\b(?:STARDUST|POWER\s+UP|GYMS\s*&\s*RAIDS)\b/i)[0];
+  const upperSlice = text.split(/\b(?:STARDUST|POWER\s+UP|GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i)[0];
   const dualRe = new RegExp(
-    `\\b(${POKEMON_TYPES_PATTERN})\\s*\\/\\s*(${POKEMON_TYPES_PATTERN})\\b`,
+    `\\b(${POKEMON_TYPES_PATTERN})\\s*(?:\\/|\\||[Il1·•])\\s*(${POKEMON_TYPES_PATTERN})\\b`,
     'i'
   );
   const dualMatch = dualRe.exec(upperSlice);
@@ -360,9 +360,21 @@ function extractObservedTypes(text: string): string[] {
     return t1 === t2 ? [t1] : [t1, t2];
   }
 
+  // Adjacent dual types on same line when OCR dropped the slash ("ICE FAIRY", "DARK NORMAL")
+  const spaceDualRe = new RegExp(
+    `\\b(${POKEMON_TYPES_PATTERN})\\s{1,6}(${POKEMON_TYPES_PATTERN})\\b`,
+    'i'
+  );
+  const spaceDualMatch = spaceDualRe.exec(upperSlice);
+  if (spaceDualMatch) {
+    const t1 = spaceDualMatch[1].toLowerCase();
+    const t2 = spaceDualMatch[2].toLowerCase();
+    return t1 === t2 ? [t1] : [t1, t2];
+  }
+
   // Single-type center badge sits on the WEIGHT / HEIGHT row or immediately between them
   const singleNearLabelsRe = new RegExp(
-    `(?:WEIGHT|HEAVIEST|LIGHTEST)\\s+(${POKEMON_TYPES_PATTERN})\\b|\\b(${POKEMON_TYPES_PATTERN})\\s+(?:HEIGHT|TALLEST|SHORTEST)`,
+    `(?:WEIGHT|HEAVIEST|LIGHTEST)[\\s\\n]+(${POKEMON_TYPES_PATTERN})\\b|\\b(${POKEMON_TYPES_PATTERN})[\\s\\n]+(?:HEIGHT|TALLEST|SHORTEST)`,
     'i'
   );
   const nearMatch = singleNearLabelsRe.exec(upperSlice);
@@ -370,13 +382,103 @@ function extractObservedTypes(text: string): string[] {
     return [(nearMatch[1] || nearMatch[2]).toLowerCase()];
   }
 
+  const standaloneTypes: string[] = [];
   for (const rawLine of upperSlice.split('\n')) {
     const clean = rawLine.trim().toLowerCase();
-    if (POKEMON_TYPES_SET.has(clean)) {
-      return [clean];
+    if (POKEMON_TYPES_SET.has(clean) && !standaloneTypes.includes(clean)) {
+      standaloneTypes.push(clean);
+      if (standaloneTypes.length === 2) break;
     }
   }
-  return [];
+  return standaloneTypes;
+}
+
+const SIGNATURE_MOVE_TYPE_PATTERNS: Array<{ type: string; pattern: RegExp }> = [
+  {
+    type: 'ice',
+    pattern:
+      /\b(?:POWDER\s+SNOW|ICE\s+SHARD|ICE\s+FANG|FROST\s+BREATH|AVALANCHE|ICY\s+WIND|ICE\s+BEAM|BLIZZARD|FREEZE[- ]DRY|AURORA\s+BEAM|ICICLE\s+SPEAR|TRIPLE\s+AXEL|GLACIATE)\b/i,
+  },
+  {
+    type: 'fire',
+    pattern:
+      /\b(?:EMBER|FIRE\s+SPIN|FIRE\s+FANG|INCINERATE|FLAMETHROWER|FIRE\s+BLAST|OVERHEAT|FLAME\s+CHARGE|MYSTICAL\s+FIRE|HEAT\s+WAVE|BLAST\s+BURN|FUSION\s+FLARE|BLAZE\s+KICK|MAGMA\s+STORM)\b/i,
+  },
+  {
+    type: 'steel',
+    pattern:
+      /\b(?:METAL\s+CLAW|BULLET\s+PUNCH|IRON\s+TAIL|STEEL\s+WING|METAL\s+SOUND|IRON\s+HEAD|GYRO\s+BALL|FLASH\s+CANNON|HEAVY\s+SLAM|METEOR\s+MASH|MAGNET\s+BOMB|MIRROR\s+SHOT|DOOM\s+DESIRE|SUNSTEEL\s+STRIKE)\b/i,
+  },
+  {
+    type: 'dark',
+    pattern:
+      /\b(?:SNARL|FEINT\s+ATTACK|SUCKER\s+PUNCH|FOUL\s+PLAY|DARK\s+PULSE|OBSTRUCT|NIGHT\s+SLASH|PAYBACK|CRUNCH|BRUTAL\s+SWING|THROAT\s+CHOP|DARKEST\s+LARIAT)\b/i,
+  },
+  {
+    type: 'poison',
+    pattern:
+      /\b(?:POISON\s+JAB|POISON\s+STING|ACID|SLUDGE\s+WAVE|SLUDGE\s+BOMB|GUNK\s+SHOT|POISON\s+FANG|ACID\s+SPRAY|CROSS\s+POISON)\b/i,
+  },
+  {
+    type: 'water',
+    pattern:
+      /\b(?:WATER\s+GUN|WATERFALL|BUBBLE|SPLASH|HYDRO\s+PUMP|SURF|SCALD|AQUA\s+TAIL|AQUA\s+JET|MUDDY\s+WATER|LIQUIDATION|RAZOR\s+SHELL|HYDRO\s+CANNON|ORIGIN\s+PULSE)\b/i,
+  },
+  {
+    type: 'psychic',
+    pattern:
+      /\b(?:CONFUSION|PSYCHO\s+CUT|EXTRASENSORY|ZEN\s+HEADBUTT|PSYBEAM|PSYCHIC|PSYSHOCK|FUTURE\s+SIGHT|SYNCHRONOISE|PSYSTRIKE|LUSTER\s+PURGE|MIST\s+BALL)\b/i,
+  },
+  {
+    type: 'fighting',
+    pattern:
+      /\b(?:COUNTER|LOW\s+KICK|ROCK\s+SMASH|DOUBLE\s+KICK|KARATE\s+CHOP|FORCE\s+PALM|CLOSE\s+COMBAT|CROSS\s+CHOP|DYNAMIC\s+PUNCH|SUPERPOWER|AURA\s+SPHERE|SACRED\s+SWORD|FLYING\s+PRESS)\b/i,
+  },
+  {
+    type: 'ghost',
+    pattern:
+      /\b(?:SHADOW\s+CLAW|HEX|ASTONISH|LICK|SHADOW\s+BALL|OMINOUS\s+WIND|POLTERGEIST|SHADOW\s+PUNCH|SHADOW\s+BONE|NIGHT\s+SHADE|MOONGEIST\s+BEAM)\b/i,
+  },
+  {
+    type: 'electric',
+    pattern:
+      /\b(?:VOLT\s+SWITCH|THUNDER\s+SHOCK|SPARK|CHARGE\s+BEAM|THUNDER\s+FANG|WILD\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\s+CANNON|FUSION\s+BOLT)\b/i,
+  },
+  {
+    type: 'grass',
+    pattern:
+      /\b(?:VINE\s+WHIP|RAZOR\s+LEAF|BULLET\s+SEED|MAGICAL\s+LEAF|LEAFAGE|SEED\s+BOMB|ENERGY\s+BALL|SOLAR\s+BEAM|LEAF\s+BLADE|GRASS\s+KNOT|FRENZY\s+PLANT|TRAILBLAZE)\b/i,
+  },
+  {
+    type: 'dragon',
+    pattern:
+      /\b(?:DRAGON\s+TAIL|DRAGON\s+BREATH|DRAGON\s+CLAW|OUTRAGE|DRACO\s+METEOR|BREAKING\s+SWIPE|DRAGON\s+HAMMER|DRAGON\s+PULSE|ROAR\s+OF\s+TIME|SPACIAL\s+REND)\b/i,
+  },
+  {
+    type: 'fairy',
+    pattern:
+      /\b(?:CHARM|FAIRY\s+WIND|GEOMANCY|DAZZLING\s+GLEAM|PLAY\s+ROUGH|MOONBLAST|DISARMING\s+VOICE|STRANGE\s+STEAM)\b/i,
+  },
+  {
+    type: 'rock',
+    pattern:
+      /\b(?:ROCK\s+THROW|SMACK\s+DOWN|ROLLOUT|ROCK\s+SLIDE|STONE\s+EDGE|ROCK\s+BLAST|POWER\s+GEM|METEOR\s+BEAM|ROCK\s+WRECKER)\b/i,
+  },
+  {
+    type: 'ground',
+    pattern:
+      /\b(?:MUD[- ]SLAP|MUD\s+SHOT|SAND\s+ATTACK|EARTHQUAKE|DRILL\s+RUN|EARTH\s+POWER|BULLDOZE|SAND\s+TOMB|HIGH\s+HORSEPOWER|PRECIPICE\s+BLADES|SCORCHING\s+SANDS)\b/i,
+  },
+];
+
+function inferMoveTypesFromText(text: string): string[] {
+  const hits: string[] = [];
+  for (const entry of SIGNATURE_MOVE_TYPE_PATTERNS) {
+    if (entry.pattern.test(text)) {
+      hits.push(entry.type);
+    }
+  }
+  return hits;
 }
 
 function extractCandyFamilyMembers(text: string, catalog: PokemonSpecies[]): PokemonSpecies[] {
@@ -430,13 +532,15 @@ function extractCustomNicknameHints(lines: string[]): string[] {
     if (/\b(?:CP|HP|WEIGHT|HEIGHT|STARDUST|CANDY|POWER|EVOLVE|SHOWCASE)\b/i.test(line)) {
       continue;
     }
-    const compact = line.replace(/[^A-Za-z0-9]/g, '');
-    if (compact.length < 4 || compact.length > 14) continue;
-    // Strip leading Showcase prefix like "X1055" and trailing hex IVs/digits like "327" or "9EC"
-    const stripped = compact
+    const preCompact = line.replace(/[^A-Za-z0-9*★]/g, '');
+    if (preCompact.length < 4 || preCompact.length > 15) continue;
+    // Strip leading Showcase prefix like "X1055" and trailing "4*" hundo mark or 3-char hex IVs like "327" / "9EC"
+    const stripped = preCompact
       .replace(/^[A-Za-z]?\d{3,5}/, '')
-      .replace(/[0-9A-Fa-f]{3}$/, '')
+      .replace(/(?:4[*★xX]|[0-9A-Fa-f]{3})$/, '')
+      .replace(/[^A-Za-z0-9]/g, '')
       .replace(/\d+$/, '');
+    const compact = preCompact.replace(/[^A-Za-z0-9]/g, '');
     const alphaChunks = compact.match(/[A-Za-z]{3,}/g) ?? [];
     for (const chunk of [stripped, ...alphaChunks]) {
       const lower = chunk.toLowerCase();
@@ -455,7 +559,9 @@ function rankBestCandidateInCandyFamily(
   rawHeight: number,
   weight: number,
   explicitSize: SizeClass | null,
-  nicknameHints: string[]
+  nicknameHints: string[],
+  inferredMoveTypes: string[] = [],
+  upperCardText = ''
 ): PokemonSpecies | undefined {
   if (family.length === 0) return undefined;
   if (family.length === 1) return family[0];
@@ -477,7 +583,35 @@ function rankBestCandidateInCandyFamily(
   for (const sp of family) {
     let score = 0;
 
-    // 1. Evolution candy cost & Evolve button presence
+    // 0. Explicit form/region keyword on card or tag (e.g. "Alolan", "Galarian", "Hisuian", "Paldean", "Origin")
+    const formMatch = /\(([^)]+)\)/.exec(sp.name);
+    const formLabel = formMatch ? formMatch[1].trim().toLowerCase() : '';
+    if (
+      formLabel.length >= 4 &&
+      upperCardText &&
+      new RegExp(`\\b${formLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(upperCardText)
+    ) {
+      score += 70;
+    }
+
+    // 0b. Exact Pokémon GO Pumpkaboo (#710) & Gourgeist (#711) size-variety rules
+    const isPumpkabooOrGourgeist = sp.dexNumber === 710 || sp.dexNumber === 711;
+    if (isPumpkabooOrGourgeist) {
+      if (!formLabel) {
+        // Prefer explicit named variety (Small/Average/Large/Super) over bare duplicate alias
+        score -= 4;
+      } else if (explicitSize === 'XXL') {
+        score += formLabel === 'super' ? 65 : -35;
+      } else if (explicitSize === 'XL') {
+        score += formLabel === 'large' ? 65 : -30;
+      } else if (explicitSize === 'XS' || explicitSize === 'XXS') {
+        score += formLabel === 'small' ? 65 : -30;
+      } else if (rawHeight > 0 && explicitSize === null) {
+        score += formLabel === 'average' ? 18 : 0;
+      }
+    }
+
+    // 1. Evolution candy cost & Evolve button presence (also separates Galarian Farfetch'd/Corsola/Mr. Mime/Linoone & Hisuian Qwilfish!)
     const spCost = sp.evolveCandyCost ?? null;
     const spPurifiedCost = sp.evolveCandyCostPurified ?? null;
     if (evoSignal.evolveCandyCost !== null) {
@@ -502,16 +636,24 @@ function rankBestCandidateInCandyFamily(
       score += 60;
     }
 
-    // 2. Observed Pokémon types (disambiguates regional forms like Alolan Vulpix ICE vs FIRE, Eeveelutions, Kakuna vs Butterfree, etc.)
-    if (observedTypes.length > 0 && sp.types.length > 0) {
-      const spTypes = sp.types.map((t) => t.toLowerCase());
+    // 2. Observed Pokémon types (disambiguates 100% of Alolan/Galarian/Hisuian/Paldean forms!)
+    const spTypes = sp.types.map((t) => t.toLowerCase());
+    if (observedTypes.length > 0 && spTypes.length > 0) {
       const matchedCount = observedTypes.filter((t) => spTypes.includes(t)).length;
       if (matchedCount === observedTypes.length && spTypes.length === observedTypes.length) {
-        score += 50;
+        score += 55;
       } else if (matchedCount > 0) {
         score += 12 - 15 * Math.abs(spTypes.length - matchedCount);
       } else {
         score -= 60;
+      }
+    } else if (inferredMoveTypes.length > 0 && spTypes.length > 0) {
+      // 2b. Fast/Charged Move STAB type fallback when small center type label was missed by OCR
+      const moveTypeMatches = inferredMoveTypes.filter((t) => spTypes.includes(t)).length;
+      if (moveTypeMatches > 0) {
+        score += 26 * moveTypeMatches;
+      } else {
+        score -= 14;
       }
     }
 
@@ -519,25 +661,27 @@ function rankBestCandidateInCandyFamily(
     if (rawHeight > 0 && sp.baseHeight > 0) {
       const hRatio = rawHeight / sp.baseHeight;
       const kMax = sp.xxlMaxRatio ?? 1.75;
-      const logErr = Math.abs(Math.log(Math.max(0.05, hRatio) / expectedRatio));
+      const targetRatio = isPumpkabooOrGourgeist ? Math.min(kMax, 0.96) : expectedRatio;
+      const logErr = Math.abs(Math.log(Math.max(0.05, hRatio) / targetRatio));
       const ceilingPenalty = hRatio > kMax * 1.06 ? 42 : 0;
       const outOfBoundsPenalty = hRatio < 0.32 || hRatio > 2.45 ? 35 : 0;
       score += Math.max(-65, 24 - logErr * 28 - ceilingPenalty - outOfBoundsPenalty);
     }
     if (weight > 0 && sp.baseWeight > 0) {
       const wRatio = weight / sp.baseWeight;
-      const logErr = Math.abs(Math.log(Math.max(0.05, wRatio) / expectedRatio));
+      const targetWRatio = isPumpkabooOrGourgeist ? 1.0 : expectedRatio;
+      const logErr = Math.abs(Math.log(Math.max(0.05, wRatio) / targetWRatio));
       const outOfBoundsPenalty = wRatio < 0.15 || wRatio > 3.1 ? 25 : 0;
       score += Math.max(-35, 16 - logErr * 18 - outOfBoundsPenalty);
     }
 
-    // 4. Custom nickname prefix hint (e.g. "X1055Weed327" -> "weed" matches "Weedle")
+    // 4. Custom nickname prefix hint (e.g. "X1055Weed327" -> "weed" matches "Weedle", "X1178Pidge4*" -> "pidge")
     const baseLower = spBaseClean.replace(/[^a-z]/g, '');
     if (nicknameHints.some((h) => baseLower.startsWith(h) || (h.length >= 4 && baseLower.includes(h)))) {
       score += 25;
     }
 
-    // Mild tie-breaker preferring canonical base form over obscure size subforms when dimensions aren't visible
+    // Mild tie-breaker preferring canonical base form when all type, evolve, and size signals are tied
     if (!sp.name.includes('(')) {
       score += 1.5;
     }
@@ -686,12 +830,17 @@ export function parsePokemonScreenshotText(
   }
 
   //    5c. Custom-Named Pokémon Resolver: narrow down exact species & evolution stage via
-  //        "<NAME> CANDY" family + "EVOLVE <cost>" dataset + observed Pokémon types + height/weight + custom-name prefix!
+  //        "<NAME> CANDY" family + "EVOLVE <cost>" dataset + observed Pokémon types + move types + height/weight + custom-name prefix!
+  const evoSignal = extractEvolutionSignal(unitText);
+  const observedTypes = extractObservedTypes(unitText);
+  const inferredMoveTypes = observedTypes.length === 0 ? inferMoveTypesFromText(unitText) : [];
+  const upperCardSlice = candyAndEnergyStrippedText.split(
+    /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i
+  )[0];
+
   if (!matchedSpecies) {
     const candyFamily = extractCandyFamilyMembers(unitText, catalog);
     if (candyFamily.length > 0) {
-      const evoSignal = extractEvolutionSignal(unitText);
-      const observedTypes = extractObservedTypes(unitText);
       const nicknameHints = extractCustomNicknameHints(lines);
       matchedSpecies = rankBestCandidateInCandyFamily(
         candyFamily,
@@ -700,13 +849,15 @@ export function parsePokemonScreenshotText(
         rawHeight,
         weight,
         explicitSize,
-        nicknameHints
+        nicknameHints,
+        inferredMoveTypes,
+        upperCardSlice
       );
     }
   }
 
   //    5d. Fuzzy token fallback if OCR slightly garbled a 1-digit typo (e.g. "Sn0rlax", "Drag0nite") —
-  //        strictly skip multi-digit custom nicknames like "X1055Weed327" or "X1077Pidg9EC"!
+  //        strictly skip multi-digit custom nicknames like "X1055Weed327", "X1077Pidg9EC", or "Pidgeot4*"!
   if (!matchedSpecies) {
     const stopWords = new Set([
       'weight',
@@ -728,13 +879,13 @@ export function parsePokemonScreenshotText(
       'mighty',
       'lucky',
     ]);
-    const upperLines = candyAndEnergyStrippedText
-      .split(/\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i)[0]
+    const upperLines = upperCardSlice
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
     const candidateTokens = upperLines
       .flatMap((line) => line.split(/\s+/))
+      .filter((rawTok) => !/4[*★]$/i.test(rawTok))
       .map((tok) => tok.replace(/[^A-Za-z0-9'.-]/g, ''))
       .filter((tok) => {
         if (tok.length < 4) return false;
@@ -760,8 +911,9 @@ export function parsePokemonScreenshotText(
     }
   }
 
-  // Disambiguate tall regional/size forms (e.g. "Exeggutor" 18m/720kg -> "Exeggutor (Alolan)")
-  if (matchedSpecies && (rawHeight > 0 || weight > 0)) {
+  // Disambiguate ALL regional, size, and battle forms (e.g. Vulpix ICE -> Alolan, Farfetch'd EVOLVE 50 -> Galarian,
+  // Pumpkaboo XXL -> Super, Exeggutor 18m -> Alolan, Dialga 7m -> Origin) using Types + Move Types + Evolve Cost + Dimensions!
+  if (matchedSpecies) {
     const baseName = matchedSpecies.name.split(' (')[0].trim().toLowerCase();
     const siblings = catalog.filter(
       (s) =>
@@ -770,47 +922,28 @@ export function parsePokemonScreenshotText(
     );
     const hasExplicitParenFormInText =
       matchedSpecies.name.includes('(') && lowerText.includes(matchedSpecies.name.toLowerCase());
-    if (siblings.length > 1 && !hasExplicitParenFormInText) {
-      const expectedRatio =
-        explicitSize === 'XXL'
-          ? 1.62
-          : explicitSize === 'XL'
-          ? 1.35
-          : explicitSize === 'XS'
-          ? 0.65
-          : explicitSize === 'XXS'
-          ? 0.48
-          : 1.0;
-      const initialHRatio =
-        rawHeight > 0 ? rawHeight / Math.max(0.05, matchedSpecies.baseHeight) : expectedRatio;
-      const initialWRatio =
-        weight > 0 ? weight / Math.max(0.05, matchedSpecies.baseWeight) : expectedRatio;
-      const isPumpkabooFamily = matchedSpecies.dexNumber === 710 || matchedSpecies.dexNumber === 711;
-      const initialPlausible =
-        !isPumpkabooFamily &&
-        initialHRatio >= expectedRatio * 0.68 &&
-        initialHRatio <= (explicitSize === 'XXL' ? 2.25 : expectedRatio * 1.32) &&
-        initialWRatio >= 0.25 &&
-        initialWRatio <= 2.95;
-
-      if (!initialPlausible) {
-        let bestSib = matchedSpecies;
-        let bestErr = Infinity;
-        for (const sib of siblings) {
-          const hRatio = rawHeight > 0 ? rawHeight / Math.max(0.05, sib.baseHeight) : expectedRatio;
-          const hPenalty = rawHeight > 0 && (hRatio < 0.35 || hRatio > 2.45) ? 4 : 0;
-          const hErr =
-            rawHeight > 0 ? Math.abs(Math.log(Math.max(0.05, hRatio) / expectedRatio)) + hPenalty : 0;
-          const wRatio = weight > 0 ? weight / Math.max(0.05, sib.baseWeight) : expectedRatio;
-          const wErr =
-            weight > 0 ? Math.abs(Math.log(Math.max(0.05, wRatio) / expectedRatio)) * 0.65 : 0;
-          if (hErr + wErr < bestErr) {
-            bestErr = hErr + wErr;
-            bestSib = sib;
-          }
-        }
-        matchedSpecies = bestSib;
-      }
+    const hasAnyFormSignal =
+      rawHeight > 0 ||
+      weight > 0 ||
+      observedTypes.length > 0 ||
+      inferredMoveTypes.length > 0 ||
+      evoSignal.evolveCandyCost !== null ||
+      evoSignal.hasEvolveButton ||
+      evoSignal.confirmedNoEvolveButton ||
+      explicitSize !== null;
+    if (siblings.length > 1 && !hasExplicitParenFormInText && hasAnyFormSignal) {
+      matchedSpecies =
+        rankBestCandidateInCandyFamily(
+          siblings,
+          evoSignal,
+          observedTypes,
+          rawHeight,
+          weight,
+          explicitSize,
+          [],
+          inferredMoveTypes,
+          upperCardSlice
+        ) ?? matchedSpecies;
     }
   }
 

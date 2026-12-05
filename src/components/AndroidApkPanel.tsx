@@ -9,9 +9,20 @@ import {
   ExternalLink,
   Pencil,
   Play,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import {
+  POKEMON_SPECIES,
+  formatFormVariantLabel,
+  getFormVariantsForSpecies,
+} from '../data/pokemonSpecies';
 import type { NamingConfig, ScanInput } from '../types/showcase';
+import {
+  type GithubReleaseCheckResult,
+  checkGithubLatestRelease,
+  normalizeGithubRepoSlug,
+} from '../utils/githubReleaseUpdater';
 import { calculateShowcaseScore, formatShowcaseNickname } from '../utils/showcase';
 import { FormulaGuidePanel } from './FormulaGuidePanel';
 
@@ -83,6 +94,22 @@ const SIM_ROSTER: SimPokemon[] = [
       ivHp: 15,
     },
   },
+  {
+    id: 'sim-vulpix-alolan',
+    cp: 883,
+    input: {
+      speciesName: 'Vulpix (Alolan)',
+      baseHeight: 0.6,
+      baseWeight: 9.9,
+      xxlMaxRatio: 1.55,
+      height: 0.93,
+      weight: 20.2,
+      sizeClass: 'XXL',
+      ivAttack: 15,
+      ivDefense: 15,
+      ivHp: 15,
+    },
+  },
 ];
 
 async function copyToClipboardSafe(text: string): Promise<void> {
@@ -135,6 +162,18 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   const [selectedFileId, setSelectedFileId] = useState<string>('overlay-service');
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+
+  // GitHub Releases Update Checker State
+  const [githubRepoInput, setGithubRepoInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('pokescale:github-repo') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [checkingRelease, setCheckingRelease] = useState(false);
+  const [releaseCheckError, setReleaseCheckError] = useState<string | null>(null);
+  const [releaseResult, setReleaseResult] = useState<GithubReleaseCheckResult | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -198,6 +237,38 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
       isCurrentLinked,
     ]
   );
+
+  const simFormVariants = useMemo(
+    () => getFormVariantsForSpecies(currentMon.input.speciesName, POKEMON_SPECIES),
+    [currentMon.input.speciesName]
+  );
+
+  function handleCycleSimForm() {
+    if (simFormVariants.length <= 1) return;
+    const curIdx = simFormVariants.findIndex(
+      (v) => v.name.toLowerCase() === currentMon.input.speciesName.toLowerCase()
+    );
+    const nextVariant = simFormVariants[(curIdx >= 0 ? curIdx + 1 : 0) % simFormVariants.length];
+    setSimRoster((prev) =>
+      prev.map((item, idx) =>
+        idx === simIndex
+          ? {
+              ...item,
+              input: {
+                ...item.input,
+                speciesName: nextVariant.name,
+                baseHeight: nextVariant.baseHeight,
+                baseWeight: nextVariant.baseWeight,
+                xxlMaxRatio: nextVariant.xxlMaxRatio,
+              },
+            }
+          : item
+      )
+    );
+    setAutoPasteEventBanner(
+      `Overrode form to ${nextVariant.name} (kept ${currentMon.input.height.toFixed(2)}m · ${currentMon.input.weight.toFixed(2)}kg)`
+    );
+  }
 
   function handleSelectPokemonIndex(nextIdx: number) {
     setSimIndex(nextIdx);
@@ -275,6 +346,36 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
     link.click();
     document.body.removeChild(link);
     window.setTimeout(() => setDownloadingZip(false), 1200);
+  }
+
+  async function handleCheckGithubRelease(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setReleaseCheckError(null);
+    const normalized = normalizeGithubRepoSlug(githubRepoInput);
+    if (!normalized) {
+      setReleaseResult(null);
+      setReleaseCheckError('Enter your GitHub repository in "owner/repo" format (e.g. sportsfan986/pokescale).');
+      return;
+    }
+    setGithubRepoInput(normalized);
+    try {
+      localStorage.setItem('pokescale:github-repo', normalized);
+    } catch {
+      // Ignore storage errors
+    }
+
+    setCheckingRelease(true);
+    try {
+      const res = await checkGithubLatestRelease(normalized, '1.2.8');
+      setReleaseResult(res);
+    } catch (err) {
+      setReleaseResult(null);
+      setReleaseCheckError(
+        err instanceof Error ? err.message : 'Unable to check GitHub Releases right now.'
+      );
+    } finally {
+      setCheckingRelease(false);
+    }
   }
 
   const activeSourceFile =
@@ -450,50 +551,51 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
               <div className="divide-y divide-slate-100">
                 <div className="pb-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    01. Live MediaProjection + Candy, Evolve &amp; Mega Matching (Zero AI Calls)
+                    01. Live MediaProjection + Regional, Type, Move &amp; Evolve Matching (Zero AI)
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Captures 720p single-app frames via bundled offline Google ML Kit OCR, resolves
-                    custom-named Pokémon using <code className="font-mono">CANDY</code> family +{' '}
-                    <code className="font-mono">EVOLVE</code> cost + Game Master XXL ceilings
-                    (ignoring 2-line <code className="font-mono">MEGA EVOLVE</code> buttons), masks
-                    Appraisal height, and includes a built-in <strong>Manual / What-If</strong>{' '}
-                    calculator tab.
+                    Captures 720p single-app frames via bundled offline Google ML Kit OCR, auto-detects
+                    regional &amp; size forms using <code className="font-mono">TYPE</code> badges,
+                    STAB move types, regional <code className="font-mono">EVOLVE</code> costs, and
+                    Pumpkaboo/XXL ceilings, plus a 1-tap <strong>Form Override</strong> button right
+                    on the floating HUD and <strong>Manual / What-If</strong> tab.
                   </p>
                 </div>
 
                 <div className="py-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    02. Hex IV Suffix (X1084PidgEFF) + Optional Auto-Paste Toggle
+                    02. Hex IVs + 4* Hundo Suffix (X1178Vulp4*) &amp; Optional Auto-Paste
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Appends uppercase hex IVs (<code className="font-mono">0–F</code>) once
-                    Appraisal links. Auto-copies to clipboard by default, with an optional{' '}
-                    <code className="font-mono">com.nianticlabs.pokemongo</code> Accessibility
-                    auto-paste toggle (1× per unique name) that can be turned OFF anytime for
-                    100% manual clipboard pasting.
+                    Appraisal links — and automatically marks <code className="font-mono">15/15/15</code>{' '}
+                    hundos as <code className="font-mono">4*</code> at the end instead of{' '}
+                    <code className="font-mono">FFF</code>. Includes an optional 1× Accessibility
+                    auto-paste toggle.
                   </p>
                 </div>
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Cross-Repo In-Place APK Updates (v1.2.6 Account-Wide Signing)
+                    03. Built-In GitHub Auto-Updater &amp; In-Place APK Installer (v1.2.8)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
-                      <strong>Seamless in-place Update over v1.2.5:</strong>{' '}
-                      <code className="font-mono">v1.2.6</code> uses the exact same GitHub
-                      account-derived certificate (<code className="font-mono">repository_owner</code>)
-                      plus a higher UTC timestamp <code className="font-mono">versionCode</code>, so
-                      tapping <code className="font-mono">PokeScale.apk</code> updates{' '}
-                      <code className="font-mono">v1.2.5</code> directly in place without
-                      uninstalling.
+                      <strong>Automatic startup check + 1-tap in-app install:</strong> Because
+                      PokeScale is sideloaded outside Google Play, Android allows checking{' '}
+                      <code className="font-mono">releases/latest</code> on startup, downloading{' '}
+                      <code className="font-mono">PokeScale.apk</code> directly inside the app, and
+                      opening Android&apos;s native 1-tap <strong>Update</strong> prompt via{' '}
+                      <code className="font-mono">REQUEST_INSTALL_PACKAGES</code> +{' '}
+                      <code className="font-mono">FileProvider</code>.
                     </li>
                     <li>
-                      <strong>Keeps Overlay &amp; Accessibility permissions intact:</strong> Only
-                      devices still on <code className="font-mono">v1.2.4</code> or older need a
-                      one-time switch; from <code className="font-mono">v1.2.5</code> onward, even
-                      brand-new GitHub repo exports update in place.
+                      <strong>Zero-config repo baking:</strong> GitHub Actions automatically stamps{' '}
+                      <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
+                      UTC <code className="font-mono">versionCode</code> + your{' '}
+                      <code className="font-mono">repository_owner</code> signing certificate into{' '}
+                      <code className="font-mono">v1.2.8</code>, preserving Overlay &amp;
+                      Accessibility permissions across every update.
                     </li>
                     <li>
                       <strong>Local Android Studio / CLI:</strong> Open the{' '}
@@ -503,6 +605,97 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                   </ol>
                 </div>
               </div>
+
+              {/* Live GitHub Release Update Checker */}
+              <form
+                onSubmit={(e) => void handleCheckGithubRelease(e)}
+                aria-label="GitHub Release Update Checker"
+                className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 flex flex-col gap-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900">
+                      Check Latest GitHub Release APK
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Mirrors the native Android <code className="font-mono">GithubApkUpdater</code>{' '}
+                      card — enter your <code className="font-mono">owner/repo</code> to verify or
+                      grab the latest signed build.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <label htmlFor="github-repo-slug-input" className="sr-only">
+                    GitHub Repository (owner/repo)
+                  </label>
+                  <input
+                    id="github-repo-slug-input"
+                    type="text"
+                    value={githubRepoInput}
+                    onChange={(e) => setGithubRepoInput(e.target.value)}
+                    placeholder="owner/repo (e.g. sportsfan986/pokescale)"
+                    className="flex-1 min-h-[40px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={checkingRelease}
+                    className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${checkingRelease ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {checkingRelease ? 'Checking…' : 'Check Updates'}
+                  </button>
+                </div>
+
+                {releaseCheckError && (
+                  <p role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    {releaseCheckError}
+                  </p>
+                )}
+
+                {releaseResult && (
+                  <div className="rounded-lg bg-white border border-slate-200 p-3 flex flex-col gap-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 font-mono">
+                        {releaseResult.tagName || `v${releaseResult.remoteVersionName}`}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          releaseResult.isUpdateAvailable ? 'text-emerald-700' : 'text-slate-600'
+                        }`}
+                      >
+                        {releaseResult.isUpdateAvailable
+                          ? `Newer than v1.2.8`
+                          : 'Matches latest Release'}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 line-clamp-2">{releaseResult.releaseTitle}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {releaseResult.apkDownloadUrl && (
+                        <a
+                          href={releaseResult.apkDownloadUrl}
+                          className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          Download {releaseResult.apkFileName ?? 'PokeScale.apk'}
+                        </a>
+                      )}
+                      <a
+                        href={releaseResult.htmlUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        Release Notes
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </form>
             </section>
 
             {/* Right Column: Interactive Real-Time Floating Bubble + Auto-Paste Simulator */}
@@ -564,6 +757,17 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       ? `IVs ${currentMon.input.ivAttack}/${currentMon.input.ivDefense}/${currentMon.input.ivHp}`
                       : 'Est IVs'}
                   </div>
+
+                  {simFormVariants.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleCycleSimForm}
+                      data-testid="sim-hud-form-override"
+                      className="w-full min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-600/80 text-[11px] font-semibold text-sky-300 transition-colors"
+                    >
+                      Form: {formatFormVariantLabel(currentMon.input.speciesName)} ↻ (Tap to switch)
+                    </button>
+                  )}
 
                   <div className="flex items-center gap-2 pt-1">
                     <button

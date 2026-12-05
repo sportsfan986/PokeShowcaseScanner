@@ -70,6 +70,56 @@ export function findSpeciesByName(
   return undefined;
 }
 
+/**
+ * Returns all distinct regional, size, or battle form variants sharing the same species/Dex number
+ * (e.g. Vulpix -> [Vulpix, Vulpix (Alolan)], Pumpkaboo -> [Small, Average, Large, Super]).
+ */
+export function getFormVariantsForSpecies(
+  speciesName: string,
+  catalog: PokemonSpecies[] = POKEMON_SPECIES
+): PokemonSpecies[] {
+  const baseName = speciesName.split(' (')[0].trim().toLowerCase();
+  if (!baseName) return [];
+
+  const matched =
+    catalog.find((s) => s.name.toLowerCase() === speciesName.trim().toLowerCase()) ??
+    catalog.find((s) => s.name.split(' (')[0].trim().toLowerCase() === baseName);
+
+  const siblings = catalog.filter((s) =>
+    matched
+      ? s.dexNumber === matched.dexNumber ||
+        s.name.split(' (')[0].trim().toLowerCase() === baseName
+      : s.name.split(' (')[0].trim().toLowerCase() === baseName
+  );
+  if (siblings.length <= 1) return siblings;
+
+  // For Pumpkaboo (#710), Gourgeist (#711), and Zygarde (#718), drop the redundant bare alias
+  // when explicit named size/percentage forms (Small/Average/Large/Super or 10%/50%/Complete) are present.
+  const dex = matched?.dexNumber ?? siblings[0].dexNumber;
+  if (
+    (dex === 710 || dex === 711 || dex === 718) &&
+    siblings.some((s) => s.name.includes('('))
+  ) {
+    const namedOnly = siblings.filter((s) => s.name.includes('('));
+    if (dex === 710 || dex === 711) {
+      const sizeOrder = ['small', 'average', 'large', 'super'];
+      return [...namedOnly].sort((a, b) => {
+        const fa = formatFormVariantLabel(a.name).toLowerCase();
+        const fb = formatFormVariantLabel(b.name).toLowerCase();
+        return sizeOrder.indexOf(fa) - sizeOrder.indexOf(fb);
+      });
+    }
+    return namedOnly;
+  }
+
+  return siblings;
+}
+
+export function formatFormVariantLabel(speciesName: string): string {
+  const match = /\(([^)]+)\)/.exec(speciesName);
+  return match ? match[1].trim() : 'Base';
+}
+
 export const SAMPLE_SCAN_PRESETS: SampleScanPreset[] = [
   {
     id: 'sample-jigglypuff-xxl',

@@ -22,6 +22,7 @@ This archive contains the complete native Android Kotlin application (\`app.poke
 - **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL badge, and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry (zero cloud or LLM API calls).
 - **Floating Draggable HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####Name\` and Showcase points directly on top of Pokémon GO, ignores sprite-occluded CP on taller Pokémon, masks occluded right-side Height during Appraisal, links Step 1 + Step 2 via Weight, and immediately discards cached scans whenever a new Weight is detected.
 - **Real-Time Auto-Paste (\`AccessibilityService\`)**: Automatically pastes \`X####Name\` into Pokémon GO's nickname box the instant you tap the rename pencil icon (plus instant clipboard auto-copy).
+- **In-App GitHub Releases Auto-Updater (\`GithubApkUpdater\`)**: Automatically checks your GitHub repo's latest Release on startup, streams \`PokeScale.apk\` over HTTPS with a live progress bar, and launches Android's native 1-tap Package Installer to update in place without uninstalling.
 - **1,148 Species & Forms Bundled**: Includes \`app/src/main/assets/speciesSeed.json\` from PokeMiners Game Master, PoGoAPI, and PokéAPI.
 
 ---
@@ -192,6 +193,12 @@ async function startServer() {
           id: 'iv-bar-scanner',
           label: 'AppraisalBarScanner.kt',
           relPath: 'android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'github-updater',
+          label: 'GithubApkUpdater.kt',
+          relPath: 'android/app/src/main/java/app/pokescale/scanner/update/GithubApkUpdater.kt',
           language: 'kotlin',
         },
         {

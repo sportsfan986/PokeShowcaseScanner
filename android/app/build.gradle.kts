@@ -12,13 +12,17 @@ android {
     // strictly higher versionCode so Android Package Installer always offers an in-place "Update".
     val autoVersionCode = System.getenv("POKE_VERSION_CODE")?.toIntOrNull()
         ?: ((System.currentTimeMillis() / 10_000L).toInt())
+    val safeGithubRepo = (System.getenv("POKE_GITHUB_REPO") ?: "")
+        .trim()
+        .replace(Regex("[^A-Za-z0-9_./-]"), "")
 
     defaultConfig {
         applicationId = "app.pokescale.scanner"
         minSdk = 26
         targetSdk = 34
         versionCode = autoVersionCode
-        versionName = "1.2.6"
+        versionName = "1.2.8"
+        resValue("string", "default_github_repo", safeGithubRepo)
     }
 
     val releaseKeystoreFile = file("pokescale-release.keystore")

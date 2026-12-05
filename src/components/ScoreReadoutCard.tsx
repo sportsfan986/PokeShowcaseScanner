@@ -323,7 +323,9 @@ export function ScoreReadoutCard({
             <span>
               Symbol ({nickname.symbolPart.length}) · Score ({nickname.scorePart.length}) · Name (
               {nickname.namePart.length})
-              {nickname.ivPart.length > 0 ? ` · Hex IVs (${nickname.ivPart.length})` : ''}
+              {nickname.ivPart.length > 0
+                ? ` · ${nickname.ivPart === '4*' ? '4* IVs' : 'Hex IVs'} (${nickname.ivPart.length})`
+                : ''}
             </span>
             {nickname.isTruncated && (
               <span className="text-slate-600 font-medium">

@@ -329,11 +329,57 @@ object ShowcaseEngine {
     }
 
     fun formatIvHexSuffix(ivAttack: Int, ivDefense: Int, ivHp: Int): String {
+        val atk = ivAttack.coerceIn(0, 15)
+        val def = ivDefense.coerceIn(0, 15)
+        val hp = ivHp.coerceIn(0, 15)
+        if (atk == 15 && def == 15 && hp == 15) {
+            return "4*"
+        }
         val hexChars = "0123456789ABCDEF"
-        val a = hexChars[ivAttack.coerceIn(0, 15)]
-        val d = hexChars[ivDefense.coerceIn(0, 15)]
-        val h = hexChars[ivHp.coerceIn(0, 15)]
+        val a = hexChars[atk]
+        val d = hexChars[def]
+        val h = hexChars[hp]
         return "$a$d$h"
+    }
+
+    fun getFormVariants(
+        catalog: List<PokemonSpeciesEntry>,
+        speciesName: String
+    ): List<PokemonSpeciesEntry> {
+        val baseName = speciesName.substringBefore(" (").trim().lowercase(Locale.US)
+        if (baseName.isEmpty()) return emptyList()
+        val matched = catalog.firstOrNull { it.name.equals(speciesName.trim(), ignoreCase = true) }
+            ?: catalog.firstOrNull { it.baseSpeciesName.lowercase(Locale.US) == baseName }
+        val siblings = catalog.filter { sp ->
+            if (matched != null) {
+                sp.dexNumber == matched.dexNumber || sp.baseSpeciesName.lowercase(Locale.US) == baseName
+            } else {
+                sp.baseSpeciesName.lowercase(Locale.US) == baseName
+            }
+        }
+        if (siblings.size <= 1) return siblings
+        val dex = matched?.dexNumber ?: siblings.first().dexNumber
+        if ((dex == 710 || dex == 711 || dex == 718) && siblings.any { it.name.contains("(") }) {
+            val namedOnly = siblings.filter { it.name.contains("(") }
+            if (dex == 710 || dex == 711) {
+                val sizeOrder = listOf("small", "average", "large", "super")
+                return namedOnly.sortedBy {
+                    sizeOrder.indexOf(formatFormChipLabel(it.name).lowercase(Locale.US))
+                }
+            }
+            return namedOnly
+        }
+        return siblings
+    }
+
+    fun formatFormChipLabel(speciesName: String): String {
+        val openIdx = speciesName.indexOf('(')
+        val closeIdx = speciesName.indexOf(')', openIdx + 1)
+        return if (openIdx >= 0 && closeIdx > openIdx + 1) {
+            speciesName.substring(openIdx + 1, closeIdx).trim()
+        } else {
+            "Base"
+        }
     }
 
     fun formatShowcaseNickname(
@@ -472,8 +518,24 @@ object ShowcaseEngine {
     )
 
     private val dualTypeRegex = Regex(
-        "\\b(NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)\\s*/\\s*(NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)\\b",
+        "\\b(NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)\\s*(?:[/|Il1]|\\s)\\s*(NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)\\b",
         RegexOption.IGNORE_CASE
+    )
+
+    private val signatureMoveTypePatterns: List<Pair<Regex, String>> = listOf(
+        Regex("\\b(?:POWDER\\s+SNOW|ICE\\s+SHARD|FROST\\s+BREATH|ICE\\s+FANG|AVALANCHE|ICE\\s+BEAM|BLIZZARD|ICY\\s+WIND|AURORA\\s+BEAM|FREEZE[-\\s]?DRY|ICICLE\\s+SPEAR)\\b", RegexOption.IGNORE_CASE) to "Ice",
+        Regex("\\b(?:METAL\\s+CLAW|BULLET\\s+PUNCH|STEEL\\s+WING|IRON\\s+TAIL|IRON\\s+HEAD|GYRO\\s+BALL|FLASH\\s+CANNON|HEAVY\\s+SLAM|METEOR\\s+MASH|MAGNET\\s+BOMB|MIRROR\\s+SHOT)\\b", RegexOption.IGNORE_CASE) to "Steel",
+        Regex("\\b(?:POISON\\s+JAB|POISON\\s+STING|ACID|SLUDGE\\s+BOMB|SLUDGE\\s+WAVE|GUNK\\s+SHOT|CROSS\\s+POISON|ACID\\s+SPRAY)\\b", RegexOption.IGNORE_CASE) to "Poison",
+        Regex("\\b(?:SNARL|FEINT\\s+ATTACK|SUCKER\\s+PUNCH|FOUL\\s+PLAY|DARK\\s+PULSE|CRUNCH|NIGHT\\s+SLASH|PAYBACK|OBSTRUCT|BRUTAL\\s+SWING)\\b", RegexOption.IGNORE_CASE) to "Dark",
+        Regex("\\b(?:THUNDER\\s+SHOCK|SPARK|VOLT\\s+SWITCH|CHARGE\\s+BEAM|THUNDER\\s+FANG|WILD\\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\\s+CANNON)\\b", RegexOption.IGNORE_CASE) to "Electric",
+        Regex("\\b(?:CONFUSION|PSYCHO\\s+CUT|EXTRASENSORY|ZEN\\s+HEADBUTT|PSYCHIC|PSYSHOCK|PSYBEAM|FUTURE\\s+SIGHT|SYNCHRONOISE)\\b", RegexOption.IGNORE_CASE) to "Psychic",
+        Regex("\\b(?:SHADOW\\s+CLAW|HEX|ASTONISH|LICK|SHADOW\\s+BALL|OMINOUS\\s+WIND|SHADOW\\s+BONE|SHADOW\\s+PUNCH|POLTERGEIST)\\b", RegexOption.IGNORE_CASE) to "Ghost",
+        Regex("\\b(?:EMBER|FIRE\\s+SPIN|INCINERATE|FIRE\\s+FANG|FLAMETHROWER|FIRE\\s+BLAST|OVERHEAT|FLAME\\s+CHARGE|FLAME\\s+WHEEL|HEAT\\s+WAVE)\\b", RegexOption.IGNORE_CASE) to "Fire",
+        Regex("\\b(?:DRAGON\\s+TAIL|DRAGON\\s+BREATH|DRAGON\\s+CLAW|OUTRAGE|DRACO\\s+METEOR|DRAGON\\s+PULSE|BREAKING\\s+SWIPE)\\b", RegexOption.IGNORE_CASE) to "Dragon",
+        Regex("\\b(?:CHARM|FAIRY\\s+WIND|DAZZLING\\s+GLEAM|PLAY\\s+ROUGH|MOONBLAST|DISARMING\\s+VOICE)\\b", RegexOption.IGNORE_CASE) to "Fairy",
+        Regex("\\b(?:COUNTER|KARATE\\s+CHOP|LOW\\s+KICK|ROCK\\s+SMASH|DOUBLE\\s+KICK|DYNAMIC\\s+PUNCH|CLOSE\\s+COMBAT|CROSS\\s+CHOP|SUPERPOWER|AURA\\s+SPHERE)\\b", RegexOption.IGNORE_CASE) to "Fighting",
+        Regex("\\b(?:MUD\\s+SHOT|MUD[-\\s]?SLAP|EARTHQUAKE|EARTH\\s+POWER|DRILL\\s+RUN|BULLDOZE|SCORCHING\\s+SANDS|HIGH\\s+HORSEPOWER)\\b", RegexOption.IGNORE_CASE) to "Ground",
+        Regex("\\b(?:WATER\\s+GUN|BUBBLE|WATERFALL|SURF|HYDRO\\s+PUMP|AQUA\\s+TAIL|SCALD|WATER\\s+PULSE|MUDDY\\s+WATER)\\b", RegexOption.IGNORE_CASE) to "Water"
     )
 
     private val validEvolveCosts = setOf(0, 10, 12, 22, 25, 45, 50, 90, 100, 180, 200, 360, 400)
@@ -867,36 +929,65 @@ object ShowcaseEngine {
         }
 
         if (ocrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+            val spatialTypes = LinkedHashSet<String>()
             for (line in ocrLines) {
                 val xRel = line.centerX / frameWidth.toFloat()
                 val yRel = line.centerY / frameHeight.toFloat()
-                if (xRel in 0.30f..0.70f && yRel in 0.28f..0.76f) {
+                if (xRel in 0.28f..0.72f && yRel in 0.26f..0.78f) {
+                    dualTypeRegex.find(line.text)?.let { dm ->
+                        spatialTypes.add(dm.groupValues[1].lowercase(Locale.US).replaceFirstChar { it.uppercase() })
+                        spatialTypes.add(dm.groupValues[2].lowercase(Locale.US).replaceFirstChar { it.uppercase() })
+                    }
                     val cleaned = line.text.trim().lowercase(Locale.US)
                     if (cleaned in pokemonTypesSet) {
-                        return listOf(cleaned.replaceFirstChar { it.uppercase() })
+                        spatialTypes.add(cleaned.replaceFirstChar { it.uppercase() })
                     }
                 }
+            }
+            if (spatialTypes.isNotEmpty()) {
+                return spatialTypes.take(2)
             }
         }
 
         val betweenStatsMatch = Regex(
-            "\\b(?:WEIGHT|HEAVIEST|LIGHTEST)\\b\\s+([A-Za-z]+)\\s+\\b(?:HEIGHT|TALLEST|SHORTEST)\\b",
+            "\\b(?:WEIGHT|HEAVIEST|LIGHTEST)\\b\\s+([A-Za-z]+(?:\\s*[/|Il1\\s]\\s*[A-Za-z]+)?)\\s+\\b(?:HEIGHT|TALLEST|SHORTEST)\\b",
             RegexOption.IGNORE_CASE
         ).find(text)
         if (betweenStatsMatch != null) {
-            val cand = betweenStatsMatch.groupValues[1].lowercase(Locale.US)
+            val mid = betweenStatsMatch.groupValues[1].trim()
+            dualTypeRegex.find(mid)?.let { dm ->
+                val t1 = dm.groupValues[1].lowercase(Locale.US).replaceFirstChar { it.uppercase() }
+                val t2 = dm.groupValues[2].lowercase(Locale.US).replaceFirstChar { it.uppercase() }
+                return if (t1.equals(t2, ignoreCase = true)) listOf(t1) else listOf(t1, t2)
+            }
+            val cand = mid.lowercase(Locale.US)
             if (cand in pokemonTypesSet) {
                 return listOf(cand.replaceFirstChar { it.uppercase() })
             }
         }
 
+        val lineTypes = LinkedHashSet<String>()
         for (rawLine in text.lines()) {
             val cleaned = rawLine.trim().lowercase(Locale.US)
             if (cleaned in pokemonTypesSet) {
-                return listOf(cleaned.replaceFirstChar { it.uppercase() })
+                lineTypes.add(cleaned.replaceFirstChar { it.uppercase() })
             }
         }
+        if (lineTypes.isNotEmpty()) {
+            return lineTypes.take(2)
+        }
         return emptyList()
+    }
+
+    private fun inferMoveTypesFromText(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val found = LinkedHashSet<String>()
+        for ((pattern, moveType) in signatureMoveTypePatterns) {
+            if (pattern.containsMatchIn(text)) {
+                found.add(moveType)
+            }
+        }
+        return found.toList()
     }
 
     private fun extractCustomNameAlphaPrefixes(
@@ -907,11 +998,11 @@ object ShowcaseEngine {
         for (line in nameBandText.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.contains("HP", ignoreCase = true)) continue
-            // Extract alphabetic chunks (e.g. "X1055Weed327" -> ["X", "Weed"] -> strip leading symbol X if digits existed)
+            // Extract alphabetic chunks (e.g. "X1055Weed327" or "X1178Pidge4*" -> strip leading symbol+score and trailing 4* or 3-hex IVs)
             val withoutLeadingScorePrefix = trimmed.replace(
                 Regex("^[^0-9A-Za-z]*[A-Za-z]?[0-9]{3,5}"),
                 ""
-            ).replace(Regex("[0-9A-Fa-f]{3}$"), "")
+            ).replace(Regex("(?:4[*★xX]|[0-9A-Fa-f]{3})$"), "")
             for (run in Regex("[A-Za-zÀ-ÖØ-öø-ÿ]{3,}").findAll(withoutLeadingScorePrefix)) {
                 val low = run.value.lowercase(Locale.US)
                 if (low !in uiStopWords && low !in pokemonTypesSet) {
@@ -939,7 +1030,8 @@ object ShowcaseEngine {
             megaEnergyLineRegex.replace(text, " "),
             " "
         )
-        // Strip move list below GYMS & RAIDS / TRAINER BATTLES so move words never trigger false matches
+        // Strip move list below GYMS & RAIDS / TRAINER BATTLES so move words never trigger false species matches,
+        // while keeping inferredMoveTypes as a fallback signal for regional form typing when OCR misses center Type text!
         val moveCutoffIdx = Regex("\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES)\\b", RegexOption.IGNORE_CASE)
             .find(textWithoutResources)?.range?.first ?: textWithoutResources.length
         val upperCardText = textWithoutResources.substring(0, moveCutoffIdx)
@@ -947,6 +1039,7 @@ object ShowcaseEngine {
         val familyMembers = extractCandyFamilyMembers(text, catalog)
         val evoSignal = extractEvolutionSignal(text, ocrLines, frameHeight, isAppraisalMode)
         val observedTypes = extractObservedTypes(upperCardText, ocrLines, frameWidth, frameHeight)
+        val inferredMoveTypes = inferMoveTypesFromText(textWithoutResources)
 
         // 1. Appraisal Caught/Hatched Banner ("This Pidgey was caught on...") — always prints true species even if nicknamed!
         val caughtBannerTarget = caughtBannerSpeciesRegex.find(text)?.groupValues?.get(1)?.trim()
@@ -954,7 +1047,7 @@ object ShowcaseEngine {
             val pool = if (familyMembers.isNotEmpty()) familyMembers else catalog
             findWholeWordSpecies(caughtBannerTarget, pool)?.let { baseMatch ->
                 return selectBestFormVariant(
-                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal
+                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
                 )
             }
         }
@@ -965,7 +1058,7 @@ object ShowcaseEngine {
             val pool = if (familyMembers.isNotEmpty()) familyMembers else catalog
             findWholeWordSpecies(leaderTarget, pool)?.let { baseMatch ->
                 return selectBestFormVariant(
-                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal
+                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
                 )
             }
         }
@@ -991,8 +1084,8 @@ object ShowcaseEngine {
         val alphaPrefixes = extractCustomNameAlphaPrefixes(nameBandText)
 
         // 3. When <SPECIES> CANDY is visible on screen, the Pokémon MUST belong to that Candy Family!
-        //    Handles both default names ("Kakuna") and custom nicknames ("X1055Weed327", "X1077Pidg9EC", "MyChamp")
-        //    using Evolution Cost (12/25/50/100/200/400 vs none) + Types + Height/Weight/Badge + Prefix hint!
+        //    Handles both default names ("Kakuna") and custom nicknames ("X1055Weed327", "X1178Pidge4*", "MyChamp")
+        //    using Evolution Cost (12/25/50/100/200/400 vs none) + Types/Moves + Height/Weight/Badge + Prefix hint!
         if (familyMembers.isNotEmpty()) {
             findWholeWordSpecies(nameBandText, familyMembers)?.let { exactInFamily ->
                 return selectBestFormVariant(
@@ -1003,13 +1096,16 @@ object ShowcaseEngine {
                     weightKg,
                     explicitBadge,
                     observedTypes,
-                    evoSignal
+                    evoSignal,
+                    inferredMoveTypes
                 )
             }
             return rankBestCandidateInCandyFamily(
                 familyMembers = familyMembers,
                 evoSignal = evoSignal,
                 observedTypes = observedTypes,
+                inferredMoveTypes = inferredMoveTypes,
+                fullText = upperCardText,
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
@@ -1020,20 +1116,20 @@ object ShowcaseEngine {
         // 4. Whole-word match in Name Band or Upper Card (when Candy line is occluded, e.g. on Appraisal)
         findWholeWordSpecies(nameBandText, catalog)?.let { baseMatch ->
             return selectBestFormVariant(
-                baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal
+                baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
             )
         }
         findWholeWordSpecies(upperCardText, catalog)?.let { baseMatch ->
             return selectBestFormVariant(
-                baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal
+                baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
             )
         }
 
-        // 5. Pure-title OCR 1-char typo fallback (ignores custom nicknames with 2+ digits like "X1055Weed327")
+        // 5. Pure-title OCR 1-char typo fallback (ignores custom nicknames with 2+ digits like "X1055Weed327" or "X1178Pidge4*")
         val rawTitleLines = nameBandText.lines().map { stripTrailingPencilNoise(it) }
         fuzzyMatchSpeciesFromLines(rawTitleLines, catalog)?.let { fuzzy ->
             return selectBestFormVariant(
-                fuzzy, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal
+                fuzzy, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
             )
         }
 
@@ -1044,6 +1140,8 @@ object ShowcaseEngine {
         familyMembers: List<PokemonSpeciesEntry>,
         evoSignal: EvolutionSignal,
         observedTypes: List<String>,
+        inferredMoveTypes: List<String>,
+        fullText: String,
         heightM: Double,
         weightKg: Double,
         explicitBadge: String?,
@@ -1051,12 +1149,15 @@ object ShowcaseEngine {
     ): PokemonSpeciesEntry? {
         if (familyMembers.isEmpty()) return null
         if (familyMembers.size == 1) return familyMembers.first()
+        val fullTextLower = fullText.lowercase(Locale.US)
 
         return familyMembers.minByOrNull { cand ->
             scoreCandidateFit(
                 cand = cand,
                 evoSignal = evoSignal,
                 observedTypes = observedTypes,
+                inferredMoveTypes = inferredMoveTypes,
+                fullTextLower = fullTextLower,
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
@@ -1069,6 +1170,8 @@ object ShowcaseEngine {
         cand: PokemonSpeciesEntry,
         evoSignal: EvolutionSignal,
         observedTypes: List<String>,
+        inferredMoveTypes: List<String>,
+        fullTextLower: String,
         heightM: Double,
         weightKg: Double,
         explicitBadge: String?,
@@ -1076,7 +1179,7 @@ object ShowcaseEngine {
     ): Double {
         var score = 0.0
 
-        // 1. Evolution Cost & Evolvability Signal (strongest stage separator: e.g. Weedle 12 vs Kakuna 50 vs Beedrill null)
+        // 1. Evolution Cost & Evolvability Signal (strongest stage & regional evo separator: e.g. Galarian Farfetch'd/Corsola/Mr. Mime 50 vs Kanto null)
         val obsCost = evoSignal.evolveCost
         val candCost = cand.evolveCandyCost
         val purifiedFallback = if (candCost != null) (candCost * 9) / 10 else null
@@ -1097,9 +1200,9 @@ object ShowcaseEngine {
             score += if (candCost == null) -4.0 else 5.5
         }
 
-        // 2. Typing Signal (separates Regional Forms & Eeveelutions: e.g. Ice vs Fire Vulpix, Grass/Dragon Exeggutor)
+        // 2. Typing Signal (separates 100% of Alolan/Galarian/Hisuian/Paldean forms + Eeveelutions)
+        val candTypeSet = cand.types.map { it.lowercase(Locale.US) }.toSet()
         if (observedTypes.isNotEmpty()) {
-            val candTypeSet = cand.types.map { it.lowercase(Locale.US) }.toSet()
             val obsTypeSet = observedTypes.map { it.lowercase(Locale.US) }.toSet()
             if (obsTypeSet.size >= 2) {
                 val overlap = obsTypeSet.count { it in candTypeSet }
@@ -1116,6 +1219,40 @@ object ShowcaseEngine {
                     else -> 5.0
                 }
             }
+        } else if (inferredMoveTypes.isNotEmpty()) {
+            // Fallback STAB move type check when OCR missed the small center type text
+            val moveTypeSet = inferredMoveTypes.map { it.lowercase(Locale.US) }.toSet()
+            val matchesMoveType = moveTypeSet.any { it in candTypeSet }
+            score += if (matchesMoveType) -2.4 else 1.8
+        }
+
+        // Explicit form/tag keyword match (e.g. "Alolan", "Galarian", "Hisuian", "Paldean", "Origin")
+        if (cand.name.contains("(") && fullTextLower.isNotEmpty()) {
+            val formWord = formatFormChipLabel(cand.name).lowercase(Locale.US)
+            if (formWord.length >= 4 &&
+                formWord !in setOf("small", "average", "large", "super") &&
+                containsWholePhrase(fullTextLower, formWord)
+            ) {
+                score -= 6.0
+            }
+        }
+
+        // Exact Pokémon GO Pumpkaboo (#710) & Gourgeist (#711) size-form badge mapping:
+        // Super = XXL (baseHeight 0.80m, xxlMaxRatio 1.00), Large = XL, Small = XS/XXS, Average = unbadged
+        val isPumpkabooFamily = cand.dexNumber == 710 || cand.dexNumber == 711
+        if (isPumpkabooFamily) {
+            if (!cand.name.contains("(")) {
+                score += 4.0
+            } else {
+                val formLow = formatFormChipLabel(cand.name).lowercase(Locale.US)
+                val expectedForm = when (explicitBadge) {
+                    "XXL" -> "super"
+                    "XL" -> "large"
+                    "XS", "XXS" -> "small"
+                    else -> "average"
+                }
+                score += if (formLow == expectedForm) -4.5 else 3.5
+            }
         }
 
         if (evoSignal.activeMegaSpeciesHint != null &&
@@ -1125,12 +1262,16 @@ object ShowcaseEngine {
         }
 
         // 3. Physical Height + Weight + Size Class Ratio + Game Master XXL Ceiling Signal
-        val expectedRatio = when (explicitBadge) {
-            "XXL" -> 1.62
-            "XL" -> 1.35
-            "XS" -> 0.65
-            "XXS" -> 0.48
-            else -> 1.00
+        val expectedRatio = if (isPumpkabooFamily) {
+            0.95
+        } else {
+            when (explicitBadge) {
+                "XXL" -> 1.62
+                "XL" -> 1.35
+                "XS" -> 0.65
+                "XXS" -> 0.48
+                else -> 1.00
+            }
         }
         if (heightM > 0.0 && cand.baseHeight > 0.0) {
             val hRatio = heightM / cand.baseHeight
@@ -1138,10 +1279,12 @@ object ShowcaseEngine {
             if (hRatio > cand.xxlMaxRatio * 1.06) {
                 score += 4.5
             }
-            if (explicitBadge == "XXL" && hRatio < cand.xxlThresholdRatio * 0.92) {
-                score += 6.0
-            } else if (explicitBadge == null && (hRatio >= cand.xxlThresholdRatio * 1.04 || hRatio <= 0.70)) {
-                score += 2.5
+            if (!isPumpkabooFamily) {
+                if (explicitBadge == "XXL" && hRatio < cand.xxlThresholdRatio * 0.92) {
+                    score += 6.0
+                } else if (explicitBadge == null && (hRatio >= cand.xxlThresholdRatio * 1.04 || hRatio <= 0.70)) {
+                    score += 2.5
+                }
             }
             if (hRatio < 0.25 || hRatio > 2.60) {
                 score += 6.0
@@ -1221,7 +1364,8 @@ object ShowcaseEngine {
         weightKg: Double,
         explicitBadge: String?,
         observedTypes: List<String> = emptyList(),
-        evoSignal: EvolutionSignal = EvolutionSignal(null, false, false)
+        evoSignal: EvolutionSignal = EvolutionSignal(null, false, false),
+        inferredMoveTypes: List<String> = emptyList()
     ): PokemonSpeciesEntry {
         val siblings = catalog.filter {
             it.dexNumber == initial.dexNumber ||
@@ -1236,7 +1380,16 @@ object ShowcaseEngine {
             }
         }
 
-        if (heightM <= 0.0 && weightKg <= 0.0 && observedTypes.isEmpty() && evoSignal.evolveCost == null) {
+        val isPumpkabooFamily = initial.dexNumber == 710 || initial.dexNumber == 711
+        if (!isPumpkabooFamily &&
+            heightM <= 0.0 &&
+            weightKg <= 0.0 &&
+            observedTypes.isEmpty() &&
+            inferredMoveTypes.isEmpty() &&
+            evoSignal.evolveCost == null &&
+            !evoSignal.hasEvolveButton &&
+            !evoSignal.confirmedNoEvolveButton
+        ) {
             return initial
         }
 
@@ -1245,6 +1398,8 @@ object ShowcaseEngine {
                 cand = cand,
                 evoSignal = evoSignal,
                 observedTypes = observedTypes,
+                inferredMoveTypes = inferredMoveTypes,
+                fullTextLower = lowerText,
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
@@ -1323,10 +1478,67 @@ class TwoStepScanLinker {
     private var pendingAppraisal: ParsedFrameResult? = null
     private var pendingAppraisalAtMs: Long = 0L
     private var currentActive: ActivePokemonScan? = null
+    private var manualFormOverride: PokemonSpeciesEntry? = null
 
     @Volatile
     var didResetForNewWeight: Boolean = false
         private set
+
+    fun cycleFormOverride(
+        catalog: List<PokemonSpeciesEntry>,
+        config: NamingPreferences
+    ): ActivePokemonScan? {
+        val active = currentActive ?: return null
+        val variants = ShowcaseEngine.getFormVariants(catalog, active.speciesName)
+        if (variants.size <= 1) return active
+
+        val curIdx = variants.indexOfFirst { it.name.equals(active.speciesName, ignoreCase = true) }
+        val nextVariant = variants[(if (curIdx >= 0) curIdx + 1 else 0) % variants.size]
+        manualFormOverride = nextVariant
+
+        if (active.heightM <= 0.0) {
+            val updatedWaiting = active.copy(
+                speciesName = nextVariant.name,
+                baseHeight = nextVariant.baseHeight,
+                baseWeight = nextVariant.baseWeight,
+                xxlMaxRatio = nextVariant.xxlMaxRatio
+            )
+            currentActive = updatedWaiting
+            return updatedWaiting
+        }
+
+        val score = ShowcaseEngine.calculateShowcaseScore(
+            heightM = active.heightM,
+            weightKg = active.weightKg,
+            baseHeight = nextVariant.baseHeight,
+            baseWeight = nextVariant.baseWeight,
+            xxlMaxRatio = nextVariant.xxlMaxRatio,
+            sizeClass = active.sizeClass,
+            ivAttack = active.ivAttack,
+            ivDefense = active.ivDefense,
+            ivHp = active.ivHp
+        )
+        val nick = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = nextVariant.name,
+            sizeClass = active.sizeClass,
+            totalScore = score.totalScore,
+            config = config,
+            ivAttack = active.ivAttack,
+            ivDefense = active.ivDefense,
+            ivHp = active.ivHp,
+            includeHexIvs = active.ivLinked
+        )
+        val updated = active.copy(
+            speciesName = nextVariant.name,
+            baseHeight = nextVariant.baseHeight,
+            baseWeight = nextVariant.baseWeight,
+            xxlMaxRatio = nextVariant.xxlMaxRatio,
+            score = score,
+            nickname = nick
+        )
+        currentActive = updated
+        return updated
+    }
 
     fun processFrame(
         parsed: ParsedFrameResult,
@@ -1335,12 +1547,13 @@ class TwoStepScanLinker {
     ): ActivePokemonScan? {
         didResetForNewWeight = false
 
-        // CRITICAL: The instant a new Weight is detected on screen, discard ALL cached previous scans!
+        // CRITICAL: The instant a new Weight is detected on screen, discard ALL cached previous scans & form overrides!
         if (parsed.weightKg > 0.0) {
             if (lastSeenWeightKg > 0.0 && abs(parsed.weightKg - lastSeenWeightKg) > 0.01) {
                 pendingSummary = null
                 pendingAppraisal = null
                 currentActive = null
+                manualFormOverride = null
                 didResetForNewWeight = true
             }
             lastSeenWeightKg = parsed.weightKg
@@ -1427,7 +1640,15 @@ class TwoStepScanLinker {
 
         pendingAppraisal = parsed
         pendingAppraisalAtMs = nowMs
-        val sp = parsed.matchedSpecies
+        val rawSp = parsed.matchedSpecies
+        val override = manualFormOverride
+        val sp = if (override != null && rawSp != null &&
+            (override.dexNumber == rawSp.dexNumber || override.baseSpeciesName.equals(rawSp.baseSpeciesName, ignoreCase = true))
+        ) {
+            override
+        } else {
+            rawSp
+        }
         val speciesName = sp?.name ?: parsed.speciesName.ifEmpty { "Pokemon" }
         val waitingForHeight = ActivePokemonScan(
             speciesName = speciesName,
@@ -1498,8 +1719,16 @@ class TwoStepScanLinker {
         badge: String,
         config: NamingPreferences
     ): ActivePokemonScan {
-        // Prefer Appraisal caught-banner species if Summary had no Candy/Title match, else Summary's exact form
-        val sp = summary.matchedSpecies ?: appraisal?.matchedSpecies
+        // Prefer manual form override (if matching this species/Dex), else Summary's exact form, else Appraisal caught banner
+        val autoSp = summary.matchedSpecies ?: appraisal?.matchedSpecies
+        val override = manualFormOverride
+        val sp = if (override != null && autoSp != null &&
+            (override.dexNumber == autoSp.dexNumber || override.baseSpeciesName.equals(autoSp.baseSpeciesName, ignoreCase = true))
+        ) {
+            override
+        } else {
+            autoSp
+        }
         val speciesName = sp?.name
             ?: summary.speciesName.ifEmpty { appraisal?.speciesName.orEmpty() }.ifEmpty { "Pokemon" }
         val baseH = sp?.baseHeight ?: 1.0

@@ -32,19 +32,24 @@ export const XXL_SYMBOL_PRESETS = ['X', '♛', '★', '▲', 'Ω', 'XXL'] as con
 export const SIZE_CLASSES: SizeClass[] = ['XXS', 'XS', 'Normal', 'XL', 'XXL'];
 
 /**
- * Formats 0–15 Attack/Defense/HP IVs into a compact 3-character uppercase hexadecimal suffix
- * (e.g. 9/14/12 -> "9EC", 3/2/7 -> "327", 15/15/15 -> "FFF").
+ * Formats 0–15 Attack/Defense/HP IVs into a compact uppercase hexadecimal suffix
+ * (e.g. 9/14/12 -> "9EC", 3/2/7 -> "327"), or "4*" when 15/15/15 (100% hundo).
  */
 export function formatIvHexSuffix(
   ivAttack: number,
   ivDefense: number,
   ivHp: number
 ): string {
-  const toHexDigit = (val: number) =>
-    Math.min(15, Math.max(0, Math.round(Number.isFinite(val) ? val : 0)))
-      .toString(16)
-      .toUpperCase();
-  return `${toHexDigit(ivAttack)}${toHexDigit(ivDefense)}${toHexDigit(ivHp)}`;
+  const clampIv = (val: number) =>
+    Math.min(15, Math.max(0, Math.round(Number.isFinite(val) ? val : 0)));
+  const atk = clampIv(ivAttack);
+  const def = clampIv(ivDefense);
+  const hp = clampIv(ivHp);
+  if (atk === 15 && def === 15 && hp === 15) {
+    return '4*';
+  }
+  const toHexDigit = (val: number) => val.toString(16).toUpperCase();
+  return `${toHexDigit(atk)}${toHexDigit(def)}${toHexDigit(hp)}`;
 }
 
 /**

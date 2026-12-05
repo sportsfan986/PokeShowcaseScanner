@@ -117,6 +117,7 @@ class PokeScaleOverlayService : Service() {
     private var tvNickname: TextView? = null
     private var tvScore: TextView? = null
     private var tvMeta: TextView? = null
+    private var btnFormOverride: TextView? = null
     private var btnAutoPasteToggle: TextView? = null
     private var btnPasteNow: TextView? = null
 
@@ -351,6 +352,7 @@ class PokeScaleOverlayService : Service() {
                         tvNickname?.text = "Scanning…"
                         tvScore?.text = "— pts"
                         tvMeta?.text = "New weight detected · Reading fresh stats…"
+                        btnFormOverride?.visibility = View.GONE
                     }
                 }
 
@@ -511,7 +513,35 @@ class PokeScaleOverlayService : Service() {
             setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.MONOSPACE
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
+        }
+
+        // Optional 1-Tap Form Override Row (shown automatically for regional/multi-form Pokémon)
+        val formOverrideBtn = TextView(this).apply {
+            visibility = View.GONE
+            setTextColor(Color.parseColor("#BAE6FD"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(dp(1), Color.parseColor("#0284C7"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+            setOnClickListener {
+                val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
+                val cycled = scanLinker.cycleFormOverride(speciesCatalog, namingPrefs)
+                if (cycled != null) {
+                    onPokemonScanned(cycled)
+                }
+            }
         }
 
         // Action Row: Auto-Paste toggle + Paste Now button
@@ -564,6 +594,7 @@ class PokeScaleOverlayService : Service() {
         root.addView(topRow)
         root.addView(mainRow)
         root.addView(metaView)
+        root.addView(formOverrideBtn)
         root.addView(actionRow)
 
         val params = WindowManager.LayoutParams(
@@ -585,6 +616,7 @@ class PokeScaleOverlayService : Service() {
         tvNickname = nickView
         tvScore = scoreView
         tvMeta = metaView
+        btnFormOverride = formOverrideBtn
         btnAutoPasteToggle = autoPasteBtn
         btnPasteNow = pasteNowBtn
         overlayRoot = root
@@ -611,8 +643,25 @@ class PokeScaleOverlayService : Service() {
         }
     }
 
+    private fun refreshFormOverrideButton(speciesName: String) {
+        val btn = btnFormOverride ?: return
+        val variants = ShowcaseEngine.getFormVariants(speciesCatalog, speciesName)
+        if (variants.size <= 1) {
+            btn.visibility = View.GONE
+            return
+        }
+        val currentLabel = ShowcaseEngine.formatFormChipLabel(speciesName)
+        val curIdx = variants.indexOfFirst { it.name.equals(speciesName, ignoreCase = true) }
+        val nextLabel = ShowcaseEngine.formatFormChipLabel(
+            variants[(if (curIdx >= 0) curIdx + 1 else 0) % variants.size].name
+        )
+        btn.text = "Form: $currentLabel ↻ (Tap → $nextLabel)"
+        btn.visibility = View.VISIBLE
+    }
+
     private fun updateFloatingHudUi(scan: ActivePokemonScan) {
         tvHeaderBadge?.text = "PokeScale · ${scan.stepBadge}"
+        refreshFormOverrideButton(scan.speciesName)
         if (scan.heightM <= 0.0 || scan.nickname.isBlank()) {
             tvNickname?.text = "Close Appraisal"
             tvScore?.text = "IVs ${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}"

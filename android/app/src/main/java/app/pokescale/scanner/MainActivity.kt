@@ -26,7 +26,9 @@ import android.webkit.JavascriptInterface
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -38,6 +40,12 @@ import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.overlay.PokeScaleOverlayService
 import app.pokescale.scanner.paste.PokeScalePasteAccessibilityService
+import app.pokescale.scanner.update.GithubApkUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Native PokeScale Launcher Activity + Optional Hybrid WebView Bridge (`window.PokeScaleAndroid`).
@@ -51,6 +59,8 @@ import app.pokescale.scanner.paste.PokeScalePasteAccessibilityService
  */
 class MainActivity : AppCompatActivity() {
 
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var switchAutoPaste: SwitchCompat
@@ -59,6 +69,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
     private var suppressSwitchCallback: Boolean = false
+
+    // GitHub Releases Auto-Update Checker & 1-Tap APK Installer State
+    private lateinit var updateCardRoot: LinearLayout
+    private lateinit var tvUpdateStatus: TextView
+    private lateinit var etGithubRepo: EditText
+    private lateinit var pbUpdateDownload: ProgressBar
+    private lateinit var btnCheckOrInstallUpdate: TextView
+    private lateinit var switchAutoCheckUpdates: SwitchCompat
+    private var latestReleaseInfo: GithubApkUpdater.ReleaseUpdateInfo? = null
+    private var isUpdateBusy: Boolean = false
 
     // Manual / What-If Native Calculator State
     private var activeMainTab: String = "scanner"
@@ -74,6 +94,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvManualScore: TextView
     private lateinit var tvManualBreakdown: TextView
     private lateinit var tvManualSpeciesMeta: TextView
+    private lateinit var acManualSpeciesView: AutoCompleteTextView
+    private lateinit var manualFormOverrideContainer: HorizontalScrollView
+    private lateinit var manualFormOverrideRow: LinearLayout
     private lateinit var etManualHeight: EditText
     private lateinit var etManualWeight: EditText
     private lateinit var etManualIvAtk: EditText
@@ -196,6 +219,9 @@ class MainActivity : AppCompatActivity() {
         modeTabBar.addView(tabBtnManual)
         container.addView(modeTabBar)
 
+        // In-App GitHub Releases Auto-Update & Update Checker Card
+        container.addView(buildGithubUpdateCard())
+
         // Prominent Main-App Auto-Paste ON / OFF Toggle Card
         val autoPasteToggleCard = createCardLayout()
         val toggleHeaderRow = LinearLayout(this).apply {
@@ -305,7 +331,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         val hexIvLabel = TextView(this).apply {
-            text = "Append Hex IVs at end (e.g. 9/14/12 → 9EC)"
+            text = "Append Hex IVs / 4* at end (9/14/12 → 9EC, 100% → 4*)"
             setTextColor(Color.parseColor("#334155"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -365,6 +391,272 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootScroll)
         refreshStatusLabels()
         refreshNamingPreview()
+
+        if (GithubApkUpdater.shouldRunStartupAutoCheck(this)) {
+            GithubApkUpdater.markAutoChecked(this)
+            performGithubUpdateCheck(manual = false)
+        }
+    }
+
+    private fun buildGithubUpdateCard(): LinearLayout {
+        val card = createCardLayout()
+        updateCardRoot = card
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleView = TextView(this).apply {
+            text = "GitHub Releases Auto-Update"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val autoLbl = TextView(this).apply {
+            text = "Auto-check"
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, 0, dp(4), 0)
+        }
+        switchAutoCheckUpdates = SwitchCompat(this).apply {
+            isChecked = GithubApkUpdater.isAutoCheckEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                GithubApkUpdater.setAutoCheckEnabled(this@MainActivity, checked)
+            }
+        }
+        headerRow.addView(titleView)
+        headerRow.addView(autoLbl)
+        headerRow.addView(switchAutoCheckUpdates)
+
+        val effectiveRepo = GithubApkUpdater.getEffectiveRepo(this)
+        val (verName, verCode) = getInstalledVersionPair()
+        tvUpdateStatus = TextView(this).apply {
+            text = if (effectiveRepo.isNotEmpty()) {
+                "Repo: $effectiveRepo · Installed v$verName (#$verCode)"
+            } else {
+                "Enter your GitHub owner/repo below to pull signed APK updates directly"
+            }
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(4), 0, dp(8))
+        }
+
+        pbUpdateDownload = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+
+        etGithubRepo = EditText(this).apply {
+            setText(effectiveRepo)
+            hint = "owner/repo (e.g. sportsfan986/pokescale)"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.MONOSPACE
+            setSingleLine(true)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+            addTextChangedListener(simpleWatcher { raw ->
+                GithubApkUpdater.saveRepoOverride(this@MainActivity, raw)
+                latestReleaseInfo = null
+                refreshUpdateButtonAppearance()
+            })
+        }
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        btnCheckOrInstallUpdate = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener {
+                if (isUpdateBusy) return@setOnClickListener
+                val info = latestReleaseInfo
+                if (info != null && info.isUpdateAvailable && !info.apkDownloadUrl.isNullOrBlank()) {
+                    performDownloadAndInstallUpdate(info)
+                } else {
+                    performGithubUpdateCheck(manual = true)
+                }
+            }
+        }
+        val btnReleasesWeb = TextView(this).apply {
+            text = "Releases ↗"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(11).toFloat()
+                setColor(Color.parseColor("#F1F5F9"))
+                setStroke(dp(1), Color.parseColor("#CBD5E1"))
+            }
+            setOnClickListener {
+                val repo = GithubApkUpdater.normalizeRepoSlug(etGithubRepo.text.toString())
+                    .ifEmpty { GithubApkUpdater.getEffectiveRepo(this@MainActivity) }
+                if (repo.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Enter owner/repo first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val url = latestReleaseInfo?.htmlUrl ?: "https://github.com/$repo/releases"
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            }
+        }
+        actionRow.addView(btnCheckOrInstallUpdate)
+        actionRow.addView(btnReleasesWeb)
+
+        card.addView(headerRow)
+        card.addView(tvUpdateStatus)
+        card.addView(pbUpdateDownload)
+        card.addView(etGithubRepo)
+        card.addView(actionRow)
+        refreshUpdateButtonAppearance()
+        return card
+    }
+
+    private fun refreshUpdateButtonAppearance() {
+        if (!::btnCheckOrInstallUpdate.isInitialized) return
+        val info = latestReleaseInfo
+        val hasDirectUpdate = info != null && info.isUpdateAvailable && !info.apkDownloadUrl.isNullOrBlank()
+        btnCheckOrInstallUpdate.text = when {
+            isUpdateBusy -> "Working…"
+            hasDirectUpdate -> "Download & Install v${info!!.remoteVersionName}"
+            else -> "Check GitHub for Updates"
+        }
+        btnCheckOrInstallUpdate.background = GradientDrawable().apply {
+            cornerRadius = dp(11).toFloat()
+            setColor(
+                Color.parseColor(
+                    when {
+                        isUpdateBusy -> "#64748B"
+                        hasDirectUpdate -> "#059669"
+                        else -> "#0F172A"
+                    }
+                )
+            )
+        }
+        updateCardRoot.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(Color.WHITE)
+            setStroke(
+                dp(if (hasDirectUpdate) 2 else 1),
+                Color.parseColor(if (hasDirectUpdate) "#10B981" else "#E2E8F0")
+            )
+        }
+    }
+
+    private fun performGithubUpdateCheck(manual: Boolean) {
+        if (isUpdateBusy) return
+        val typedRepo = etGithubRepo.text.toString().trim()
+        val effectiveRepo = if (typedRepo.isNotEmpty()) {
+            GithubApkUpdater.saveRepoOverride(this, typedRepo)
+        } else {
+            GithubApkUpdater.getEffectiveRepo(this)
+        }
+        if (effectiveRepo.isEmpty()) {
+            if (manual) {
+                tvUpdateStatus.text = "Enter your GitHub repository as owner/repo first."
+                tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
+            }
+            return
+        }
+
+        val (installedVerName, installedVerCode) = getInstalledVersionPair()
+        isUpdateBusy = true
+        pbUpdateDownload.visibility = View.GONE
+        tvUpdateStatus.text = "Checking github.com/$effectiveRepo/releases/latest…"
+        tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
+        refreshUpdateButtonAppearance()
+
+        activityScope.launch {
+            val res = GithubApkUpdater.checkLatestRelease(
+                repoSlugInput = effectiveRepo,
+                installedVersionName = installedVerName,
+                installedVersionCode = installedVerCode
+            )
+            isUpdateBusy = false
+            res.onSuccess { info ->
+                latestReleaseInfo = info
+                val remoteCodeStr = info.remoteVersionCode?.let { " (#$it)" }.orEmpty()
+                if (info.isUpdateAvailable) {
+                    tvUpdateStatus.text = if (info.apkDownloadUrl != null) {
+                        "Update available: v${info.remoteVersionName}$remoteCodeStr · Tap below for 1-tap in-place update"
+                    } else {
+                        "New release ${info.tagName} found · Tap 'Releases ↗' to view assets"
+                    }
+                    tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
+                } else {
+                    tvUpdateStatus.text = "Up to date · Latest GitHub Release is v${info.remoteVersionName}$remoteCodeStr"
+                    tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
+                }
+            }.onFailure { err ->
+                if (manual) {
+                    tvUpdateStatus.text = err.message ?: "Could not reach GitHub Releases."
+                    tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
+                } else {
+                    tvUpdateStatus.text = "Repo: $effectiveRepo · Installed v$installedVerName (#$installedVerCode)"
+                    tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
+                }
+            }
+            refreshUpdateButtonAppearance()
+        }
+    }
+
+    private fun performDownloadAndInstallUpdate(info: GithubApkUpdater.ReleaseUpdateInfo) {
+        val apkUrl = info.apkDownloadUrl ?: return
+        if (isUpdateBusy) return
+        isUpdateBusy = true
+        pbUpdateDownload.progress = 0
+        pbUpdateDownload.visibility = View.VISIBLE
+        tvUpdateStatus.text = "Downloading ${info.apkFileName ?: "PokeScale.apk"}… 0%"
+        tvUpdateStatus.setTextColor(Color.parseColor("#2563EB"))
+        refreshUpdateButtonAppearance()
+
+        activityScope.launch {
+            val dl = GithubApkUpdater.downloadReleaseApk(this@MainActivity, apkUrl) { pct ->
+                pbUpdateDownload.progress = pct
+                tvUpdateStatus.text = "Downloading ${info.apkFileName ?: "PokeScale.apk"}… $pct%"
+            }
+            isUpdateBusy = false
+            pbUpdateDownload.visibility = View.GONE
+            dl.onSuccess { apkFile ->
+                when (GithubApkUpdater.launchPackageInstaller(this@MainActivity, apkFile)) {
+                    GithubApkUpdater.InstallResult.LAUNCHED_SYSTEM_INSTALLER -> {
+                        tvUpdateStatus.text = "Confirm Android's Update prompt to install v${info.remoteVersionName} in place."
+                        tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
+                    }
+                    GithubApkUpdater.InstallResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                        tvUpdateStatus.text = "Allow 'Install unknown apps' for PokeScale once — installer will open automatically on return."
+                        tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
+                    }
+                    GithubApkUpdater.InstallResult.ERROR -> {
+                        tvUpdateStatus.text = "Could not launch Android Package Installer — tap 'Releases ↗' to install via browser."
+                        tvUpdateStatus.setTextColor(Color.parseColor("#DC2626"))
+                    }
+                }
+            }.onFailure { err ->
+                tvUpdateStatus.text = err.message ?: "APK download failed."
+                tvUpdateStatus.setTextColor(Color.parseColor("#DC2626"))
+            }
+            refreshUpdateButtonAppearance()
+        }
     }
 
     private fun applyAutoPasteToggle(enabled: Boolean) {
@@ -494,6 +786,17 @@ class MainActivity : AppCompatActivity() {
                 topMargin = dp(6)
             }
         }
+        acManualSpeciesView = acSpecies
+        manualFormOverrideRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        manualFormOverrideContainer = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            setPadding(0, dp(6), 0, dp(2))
+            addView(manualFormOverrideRow)
+        }
         tvManualSpeciesMeta = TextView(this).apply {
             setTextColor(Color.parseColor("#64748B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -502,6 +805,7 @@ class MainActivity : AppCompatActivity() {
         }
         formCard.addView(lblSpecies)
         formCard.addView(acSpecies)
+        formCard.addView(manualFormOverrideContainer)
         formCard.addView(tvManualSpeciesMeta)
 
         // Single Species vs Type / Baseline Mode Toggle
@@ -959,10 +1263,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshManualFormOverrideChips(speciesName: String) {
+        if (!::manualFormOverrideContainer.isInitialized) return
+        val variants = ShowcaseEngine.getFormVariants(manualSpeciesCatalog, speciesName)
+        manualFormOverrideRow.removeAllViews()
+        if (variants.size <= 1) {
+            manualFormOverrideContainer.visibility = View.GONE
+            return
+        }
+        manualFormOverrideContainer.visibility = View.VISIBLE
+        val lbl = TextView(this).apply {
+            text = "Form:"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, dp(6), 0)
+        }
+        manualFormOverrideRow.addView(lbl)
+        for (variant in variants) {
+            val isActive = variant.name.equals(speciesName.trim(), ignoreCase = true) ||
+                (!speciesName.contains("(") && !variant.name.contains("("))
+            val chip = TextView(this).apply {
+                text = ShowcaseEngine.formatFormChipLabel(variant.name)
+                setTextColor(Color.parseColor(if (isActive) "#FFFFFF" else "#1E293B"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor(if (isActive) "#2563EB" else "#F1F5F9"))
+                    setStroke(dp(1), Color.parseColor(if (isActive) "#2563EB" else "#CBD5E1"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(5) }
+                setOnClickListener {
+                    manualSelectedSpecies = variant
+                    suppressManualWatchers = true
+                    acManualSpeciesView.setText(variant.name, false)
+                    suppressManualWatchers = false
+                    recalculateManualWhatIf()
+                }
+            }
+            manualFormOverrideRow.addView(chip)
+        }
+    }
+
     private fun recalculateManualWhatIf() {
         if (!manualInitialized) return
         val sp = manualSelectedSpecies ?: manualSpeciesCatalog.firstOrNull()
         val spName = sp?.name ?: "Pidgeot"
+        refreshManualFormOverrideChips(spName)
         val speciesBaseH = sp?.baseHeight ?: 1.5
         val speciesBaseW = sp?.baseWeight ?: 39.5
         val speciesK = sp?.xxlMaxRatio ?: 1.75
@@ -1036,6 +1388,22 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshStatusLabels()
         refreshNamingPreview()
+
+        val pendingApk = GithubApkUpdater.pendingDownloadedApk
+        if (pendingApk != null && pendingApk.exists()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                val res = GithubApkUpdater.launchPackageInstaller(this, pendingApk)
+                if (res == GithubApkUpdater.InstallResult.LAUNCHED_SYSTEM_INSTALLER && ::tvUpdateStatus.isInitialized) {
+                    tvUpdateStatus.text = "Launching Android Package Installer for downloaded update…"
+                    tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        activityScope.cancel()
+        super.onDestroy()
     }
 
     private fun requestAndStartOverlay() {
@@ -1179,6 +1547,22 @@ class MainActivity : AppCompatActivity() {
         }
 
     @Suppress("DEPRECATION")
+    private fun getInstalledVersionPair(): Pair<String, Long> {
+        return try {
+            val pkgInfo = packageManager.getPackageInfo(packageName, 0)
+            val vName = pkgInfo.versionName ?: "1.2.8"
+            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                pkgInfo.versionCode.toLong()
+            }
+            vName to vCode
+        } catch (_: Exception) {
+            "1.2.8" to 0L
+        }
+    }
+
+    @Suppress("DEPRECATION")
     private fun getInstalledBuildSummary(): String {
         return try {
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1187,7 +1571,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.6"
+            val vName = pkgInfo.versionName ?: "1.2.8"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1208,7 +1592,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.6"
+            "v1.2.8"
         }
     }
 
@@ -1266,6 +1650,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopRealtimeOverlay() {
             runOnUiThread { stopOverlayService() }
+        }
+
+        @JavascriptInterface
+        fun checkForGithubUpdates() {
+            runOnUiThread { performGithubUpdateCheck(manual = true) }
         }
     }
 }

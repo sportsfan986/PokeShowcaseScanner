@@ -68,7 +68,7 @@ const PREVIEW_SAMPLES: Array<{
     size: 'Normal',
     score: 512,
     ivs: { ivAttack: 15, ivDefense: 15, ivHp: 15 },
-    note: 'Non-XXL comparison (15/15/15 → FFF)',
+    note: 'Hundo 100% IVs (15/15/15 → 4*)',
   },
 ];
 
@@ -371,11 +371,11 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
             />
             <span className="text-sm text-slate-700">
               <strong className="font-semibold text-slate-900">
-                Append Hex IVs at end (0–F per stat)
+                Append Hex IVs / 4* at end (0–F per stat, 4* if 15/15/15)
               </strong>{' '}
-              — adds 3 uppercase hex digits when IVs are linked (e.g.{' '}
+              — adds uppercase hex digits or <span className="font-mono text-xs text-slate-600">4*</span> when IVs are linked (e.g.{' '}
               <span className="font-mono text-xs text-slate-600">
-                9/14/12 → X1077Pidg9EC
+                9/14/12 → X1077Pidg9EC · 15/15/15 → X1178Pidge4*
               </span>
               )
             </span>

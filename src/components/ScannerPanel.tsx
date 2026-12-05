@@ -12,7 +12,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { SAMPLE_SCAN_PRESETS, findSpeciesByName } from '../data/pokemonSpecies';
+import {
+  SAMPLE_SCAN_PRESETS,
+  findSpeciesByName,
+  formatFormVariantLabel,
+  getFormVariantsForSpecies,
+} from '../data/pokemonSpecies';
 import type { HudDisplayData } from '../hooks/useFloatingOverlayHud';
 import type {
   NamingConfig,
@@ -240,6 +245,11 @@ export function ScannerPanel({
 
   const matchedSpecies = useMemo(
     () => findSpeciesByName(input.speciesName, speciesCatalog),
+    [input.speciesName, speciesCatalog]
+  );
+
+  const formVariants = useMemo(
+    () => getFormVariantsForSpecies(input.speciesName, speciesCatalog),
     [input.speciesName, speciesCatalog]
   );
 
@@ -698,6 +708,50 @@ export function ScannerPanel({
         weight: Number((sp.baseWeight * currentWRatio).toFixed(2)),
       },
       'manual'
+    );
+  }
+
+  function handleOverrideFormVariant(variant: PokemonSpecies) {
+    setSpeciesQuery(variant.name);
+    setDropdownOpen(false);
+    const nextInput: ScanInput = {
+      ...input,
+      speciesName: variant.name,
+      baseHeight: variant.baseHeight,
+      baseWeight: variant.baseWeight,
+      xxlMaxRatio: variant.xxlMaxRatio,
+    };
+
+    const activeEntry = scrollQueue[activeQueueIndex];
+    if (activeEntry) {
+      const activeBase = activeEntry.input.speciesName.split(' (')[0].trim().toLowerCase();
+      const targetBase = variant.name.split(' (')[0].trim().toLowerCase();
+      if (activeBase === targetBase) {
+        const updatedEntryInput: ScanInput = {
+          ...activeEntry.input,
+          speciesName: variant.name,
+          baseHeight: variant.baseHeight,
+          baseWeight: variant.baseWeight,
+          xxlMaxRatio: variant.xxlMaxRatio,
+        };
+        const updatedQueue = scrollQueue.map((entry, idx) =>
+          idx === activeQueueIndex
+            ? {
+                ...entry,
+                input: updatedEntryInput,
+                score: calculateShowcaseScore(updatedEntryInput),
+              }
+            : entry
+        );
+        scrollQueueRef.current = updatedQueue;
+        onScrollQueueChange(updatedQueue, activeQueueIndex);
+      }
+    }
+
+    inputRef.current = nextInput;
+    onChange(nextInput, 'manual');
+    setScanNotice(
+      `Overrode form to ${variant.name} (kept ${input.height} m · ${input.weight} kg).`
     );
   }
 
@@ -1175,7 +1229,7 @@ export function ScannerPanel({
             <span className="text-slate-500 ml-2">
               {autoCopyOnLink
                 ? `ON · Pastes once per unique name (${
-                    namingConfig.appendHexIvs !== false ? 'X####NameHEX' : 'X####Name'
+                    namingConfig.appendHexIvs !== false ? 'X####NameHEX / 4*' : 'X####Name'
                   })`
                 : 'OFF · Manual copy / paste only'}
             </span>
@@ -1449,6 +1503,39 @@ export function ScannerPanel({
                   </li>
                 ))}
               </ul>
+            )}
+
+            {formVariants.length > 1 && (
+              <div
+                role="group"
+                aria-label="Form Override"
+                className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/90 px-2.5 py-1.5"
+              >
+                <span className="text-[11px] font-semibold text-slate-600 mr-0.5">
+                  Form:
+                </span>
+                {formVariants.map((variant) => {
+                  const isCurrentForm =
+                    variant.name.toLowerCase() === input.speciesName.trim().toLowerCase() ||
+                    (!input.speciesName.includes('(') && !variant.name.includes('('));
+                  const label = formatFormVariantLabel(variant.name);
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      aria-pressed={isCurrentForm}
+                      onClick={() => handleOverrideFormVariant(variant)}
+                      className={`px-2.5 py-1 min-h-[28px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isCurrentForm
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             <p className="text-xs text-slate-500 mt-1.5 font-mono tabular-nums">
