@@ -727,7 +727,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.8"'));
+  assert.ok(appGradle.includes('versionName = "1.2.9"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -738,12 +738,14 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('cycleFormOverride'));
   assert.ok(showcaseKt.includes('inferMoveTypesFromText'));
   assert.ok(showcaseKt.includes('rankBestCandidateInCandyFamily'));
+  assert.ok(showcaseKt.includes('isSpeciesPlausibleForSummaryScreen'));
   assert.ok(showcaseKt.includes('megaEnergyLineRegex'));
   assert.ok(showcaseKt.includes('activeMegaSpeciesHint'));
   assert.ok(showcaseKt.includes('cand.xxlMaxRatio * 1.06'));
   assert.ok(showcaseKt.includes('caughtBannerSpeciesRegex'));
   assert.ok(overlayKt.includes('btnFormOverride'));
   assert.ok(overlayKt.includes('cycleFormOverride'));
+  assert.ok(overlayKt.includes('newlyClosedIvBars'));
   assert.ok(mainActivityKt.includes('refreshManualFormOverrideChips'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
@@ -1944,4 +1946,124 @@ test('githubReleaseUpdater normalizes repo inputs, enforces HTTPS GitHub downloa
   );
   assert.equal(semverNewerCheck.isUpdateAvailable, true);
 });
+
+test('Evolved Pokémon keeping a pre-evolution nickname (Screenshot_20261205-124047 ↑↑Rattata Alolan Raticate) resolves true species & clears Close Appraisal to X1080RatiB71', () => {
+  const alolanRaticateSummaryText = `CP891
+↑↑Rattata
+108 / 108 HP
+ShowcaseXXL
+42.17kg   DARK / NORMAL   XXL 1.18m
+HEAVIEST                  TALLEST
+8,188,219   7,045         789
+STARDUST    RATTATA CANDY  RATTATA CANDY XL
+POWER UP    2,500   2
+GYMS & RAIDS   TRAINER BATTLES
+Bite
+Crunch
+NEW ATTACK  10,000  25`;
+
+  const parsedSummary = parsePokemonScreenshotText(alolanRaticateSummaryText, POKEMON_SPECIES);
+  assert.equal(parsedSummary.speciesName, 'Raticate (Alolan)');
+  assert.equal(parsedSummary.height, 1.18);
+  assert.equal(parsedSummary.weight, 42.17);
+  assert.equal(parsedSummary.sizeClass, 'XXL');
+
+  // Simulate Appraisal-first -> Close Appraisal flow (user saw "Close Appraisal · IVs 11/7/1")
+  const alolanRaticateAppraisalText = `CP891
+↑↑Rattata
+42.17kg
+HEAVIEST
+Attack
+Defense
+HP
+This Raticate was caught on 10/31/2025.`;
+  const parsedAppraisal = parsePokemonScreenshotText(
+    alolanRaticateAppraisalText,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 11, ivDefense: 7, ivHp: 1 }
+  );
+  assert.equal(parsedAppraisal.speciesName, 'Raticate (Alolan)');
+  assert.equal(parsedAppraisal.ivVisible, true);
+
+  const seedInput: ScanInput = {
+    speciesName: 'Jigglypuff',
+    baseHeight: 0.5,
+    baseWeight: 5.5,
+    xxlMaxRatio: 1.75,
+    height: 0.79,
+    weight: 8.01,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    seedInput,
+    parsedAppraisal,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  assert.equal(step1.nextLinkState.statusKind, 'awaiting-summary');
+
+  // Closing Appraisal must immediately link Height (1.18m) + IVs (11/7/1) -> 1080 pts (X1080RatiB71)
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    parsedSummary,
+    POKEMON_SPECIES,
+    { now: 2000 }
+  );
+  assert.equal(step2.nextLinkState.statusKind, 'linked');
+  assert.equal(step2.nextInput.speciesName, 'Raticate (Alolan)');
+  assert.equal(step2.nextInput.height, 1.18);
+  assert.equal(step2.nextInput.weight, 42.17);
+  assert.equal(step2.nextInput.ivAttack, 11);
+  assert.equal(step2.nextInput.ivDefense, 7);
+  assert.equal(step2.nextInput.ivHp, 1);
+
+  const score = calculateShowcaseScore(step2.nextInput);
+  assert.equal(score.totalScore, 1080);
+  const nick = formatShowcaseNickname(
+    step2.nextInput.speciesName,
+    step2.nextInput.sizeClass,
+    score.totalScore,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 11, ivDefense: 7, ivHp: 1 }
+  );
+  assert.equal(nick.text, 'X1080RatiB71');
+
+  // Reverse check: unevolved Alolan Rattata nicknamed "Raticate" with EVOLVE 25 + 0.48m/5.8kg resolves Rattata (Alolan)
+  const unevolvedNamedRaticate = parsePokemonScreenshotText(
+    `CP 312
+     Raticate
+     60 / 60 HP
+     5.80kg   DARK / NORMAL   XXL 0.48m
+     WEIGHT                   HEIGHT
+     7,045 RATTATA CANDY
+     POWER UP   1,000   1
+     EVOLVE   25
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(unevolvedNamedRaticate.speciesName, 'Rattata (Alolan)');
+  assert.equal(unevolvedNamedRaticate.height, 0.48);
+
+  // Cross-species nickname check: Snorlax nicknamed "Pikachu" with SNORLAX CANDY resolves Snorlax
+  const snorlaxNamedPikachu = parsePokemonScreenshotText(
+    `CP 2,941
+     Pikachu
+     215 / 215 HP
+     920.50kg   NORMAL   XXL 3.44m
+     WEIGHT              HEIGHT
+     450 SNORLAX CANDY
+     POWER UP   5,000   4
+     GYMS & RAIDS   TRAINER BATTLES`,
+    POKEMON_SPECIES
+  );
+  assert.equal(snorlaxNamedPikachu.speciesName, 'Snorlax');
+  assert.equal(snorlaxNamedPikachu.height, 3.44);
+});
+
 

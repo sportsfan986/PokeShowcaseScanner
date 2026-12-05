@@ -1084,10 +1084,19 @@ object ShowcaseEngine {
         val alphaPrefixes = extractCustomNameAlphaPrefixes(nameBandText)
 
         // 3. When <SPECIES> CANDY is visible on screen, the Pokémon MUST belong to that Candy Family!
-        //    Handles both default names ("Kakuna") and custom nicknames ("X1055Weed327", "X1178Pidge4*", "MyChamp")
-        //    using Evolution Cost (12/25/50/100/200/400 vs none) + Types/Moves + Height/Weight/Badge + Prefix hint!
+        //    Handles default names ("Kakuna"), custom nicknames ("X1055Weed327", "X1178Pidge4*"), AND
+        //    evolved Pokémon still nicknamed after their pre-evolution (e.g. "↑↑Rattata" on an Alolan Raticate):
+        //    never blindly trust a title word if it contradicts Evolution Cost/No-Evolve or physical Height/Weight!
         if (familyMembers.isNotEmpty()) {
-            findWholeWordSpecies(nameBandText, familyMembers)?.let { exactInFamily ->
+            val exactInFamily = findWholeWordSpecies(nameBandText, familyMembers)
+            if (exactInFamily != null && isSpeciesPlausibleForSummaryScreen(
+                    candidate = exactInFamily,
+                    familyMembers = familyMembers,
+                    evoSignal = evoSignal,
+                    heightM = heightM,
+                    weightKg = weightKg
+                )
+            ) {
                 return selectBestFormVariant(
                     exactInFamily,
                     familyMembers,
@@ -1109,7 +1118,7 @@ object ShowcaseEngine {
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
-                alphaPrefixes = alphaPrefixes
+                alphaPrefixes = if (exactInFamily != null) emptyList() else alphaPrefixes
             )
         }
 
@@ -1134,6 +1143,56 @@ object ShowcaseEngine {
         }
 
         return null
+    }
+
+    /**
+     * Guards against custom nicknames that literally contain another evolution stage's name
+     * (e.g. an evolved Alolan Raticate nicknamed "↑↑Rattata" with 1.18m / 42.17kg and NO EVOLVE button).
+     * Returns false when ALL same-dex form siblings of [candidate] are contradicted by screen evolution
+     * controls or physical size bounds, while another member of [familyMembers] exists.
+     */
+    private fun isSpeciesPlausibleForSummaryScreen(
+        candidate: PokemonSpeciesEntry,
+        familyMembers: List<PokemonSpeciesEntry>,
+        evoSignal: EvolutionSignal,
+        heightM: Double,
+        weightKg: Double
+    ): Boolean {
+        val siblings = familyMembers.filter {
+            it.dexNumber == candidate.dexNumber ||
+                it.baseSpeciesName.equals(candidate.baseSpeciesName, ignoreCase = true)
+        }
+        if (siblings.isEmpty() || siblings.size == familyMembers.size) return true
+
+        val obsCost = evoSignal.evolveCost
+        if (obsCost != null) {
+            val anyMatchesCost = siblings.any { sib ->
+                val c = sib.evolveCandyCost
+                val p = sib.evolveCandyCostPurified ?: if (c != null) (c * 9) / 10 else null
+                (c != null && c == obsCost) || (p != null && p == obsCost) || (obsCost == 0 && sib.freeTradeEvolve)
+            }
+            if (!anyMatchesCost) return false
+        } else if (evoSignal.hasEvolveButton) {
+            if (siblings.none { it.evolveCandyCost != null || it.freeTradeEvolve }) return false
+        } else if (evoSignal.confirmedNoEvolveButton) {
+            if (siblings.none { it.evolveCandyCost == null }) return false
+        }
+
+        if (heightM > 0.0) {
+            val anyHeightPlausible = siblings.any { sib ->
+                sib.baseHeight > 0.0 && (heightM / sib.baseHeight) in 0.25..2.80
+            }
+            if (!anyHeightPlausible) return false
+        }
+
+        if (weightKg > 0.0) {
+            val anyWeightPlausible = siblings.any { sib ->
+                sib.baseWeight > 0.0 && (weightKg / sib.baseWeight) in 0.15..4.50
+            }
+            if (!anyWeightPlausible) return false
+        }
+
+        return true
     }
 
     private fun rankBestCandidateInCandyFamily(
@@ -1698,7 +1757,12 @@ class TwoStepScanLinker {
         val appBase = appraisal.matchedSpecies?.baseSpeciesName
             ?: appraisal.speciesName.substringBefore(" (").trim()
         if (sumBase.isNotEmpty() && appBase.isNotEmpty() && !sumBase.equals(appBase, ignoreCase = true)) {
-            return false
+            val sameFamily = !summary.matchedSpecies?.familyId.isNullOrBlank() &&
+                summary.matchedSpecies?.familyId == appraisal.matchedSpecies?.familyId
+            val exactWeightLinked = appraisal.weightKg > 0.0 && abs(summary.weightKg - appraisal.weightKg) <= 0.02
+            if (!(sameFamily && exactWeightLinked)) {
+                return false
+            }
         }
 
         return true

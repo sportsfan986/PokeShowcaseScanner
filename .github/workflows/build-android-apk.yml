@@ -64,10 +64,10 @@ jobs:
           # Monotonic UTC 10-second timestamp guarantees newVersionCode > oldVersionCode even across new repos
           export POKE_VERSION_CODE=$(( $(date +%s) / 10 ))
           echo "POKE_VERSION_CODE=${POKE_VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "Building PokeScale v1.2.8 (${POKE_GITHUB_REPO}) with monotonic versionCode=${POKE_VERSION_CODE}"
+          echo "Building PokeScale v1.2.9 (${POKE_GITHUB_REPO}) with monotonic versionCode=${POKE_VERSION_CODE}"
           gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk ../PokeScale.apk
-          cp app/build/outputs/apk/release/app-release.apk "../PokeScale-v1.2.8-b${POKE_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../PokeScale-v1.2.9-b${POKE_VERSION_CODE}.apk"
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
             APKSIGNER_BIN=$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
@@ -75,7 +75,7 @@ jobs:
               "$APKSIGNER_BIN" verify --print-certs ../PokeScale.apk
             fi
           fi
-          ls -lh ../PokeScale.apk "../PokeScale-v1.2.8-b${POKE_VERSION_CODE}.apk"
+          ls -lh ../PokeScale.apk "../PokeScale-v1.2.9-b${POKE_VERSION_CODE}.apk"
 
       - name: Upload PokeScale.apk to Actions Artifacts
         uses: actions/upload-artifact@v4
@@ -83,19 +83,19 @@ jobs:
           name: PokeScale-Release-APK
           path: |
             PokeScale.apk
-            PokeScale-v1.2.8-b*.apk
+            PokeScale-v1.2.9-b*.apk
           if-no-files-found: error
 
       - name: Publish PokeScale.apk to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          RELEASE_TAG="v1.2.8-b${POKE_VERSION_CODE}"
-          VERSIONED_APK="PokeScale-v1.2.8-b${POKE_VERSION_CODE}.apk"
+          RELEASE_TAG="v1.2.9-b${POKE_VERSION_CODE}"
+          VERSIONED_APK="PokeScale-v1.2.9-b${POKE_VERSION_CODE}.apk"
           gh release create "${RELEASE_TAG}" PokeScale.apk "${VERSIONED_APK}" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --latest \
-            --title "PokeScale v1.2.8 (Build #${POKE_VERSION_CODE}) — In-App GitHub Auto-Update & Update Checker" \
-            --notes "Signed Android Release APK v1.2.8 (versionCode ${POKE_VERSION_CODE}): Adds built-in GitHub Releases Auto-Update Checker & 1-Tap In-App APK Downloader/Installer (baked automatically with ${POKE_GITHUB_REPO}), plus 4* hundo suffix, multi-signal regional detection, and 1-tap Form Override." || \
+            --title "PokeScale v1.2.9 (Build #${POKE_VERSION_CODE}) — Fix Stuck Close Appraisal on Pre-Evo Nicknames" \
+            --notes "Signed Android Release APK v1.2.9 (versionCode ${POKE_VERSION_CODE}): Fixes stuck 'Close Appraisal' warning when an evolved Pokémon keeps a pre-evolution nickname (e.g. ↑↑Rattata on Alolan Raticate) by validating title matches against evolution stage & physical size, plus immediate post-Appraisal fade rescan and in-app GitHub Auto-Updater." || \
             echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."

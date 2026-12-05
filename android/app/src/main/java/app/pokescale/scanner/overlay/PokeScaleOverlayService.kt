@@ -311,7 +311,8 @@ class PokeScaleOverlayService : Service() {
 
                         val vision = recognizeVisionOffline(frameBitmap)
                         val ivBars = AppraisalBarScanner.analyze(frameBitmap, vision.lines)
-                        val newlyOpenedIvBars = ivBars.detected && !wasIvBarsVisibleLastFrame
+                        val ivStateTransitioned = ivBars.detected != wasIvBarsVisibleLastFrame
+                        val newlyClosedIvBars = !ivBars.detected && wasIvBarsVisibleLastFrame
                         wasIvBarsVisibleLastFrame = ivBars.detected
 
                         if (vision.fullText.isBlank() && !ivBars.detected) {
@@ -328,16 +329,16 @@ class PokeScaleOverlayService : Service() {
                         )
                         val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
                         val result = scanLinker.processFrame(parsed, namingPrefs, nowMs)
-                        Triple(result, scanLinker.didResetForNewWeight, newlyOpenedIvBars)
+                        Triple(result, scanLinker.didResetForNewWeight, ivStateTransitioned || (newlyClosedIvBars && (result?.heightM ?: 0.0) <= 0.0))
                     } finally {
                         frameBitmap.recycle()
                     }
                 } ?: continue
 
-                val (resolvedScan, resetForNewWeight, newlyOpenedIvBars) = activeScan
-                if (newlyOpenedIvBars) {
-                    // Pokémon GO animates the 3 IV bars left-to-right over ~300ms when Appraisal opens;
-                    // schedule one immediate follow-up verification scan once the bars finish settling.
+                val (resolvedScan, resetForNewWeight, shouldScheduleFollowUp) = activeScan
+                if (shouldScheduleFollowUp) {
+                    // Pokémon GO animates IV bars opening (~300ms) and Appraisal overlay fading out (~300ms);
+                    // schedule one immediate follow-up scan so both IVs and post-Appraisal Summary Height settle cleanly.
                     mainHandler.postDelayed({ forceNextScan = true }, 350L)
                 }
 
