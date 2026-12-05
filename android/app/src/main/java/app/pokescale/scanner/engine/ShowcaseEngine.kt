@@ -136,6 +136,59 @@ object ShowcaseEngine {
         "gigantamax", "showcase", "showcasexxl", "battles", "gyms", "raids"
     )
 
+    // Strictly Male-only species (Dex #) — includes Nidoran♂ line, Mothim, Gallade, and single-gender species
+    private val maleOnlyDexNumbers = setOf(
+        32, 33, 34, // Nidoran♂, Nidorino, Nidoking
+        106, 107, 128, 236, 237, 313, 381,
+        414, // Mothim (Burmy candy branch)
+        475, // Gallade (Ralts candy branch)
+        538, 539, 627, 628, 641, 642, 645,
+        859, 860, 861,
+        1014, 1015, 1016
+    )
+
+    // Strictly Female-only species (Dex #) — includes Nidoran♀ line, Wormadam, Vespiquen, Froslass, Salazzle
+    private val femaleOnlyDexNumbers = setOf(
+        29, 30, 31, // Nidoran♀, Nidorina, Nidoqueen
+        113, 115, 124, 238, 241, 242, 314, 380,
+        413, // Wormadam (Burmy candy branch)
+        416, // Vespiquen (Combee candy branch — Male Combee cannot evolve!)
+        440,
+        478, // Froslass (Snorunt candy branch)
+        488, 548, 549, 629, 630, 669, 670, 671,
+        758, // Salazzle (Salandit candy branch — Male Salandit cannot evolve!)
+        761, 762, 763, 856, 857, 858, 868, 869, 905, 957, 958, 959, 1017
+    )
+
+    fun requiredGenderForSpecies(sp: PokemonSpeciesEntry): PokemonGender {
+        if (sp.dexNumber in maleOnlyDexNumbers) return PokemonGender.MALE
+        if (sp.dexNumber in femaleOnlyDexNumbers) return PokemonGender.FEMALE
+        val lowerName = sp.name.lowercase(Locale.US)
+        if (lowerName.contains("♂") || lowerName.contains(" male") || lowerName.contains("(male)")) {
+            return PokemonGender.MALE
+        }
+        if (lowerName.contains("♀") || lowerName.contains(" female") || lowerName.contains("(female)")) {
+            return PokemonGender.FEMALE
+        }
+        return PokemonGender.UNKNOWN
+    }
+
+    fun isGenderCompatible(sp: PokemonSpeciesEntry, observedGender: PokemonGender): Boolean {
+        if (observedGender == PokemonGender.UNKNOWN) return true
+        val req = requiredGenderForSpecies(sp)
+        return req == PokemonGender.UNKNOWN || req == observedGender
+    }
+
+    private fun inferGenderFromOcrText(text: String): PokemonGender {
+        val hasMale = text.contains('♂')
+        val hasFemale = text.contains('♀')
+        return when {
+            hasMale && !hasFemale -> PokemonGender.MALE
+            hasFemale && !hasMale -> PokemonGender.FEMALE
+            else -> PokemonGender.UNKNOWN
+        }
+    }
+
     fun loadSpeciesCatalog(context: Context): List<PokemonSpeciesEntry> {
         cachedCatalog?.let { return it }
         val loaded = try {
@@ -476,9 +529,9 @@ object ShowcaseEngine {
         RegexOption.IGNORE_CASE
     )
 
-    // Captures "<SPECIES> CANDY" / "<SPECIES> CANDY XL" (including 2-word species like MR. MIME CANDY)
+    // Captures "<SPECIES> CANDY" / "<SPECIES> CANDY XL" (including 2-word species like MR. MIME CANDY and NIDORAN♂/♀ with possible OCR garbles)
     private val candyLineRegex = Regex(
-        "\\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)\\s+CANDY(?:\\s*XL)?\\b",
+        "\\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:[°+*?09])?(?:\\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:[°+*?09])?)?)\\s+CANDY(?:\\s*XL)?\\b",
         RegexOption.IGNORE_CASE
     )
     // Strips "<SPECIES> MEGA ENERGY" / "PRIMAL ENERGY" / "FUSION ENERGY" so e.g. "BEEDRILL MEGA ENERGY" never overrides Weedle!
@@ -553,7 +606,8 @@ object ShowcaseEngine {
         appraisal: AppraisalBarScanner.Result,
         ocrLines: List<OcrLineBox> = emptyList(),
         frameWidth: Int = 0,
-        frameHeight: Int = 0
+        frameHeight: Int = 0,
+        detectedGender: PokemonGender = PokemonGender.UNKNOWN
     ): ParsedFrameResult {
         val unitNormalized = euroDecimalUnitRegex.replace(rawText) { mr ->
             "${mr.groupValues[1]}.${mr.groupValues[2]}"
@@ -635,6 +689,12 @@ object ShowcaseEngine {
             null
         }
 
+        val effectiveGender = if (detectedGender != PokemonGender.UNKNOWN) {
+            detectedGender
+        } else {
+            inferGenderFromOcrText(unitNormalized)
+        }
+
         val matched = resolveBestSpecies(
             text = unitNormalized,
             catalog = catalog,
@@ -644,7 +704,8 @@ object ShowcaseEngine {
             heightM = rawHeightVal,
             weightKg = weightVal,
             explicitBadge = explicitBadge,
-            isAppraisalMode = isAppraisalMode
+            isAppraisalMode = isAppraisalMode,
+            detectedGender = effectiveGender
         )
 
         val heightVal = if (rawHeightVal > 0.0 && matched != null && matched.baseHeight > 0.0) {
@@ -733,9 +794,29 @@ object ShowcaseEngine {
         return false
     }
 
+    private fun isNidoranCandyToken(rawToken: String): Boolean {
+        val alphaOnly = rawToken.replace(Regex("[^A-Za-z0-9]"), "").lowercase(Locale.US)
+        return alphaOnly == "nidoran" ||
+            alphaOnly == "nidorano" ||
+            alphaOnly == "nidoran0" ||
+            alphaOnly == "nidorand" ||
+            alphaOnly == "nidoran9" ||
+            alphaOnly == "nidoranq"
+    }
+
+    private fun filterFamilyByGender(
+        members: List<PokemonSpeciesEntry>,
+        observedGender: PokemonGender
+    ): List<PokemonSpeciesEntry> {
+        if (observedGender == PokemonGender.UNKNOWN || members.size <= 1) return members
+        val compatible = members.filter { isGenderCompatible(it, observedGender) }
+        return if (compatible.isNotEmpty()) compatible else members
+    }
+
     private fun extractCandyFamilyMembers(
         text: String,
-        catalog: List<PokemonSpeciesEntry>
+        catalog: List<PokemonSpeciesEntry>,
+        observedGender: PokemonGender = PokemonGender.UNKNOWN
     ): List<PokemonSpeciesEntry> {
         val matches = candyLineRegex.findAll(text).toList()
         for (m in matches) {
@@ -744,7 +825,7 @@ object ShowcaseEngine {
                 .filter { tok ->
                     val low = tok.lowercase(Locale.US)
                     tok.length >= 2 &&
-                        !tok.any { it.isDigit() } &&
+                        (!tok.any { it.isDigit() } || isNidoranCandyToken(tok)) &&
                         low !in setOf("stardust", "xl", "rare", "candy", "energy", "mega", "primal")
                 }
             if (cleanedTokens.isEmpty()) continue
@@ -753,9 +834,32 @@ object ShowcaseEngine {
                 add(cleanedTokens.last())
             }
             for (candToken in candidatesToTry) {
+                // Gender-branching Nidoran♀ vs Nidoran♂ candy handling:
+                // Never strip ♂/♀ and blindly lock onto Dex #29 Nidoran♀!
+                if (isNidoranCandyToken(candToken)) {
+                    val tokenGender = when {
+                        observedGender != PokemonGender.UNKNOWN -> observedGender
+                        candToken.contains('♂') || rawCandy.contains('♂') -> PokemonGender.MALE
+                        candToken.contains('♀') || rawCandy.contains('♀') -> PokemonGender.FEMALE
+                        else -> PokemonGender.UNKNOWN
+                    }
+                    val nidoPool = when (tokenGender) {
+                        PokemonGender.MALE -> catalog.filter { it.familyId == "FAMILY_NIDORAN_MALE" }
+                        PokemonGender.FEMALE -> catalog.filter { it.familyId == "FAMILY_NIDORAN_FEMALE" }
+                        PokemonGender.UNKNOWN -> catalog.filter {
+                            it.familyId == "FAMILY_NIDORAN_MALE" || it.familyId == "FAMILY_NIDORAN_FEMALE"
+                        }
+                    }
+                    if (nidoPool.isNotEmpty()) return nidoPool
+                }
+
+                val normWithGender = candToken.replace(Regex("[^A-Za-z0-9♀♂]"), "").lowercase(Locale.US)
                 val normTarget = candToken.replace(Regex("[^A-Za-z0-9]"), "").lowercase(Locale.US)
                 if (normTarget.length < 3) continue
                 val exactCandySp = catalog.firstOrNull { sp ->
+                    sp.candyName.replace(Regex("[^A-Za-z0-9♀♂]"), "").lowercase(Locale.US) == normWithGender ||
+                        sp.baseSpeciesName.replace(Regex("[^A-Za-z0-9♀♂]"), "").lowercase(Locale.US) == normWithGender
+                } ?: catalog.firstOrNull { sp ->
                     sp.candyName.replace(Regex("[^A-Za-z0-9]"), "").lowercase(Locale.US) == normTarget ||
                         sp.baseSpeciesName.replace(Regex("[^A-Za-z0-9]"), "").lowercase(Locale.US) == normTarget
                 } ?: catalog.firstOrNull { sp ->
@@ -766,10 +870,11 @@ object ShowcaseEngine {
                 if (exactCandySp != null) {
                     val famId = exactCandySp.familyId
                     val candyLower = exactCandySp.candyName.lowercase(Locale.US)
-                    return catalog.filter { sp ->
+                    val rawFamily = catalog.filter { sp ->
                         (famId.isNotEmpty() && sp.familyId == famId) ||
                             (candyLower.isNotEmpty() && sp.candyName.lowercase(Locale.US) == candyLower)
                     }
+                    return filterFamilyByGender(rawFamily, observedGender)
                 }
             }
         }
@@ -1022,7 +1127,8 @@ object ShowcaseEngine {
         heightM: Double,
         weightKg: Double,
         explicitBadge: String?,
-        isAppraisalMode: Boolean
+        isAppraisalMode: Boolean,
+        detectedGender: PokemonGender = PokemonGender.UNKNOWN
     ): PokemonSpeciesEntry? {
         if (catalog.isEmpty()) return null
 
@@ -1036,7 +1142,7 @@ object ShowcaseEngine {
             .find(textWithoutResources)?.range?.first ?: textWithoutResources.length
         val upperCardText = textWithoutResources.substring(0, moveCutoffIdx)
 
-        val familyMembers = extractCandyFamilyMembers(text, catalog)
+        val familyMembers = extractCandyFamilyMembers(text, catalog, detectedGender)
         val evoSignal = extractEvolutionSignal(text, ocrLines, frameHeight, isAppraisalMode)
         val observedTypes = extractObservedTypes(upperCardText, ocrLines, frameWidth, frameHeight)
         val inferredMoveTypes = inferMoveTypesFromText(textWithoutResources)
@@ -1094,7 +1200,8 @@ object ShowcaseEngine {
                     familyMembers = familyMembers,
                     evoSignal = evoSignal,
                     heightM = heightM,
-                    weightKg = weightKg
+                    weightKg = weightKg,
+                    observedGender = detectedGender
                 )
             ) {
                 return selectBestFormVariant(
@@ -1118,27 +1225,33 @@ object ShowcaseEngine {
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
-                alphaPrefixes = if (exactInFamily != null) emptyList() else alphaPrefixes
+                alphaPrefixes = if (exactInFamily != null) emptyList() else alphaPrefixes,
+                observedGender = detectedGender
             )
         }
 
         // 4. Whole-word match in Name Band or Upper Card (when Candy line is occluded, e.g. on Appraisal)
-        findWholeWordSpecies(nameBandText, catalog)?.let { baseMatch ->
+        val genderCompatibleCatalog = if (detectedGender != PokemonGender.UNKNOWN) {
+            catalog.filter { isGenderCompatible(it, detectedGender) }.ifEmpty { catalog }
+        } else {
+            catalog
+        }
+        findWholeWordSpecies(nameBandText, genderCompatibleCatalog)?.let { baseMatch ->
             return selectBestFormVariant(
-                baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                baseMatch, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
             )
         }
-        findWholeWordSpecies(upperCardText, catalog)?.let { baseMatch ->
+        findWholeWordSpecies(upperCardText, genderCompatibleCatalog)?.let { baseMatch ->
             return selectBestFormVariant(
-                baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                baseMatch, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
             )
         }
 
         // 5. Pure-title OCR 1-char typo fallback (ignores custom nicknames with 2+ digits like "X1055Weed327" or "X1178Pidge4*")
         val rawTitleLines = nameBandText.lines().map { stripTrailingPencilNoise(it) }
-        fuzzyMatchSpeciesFromLines(rawTitleLines, catalog)?.let { fuzzy ->
+        fuzzyMatchSpeciesFromLines(rawTitleLines, genderCompatibleCatalog)?.let { fuzzy ->
             return selectBestFormVariant(
-                fuzzy, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                fuzzy, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
             )
         }
 
@@ -1147,22 +1260,28 @@ object ShowcaseEngine {
 
     /**
      * Guards against custom nicknames that literally contain another evolution stage's name
-     * (e.g. an evolved Alolan Raticate nicknamed "↑↑Rattata" with 1.18m / 42.17kg and NO EVOLVE button).
-     * Returns false when ALL same-dex form siblings of [candidate] are contradicted by screen evolution
-     * controls or physical size bounds, while another member of [familyMembers] exists.
+     * (e.g. an evolved Alolan Raticate nicknamed "↑↑Rattata" with 1.18m / 42.17kg and NO EVOLVE button,
+     * or a Male Nidoking nicknamed "Nidoqueen").
+     * Returns false when ALL same-dex form siblings of [candidate] are contradicted by gender, screen
+     * evolution controls, or physical size bounds, while another member of [familyMembers] exists.
      */
     private fun isSpeciesPlausibleForSummaryScreen(
         candidate: PokemonSpeciesEntry,
         familyMembers: List<PokemonSpeciesEntry>,
         evoSignal: EvolutionSignal,
         heightM: Double,
-        weightKg: Double
+        weightKg: Double,
+        observedGender: PokemonGender = PokemonGender.UNKNOWN
     ): Boolean {
         val siblings = familyMembers.filter {
             it.dexNumber == candidate.dexNumber ||
                 it.baseSpeciesName.equals(candidate.baseSpeciesName, ignoreCase = true)
         }
         if (siblings.isEmpty() || siblings.size == familyMembers.size) return true
+
+        if (observedGender != PokemonGender.UNKNOWN && siblings.none { isGenderCompatible(it, observedGender) }) {
+            return false
+        }
 
         val obsCost = evoSignal.evolveCost
         if (obsCost != null) {
@@ -1204,7 +1323,8 @@ object ShowcaseEngine {
         heightM: Double,
         weightKg: Double,
         explicitBadge: String?,
-        alphaPrefixes: List<String>
+        alphaPrefixes: List<String>,
+        observedGender: PokemonGender = PokemonGender.UNKNOWN
     ): PokemonSpeciesEntry? {
         if (familyMembers.isEmpty()) return null
         if (familyMembers.size == 1) return familyMembers.first()
@@ -1220,7 +1340,8 @@ object ShowcaseEngine {
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
-                alphaPrefixes = alphaPrefixes
+                alphaPrefixes = alphaPrefixes,
+                observedGender = observedGender
             )
         }
     }
@@ -1234,9 +1355,16 @@ object ShowcaseEngine {
         heightM: Double,
         weightKg: Double,
         explicitBadge: String?,
-        alphaPrefixes: List<String>
+        alphaPrefixes: List<String>,
+        observedGender: PokemonGender = PokemonGender.UNKNOWN
     ): Double {
         var score = 0.0
+
+        // 0. Strict Gender Compatibility Check (eliminates Nidoqueen on Male, Gallade on Female,
+        //    Vespiquen on Male Combee, Salazzle on Male Salandit, Wormadam vs Mothim, Froslass on Male)
+        if (!isGenderCompatible(cand, observedGender)) {
+            score += 24.0
+        }
 
         // 1. Evolution Cost & Evolvability Signal (strongest stage & regional evo separator: e.g. Galarian Farfetch'd/Corsola/Mr. Mime 50 vs Kanto null)
         val obsCost = evoSignal.evolveCost

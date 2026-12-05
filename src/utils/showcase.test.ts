@@ -9,6 +9,7 @@ import {
 import type { NamingConfig, ScanInput } from '../types/showcase';
 import {
   analyzeAppraisalBarsFromImageData,
+  analyzeGenderIconFromImageData,
   parsePokemonScreenshotText,
 } from './localScanner';
 import { parseGameMasterSpecies } from './openSourceSync';
@@ -721,7 +722,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.9"'));
+  assert.ok(appGradle.includes('versionName = "1.2.10"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -733,6 +734,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('inferMoveTypesFromText'));
   assert.ok(showcaseKt.includes('rankBestCandidateInCandyFamily'));
   assert.ok(showcaseKt.includes('isSpeciesPlausibleForSummaryScreen'));
+  assert.ok(showcaseKt.includes('isNidoranCandyToken'));
+  assert.ok(showcaseKt.includes('filterFamilyByGender'));
+  assert.ok(showcaseKt.includes('maleOnlyDexNumbers'));
+  assert.ok(showcaseKt.includes('femaleOnlyDexNumbers'));
   assert.ok(showcaseKt.includes('megaEnergyLineRegex'));
   assert.ok(showcaseKt.includes('activeMegaSpeciesHint'));
   assert.ok(showcaseKt.includes('cand.xxlMaxRatio * 1.06'));
@@ -740,6 +745,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(overlayKt.includes('btnFormOverride'));
   assert.ok(overlayKt.includes('cycleFormOverride'));
   assert.ok(overlayKt.includes('newlyClosedIvBars'));
+  assert.ok(overlayKt.includes('detectGenderIcon'));
   assert.ok(mainActivityKt.includes('refreshManualFormOverrideChips'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
@@ -803,6 +809,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(barScannerKt.includes('0.525'));
   assert.ok(barScannerKt.includes('coerceIn(1, 14)'));
   assert.ok(barScannerKt.includes('(r - g) >= 48'));
+  assert.ok(barScannerKt.includes('fun detectGenderIcon'));
+  assert.ok(barScannerKt.includes('enum class PokemonGender'));
   assert.ok(showcaseKt.includes('TALLEST|SHORTEST'));
   assert.ok(showcaseKt.includes('pendingAppraisal'));
   assert.ok(!showcaseKt.includes('baseH * 1.55'));
@@ -2070,5 +2078,272 @@ This Raticate was caught on 10/31/2025.`;
   assert.equal(snorlaxNamedPikachu.speciesName, 'Snorlax');
   assert.equal(snorlaxNamedPikachu.height, 3.44);
 });
+
+test('gender-branching candy species detection accurately separates Nidoking/Nidoqueen, Combee/Vespiquen, Salandit/Salazzle, Wormadam/Mothim, Gardevoir/Gallade, and Glalie/Froslass', () => {
+  // 1. Exact user Nidoking screenshot: previously mis-nicknamed "X0961Nidoque", OCR drops ♂ -> "NIDORAN CANDY",
+  //    pixel gender detector reads Male (♂) -> must resolve Nidoking (911 pts, X0911Nidokin), NOT Nidoqueen!
+  const nidokingTextDroppedSymbol = `CP1213
+X0961Nidoque
+111 / 111 HP
+ShowcaseXXL
+103.15kg   POISON / GROUND   XXL 2.1m
+WEIGHT                       TALLEST
+8,188,219   3,668          448
+STARDUST    NIDORAN CANDY  NIDORAN CANDY XL
+POWER UP    2,200   2
+GYMS & RAIDS   TRAINER BATTLES
+Poison Jab
+Earthquake`;
+
+  const parsedNidoking = parsePokemonScreenshotText(
+    nidokingTextDroppedSymbol,
+    POKEMON_SPECIES,
+    undefined,
+    'male'
+  );
+  assert.equal(parsedNidoking.speciesName, 'Nidoking');
+  assert.equal(parsedNidoking.height, 2.1);
+  assert.equal(parsedNidoking.weight, 103.15);
+  assert.equal(parsedNidoking.sizeClass, 'XXL');
+  const nidokingScore = calculateShowcaseScore({
+    speciesName: parsedNidoking.speciesName,
+    baseHeight: parsedNidoking.matchedSpecies!.baseHeight,
+    baseWeight: parsedNidoking.matchedSpecies!.baseWeight,
+    xxlMaxRatio: parsedNidoking.matchedSpecies!.xxlMaxRatio,
+    height: parsedNidoking.height,
+    weight: parsedNidoking.weight,
+    sizeClass: parsedNidoking.sizeClass,
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  });
+  assert.equal(nidokingScore.totalScore, 911);
+
+  // 1b. NIDORAN♂ CANDY text fallback (even when pixel gender is unknown) -> Nidoking
+  const nidokingTextWithSymbol = nidokingTextDroppedSymbol.replace(
+    'NIDORAN CANDY',
+    'NIDORAN♂ CANDY'
+  );
+  assert.equal(
+    parsePokemonScreenshotText(nidokingTextWithSymbol, POKEMON_SPECIES, undefined, 'unknown')
+      .speciesName,
+    'Nidoking'
+  );
+
+  // 1c. OCR-garbled NIDORANO CANDY + pixel male -> Nidoking
+  const nidokingGarbledCandy = nidokingTextDroppedSymbol.replace(
+    'NIDORAN CANDY',
+    'NIDORANO CANDY'
+  );
+  assert.equal(
+    parsePokemonScreenshotText(nidokingGarbledCandy, POKEMON_SPECIES, undefined, 'male')
+      .speciesName,
+    'Nidoking'
+  );
+
+  // 1d. Female Nidoqueen with dropped ♀ in NIDORAN CANDY + pixel female -> Nidoqueen
+  assert.equal(
+    parsePokemonScreenshotText(nidokingTextDroppedSymbol, POKEMON_SPECIES, undefined, 'female')
+      .speciesName,
+    'Nidoqueen'
+  );
+
+  // 2. Male Combee has NO EVOLVE button in Pokémon GO — gender must prevent misidentifying as Vespiquen!
+  const maleCombeeText = `CP 315
+X0988Comb
+55 / 55 HP
+8.40kg   BUG / FLYING   XXL 0.49m
+WEIGHT                  TALLEST
+1,200   COMBEE CANDY
+POWER UP   1,600   2
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(maleCombeeText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Combee'
+  );
+
+  // Female Vespiquen (no EVOLVE button, 1.95m XXL) -> Vespiquen
+  const femaleVespiquenText = `CP 1450
+X1022Vesp
+120 / 120 HP
+62.00kg   BUG / FLYING   XXL 1.95m
+WEIGHT                   TALLEST
+1,200   COMBEE CANDY
+POWER UP   2,500   2
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(femaleVespiquenText, POKEMON_SPECIES, undefined, 'female')
+      .speciesName,
+    'Vespiquen'
+  );
+
+  // 3. Male Salandit has NO EVOLVE button — gender must prevent misidentifying as Salazzle!
+  const maleSalanditText = `CP 612
+X0950Sala
+74 / 74 HP
+7.50kg   POISON / FIRE   XXL 0.96m
+WEIGHT                   TALLEST
+420   SALANDIT CANDY
+POWER UP   1,900   2
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(maleSalanditText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Salandit'
+  );
+
+  // 4. Burmy family: Male evolved -> Mothim; Female evolved -> Wormadam
+  const maleMothimText = `CP 1120
+X1010Moth
+104 / 104 HP
+38.00kg   BUG / FLYING   XXL 1.48m
+WEIGHT                   TALLEST
+850   BURMY CANDY
+POWER UP   2,500   2
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(maleMothimText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Mothim'
+  );
+
+  const femaleWormadamText = `CP 980
+X0995Worm
+96 / 96 HP
+10.50kg   BUG / GRASS   XXL 0.82m
+WEIGHT                  TALLEST
+850   BURMY CANDY
+POWER UP   2,500   2
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(femaleWormadamText, POKEMON_SPECIES, undefined, 'female')
+      .speciesName,
+    'Wormadam'
+  );
+
+  // 5. Ralts family: Female cannot be Gallade (even if typing OCR dropped Fairy); Male Psychic/Fighting -> Gallade
+  const femaleGardevoirNoTypeText = `CP 2410
+X1050Gard
+138 / 138 HP
+81.00kg   XXL 2.48m
+WEIGHT    TALLEST
+900   RALTS CANDY
+POWER UP   3,500   3
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(femaleGardevoirNoTypeText, POKEMON_SPECIES, undefined, 'female')
+      .speciesName,
+    'Gardevoir'
+  );
+
+  const maleGalladeText = `CP 2410
+X1050Gall
+138 / 138 HP
+85.00kg   PSYCHIC / FIGHTING   XXL 2.48m
+WEIGHT                         TALLEST
+900   RALTS CANDY
+POWER UP   3,500   3
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(maleGalladeText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Gallade'
+  );
+
+  // 6. Snorunt family: Male cannot be Froslass -> resolves Glalie
+  const maleGlalieText = `CP 1580
+X1012Glal
+140 / 140 HP
+390.00kg   ICE   XXL 2.38m
+WEIGHT           TALLEST
+650   SNORUNT CANDY
+POWER UP   2,500   2
+GYMS & RAIDS   TRAINER BATTLES`;
+  assert.equal(
+    parsePokemonScreenshotText(maleGlalieText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Glalie'
+  );
+});
+
+test('analyzeGenderIconFromImageData accurately detects ♂ Male and ♀ Female icons on real Pokémon GO screenshots', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const zlib = await import('node:zlib');
+
+  const decodePngRgba = (
+    filePath: string
+  ): { width: number; height: number; data: Uint8ClampedArray } => {
+    const buf = fs.readFileSync(filePath);
+    let pos = 8;
+    let width = 0;
+    let height = 0;
+    let colorType = 6;
+    const idatChunks: Buffer[] = [];
+    while (pos < buf.length) {
+      const length = buf.readUInt32BE(pos);
+      const type = buf.subarray(pos + 4, pos + 8).toString('ascii');
+      const chunk = buf.subarray(pos + 8, pos + 8 + length);
+      pos += 12 + length;
+      if (type === 'IHDR') {
+        width = chunk.readUInt32BE(0);
+        height = chunk.readUInt32BE(4);
+        colorType = chunk[9];
+      } else if (type === 'IDAT') {
+        idatChunks.push(chunk);
+      } else if (type === 'IEND') {
+        break;
+      }
+    }
+    const raw = zlib.inflateSync(Buffer.concat(idatChunks));
+    const bpp = colorType === 6 ? 4 : 3;
+    const stride = width * bpp;
+    const recon = new Uint8Array(height * stride);
+    for (let y = 0; y < height; y++) {
+      const ft = raw[y * (stride + 1)];
+      const rowOff = y * (stride + 1) + 1;
+      const dst = y * stride;
+      const prev = (y - 1) * stride;
+      for (let i = 0; i < stride; i++) {
+        const a = i >= bpp ? recon[dst + i - bpp] : 0;
+        const b = y > 0 ? recon[prev + i] : 0;
+        const c = y > 0 && i >= bpp ? recon[prev + i - bpp] : 0;
+        let v = raw[rowOff + i];
+        if (ft === 1) v = (v + a) & 255;
+        else if (ft === 2) v = (v + b) & 255;
+        else if (ft === 3) v = (v + ((a + b) >> 1)) & 255;
+        else if (ft === 4) {
+          const p = a + b - c;
+          const pa = Math.abs(p - a);
+          const pb = Math.abs(p - b);
+          const pc = Math.abs(p - c);
+          const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+          v = (v + pr) & 255;
+        }
+        recon[dst + i] = v;
+      }
+    }
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let p = 0; p < width * height; p++) {
+      rgba[p * 4] = recon[p * bpp];
+      rgba[p * 4 + 1] = recon[p * bpp + 1];
+      rgba[p * 4 + 2] = recon[p * bpp + 2];
+      rgba[p * 4 + 3] = bpp === 4 ? recon[p * bpp + 3] : 255;
+    }
+    return { width, height, data: rgba };
+  };
+
+  const fixtures: Array<[string, 'male' | 'female']> = [
+    ['public/assets/aistudio/Screenshot_20261205-131331_40b8795b.png', 'male'], // Nidoking ♂
+    ['public/assets/aistudio/Screenshot_20261205-060844_32205c5d.png', 'female'], // Pidgeot ♀
+    ['public/assets/aistudio/Screenshot_20261205-124047_2928a99e.png', 'male'], // Alolan Raticate ♂
+    ['public/assets/aistudio/Screenshot_20261204-204056_4fc62bb8.png', 'female'], // Lucky card ♀
+  ];
+
+  for (const [relPath, expected] of fixtures) {
+    const absPath = path.join(process.cwd(), relPath);
+    if (!fs.existsSync(absPath)) continue;
+    const img = decodePngRgba(absPath);
+    const detected = analyzeGenderIconFromImageData(img.data, img.width, img.height);
+    assert.equal(detected, expected, `Expected ${expected} for ${relPath}, got ${detected}`);
+  }
+});
+
 
 

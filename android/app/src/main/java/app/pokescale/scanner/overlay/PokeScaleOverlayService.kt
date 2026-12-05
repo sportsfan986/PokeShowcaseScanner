@@ -311,6 +311,7 @@ class PokeScaleOverlayService : Service() {
 
                         val vision = recognizeVisionOffline(frameBitmap)
                         val ivBars = AppraisalBarScanner.analyze(frameBitmap, vision.lines)
+                        val detectedGender = AppraisalBarScanner.detectGenderIcon(frameBitmap)
                         val ivStateTransitioned = ivBars.detected != wasIvBarsVisibleLastFrame
                         val newlyClosedIvBars = !ivBars.detected && wasIvBarsVisibleLastFrame
                         wasIvBarsVisibleLastFrame = ivBars.detected
@@ -325,7 +326,8 @@ class PokeScaleOverlayService : Service() {
                             appraisal = ivBars,
                             ocrLines = vision.lines,
                             frameWidth = frameBitmap.width,
-                            frameHeight = frameBitmap.height
+                            frameHeight = frameBitmap.height,
+                            detectedGender = detectedGender
                         )
                         val namingPrefs = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
                         val result = scanLinker.processFrame(parsed, namingPrefs, nowMs)

@@ -2,6 +2,8 @@ import { editDistance, findSpeciesByName } from '../data/pokemonSpecies';
 import type { LocalScanResult, PokemonSpecies, SizeClass } from '../types/showcase';
 import { inferSizeClassFromRatio } from './showcase';
 
+export type PokemonGender = 'male' | 'female' | 'unknown';
+
 export interface AppraisalBarScanResult {
   detected: boolean;
   ivAttack: number;
@@ -246,6 +248,275 @@ export function analyzeAppraisalBarsFromImageData(
   return { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 };
 }
 
+/**
+ * Detects the Pokémon GO gender symbol (`♂` Male vs `♀` Female) printed in muted slate-teal
+ * (~RGB 190,206,211) on the right edge of the Pokémon info card (~82%..95% X, ~34%..56% Y).
+ *
+ * Uses 8-connected component clustering + aspect/quadrant/corner geometry:
+ * - Male (`♂`): square aspect (~0.98), arrow in top-right (TR ~44% vs TL ~16%, TR corner ~22% vs TL ~0%).
+ * - Female (`♀`): tall narrow aspect (~0.66), horizontally symmetric (|TR - TL| <= 0.12), bottom cross stem.
+ */
+export function analyzeGenderIconFromImageData(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number
+): PokemonGender {
+  if (width < 120 || height < 180) return 'unknown';
+
+  const x0 = Math.max(0, Math.floor(width * 0.82));
+  const x1 = Math.min(width, Math.floor(width * 0.95));
+  const y0 = Math.max(0, Math.floor(height * 0.34));
+  const y1 = Math.min(height, Math.floor(height * 0.56));
+  const rw = x1 - x0;
+  const rh = y1 - y0;
+  if (rw < 12 || rh < 20) return 'unknown';
+
+  const mask = new Uint8Array(rw * rh);
+  for (let ry = 0; ry < rh; ry++) {
+    const y = y0 + ry;
+    for (let rx = 0; rx < rw; rx++) {
+      const idx = (y * width + (x0 + rx)) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      if (
+        maxC <= 228 &&
+        minC >= 85 &&
+        Math.abs(r - g) <= 38 &&
+        Math.abs(g - b) <= 38 &&
+        b >= r - 18
+      ) {
+        mask[ry * rw + rx] = 1;
+      }
+    }
+  }
+
+  const minH = Math.max(10, Math.floor(height * 0.015));
+  const maxH = Math.max(minH + 4, Math.floor(height * 0.05));
+  const minW = Math.max(8, Math.floor(width * 0.02));
+  const maxW = Math.max(minW + 4, Math.floor(width * 0.088));
+
+  const visited = new Uint8Array(rw * rh);
+  const queueX = new Int32Array(rw * rh);
+  const queueY = new Int32Array(rw * rh);
+
+  let bestPtsX: Int32Array | null = null;
+  let bestPtsY: Int32Array | null = null;
+  let bestCount = 0;
+  let bestMinX = 0;
+  let bestMaxX = 0;
+  let bestMinY = 0;
+  let bestMaxY = 0;
+
+  for (let sy = 0; sy < rh; sy++) {
+    for (let sx = 0; sx < rw; sx++) {
+      const startIdx = sy * rw + sx;
+      if (!mask[startIdx] || visited[startIdx]) continue;
+
+      let qHead = 0;
+      let qTail = 0;
+      queueX[qTail] = sx;
+      queueY[qTail] = sy;
+      qTail++;
+      visited[startIdx] = 1;
+
+      let cMinX = sx;
+      let cMaxX = sx;
+      let cMinY = sy;
+      let cMaxY = sy;
+
+      while (qHead < qTail) {
+        const cx = queueX[qHead];
+        const cy = queueY[qHead];
+        qHead++;
+
+        if (cx < cMinX) cMinX = cx;
+        if (cx > cMaxX) cMaxX = cx;
+        if (cy < cMinY) cMinY = cy;
+        if (cy > cMaxY) cMaxY = cy;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= rh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cx + dx;
+            if (nx < 0 || nx >= rw) continue;
+            const nIdx = ny * rw + nx;
+            if (mask[nIdx] && !visited[nIdx]) {
+              visited[nIdx] = 1;
+              queueX[qTail] = nx;
+              queueY[qTail] = ny;
+              qTail++;
+            }
+          }
+        }
+      }
+
+      const compCount = qTail;
+      const compW = cMaxX - cMinX + 1;
+      const compH = cMaxY - cMinY + 1;
+      if (compCount < 24 || compH < minH || compH > maxH || compW < minW || compW > maxW) {
+        continue;
+      }
+
+      // Confirm component sits cleanly on the bright white/Lucky Pokémon card background
+      let brightHits = 0;
+      let borderChecks = 0;
+      const topBorderY = Math.max(0, cMinY - 3);
+      const botBorderY = Math.min(rh - 1, cMaxY + 3);
+      const stepX = Math.max(1, Math.floor(compW / 4));
+      const bxStart = Math.max(0, cMinX - 3);
+      const bxEnd = Math.min(rw - 1, cMaxX + 3);
+
+      for (const by of [topBorderY, botBorderY]) {
+        for (let bx = bxStart; bx <= bxEnd; bx += stepX) {
+          const idx = ((y0 + by) * width + (x0 + bx)) * 4;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const luma = (r * 77 + g * 150 + b * 29) >> 8;
+          borderChecks++;
+          if (luma >= 220 && Math.max(r, g, b) >= 228) {
+            brightHits++;
+          }
+        }
+      }
+
+      if (borderChecks > 0 && brightHits / borderChecks >= 0.65 && compCount > bestCount) {
+        bestCount = compCount;
+        bestPtsX = queueX.slice(0, compCount);
+        bestPtsY = queueY.slice(0, compCount);
+        bestMinX = cMinX;
+        bestMaxX = cMaxX;
+        bestMinY = cMinY;
+        bestMaxY = cMaxY;
+      }
+    }
+  }
+
+  if (!bestPtsX || !bestPtsY || bestCount < 24) return 'unknown';
+
+  const compW = bestMaxX - bestMinX + 1;
+  const compH = bestMaxY - bestMinY + 1;
+  const aspect = compW / compH;
+  const midX = (bestMinX + bestMaxX) * 0.5;
+  const midY = (bestMinY + bestMaxY) * 0.5;
+
+  let tl = 0;
+  let tr = 0;
+  let bl = 0;
+  let br = 0;
+  let tlCorner = 0;
+  let trCorner = 0;
+
+  const tlLimitX = bestMinX + compW * 0.35;
+  const tlLimitY = bestMinY + compH * 0.25;
+  const trLimitX = bestMinX + compW * 0.7;
+  const trLimitY = bestMinY + compH * 0.3;
+
+  for (let i = 0; i < bestCount; i++) {
+    const px = bestPtsX[i];
+    const py = bestPtsY[i];
+    if (px <= midX && py <= midY) tl++;
+    else if (px > midX && py <= midY) tr++;
+    else if (px <= midX && py > midY) bl++;
+    else br++;
+
+    if (px <= tlLimitX && py <= tlLimitY) tlCorner++;
+    if (px >= trLimitX && py <= trLimitY) trCorner++;
+  }
+
+  const tlFrac = tl / bestCount;
+  const trFrac = tr / bestCount;
+  const blFrac = bl / bestCount;
+  const brFrac = br / bestCount;
+  const tlCornerFrac = tlCorner / bestCount;
+  const trCornerFrac = trCorner / bestCount;
+
+  if (aspect >= 0.82 && trFrac - tlFrac >= 0.1 && trCornerFrac > tlCornerFrac + 0.05) {
+    return 'male';
+  }
+  if (aspect <= 0.82 && Math.abs(trFrac - tlFrac) <= 0.12 && Math.abs(blFrac - brFrac) <= 0.12) {
+    return 'female';
+  }
+  if (trFrac - tlFrac >= 0.14 && trCornerFrac >= 0.14) {
+    return 'male';
+  }
+  return 'unknown';
+}
+
+const MALE_ONLY_DEX_NUMBERS = new Set<number>([
+  32, 33, 34, // Nidoran♂, Nidorino, Nidoking
+  106, 107, 128, 236, 237, 313, 381,
+  414, // Mothim (Burmy candy branch)
+  475, // Gallade (Ralts candy branch)
+  538, 539, 627, 628, 641, 642, 645,
+  859, 860, 861,
+  1014, 1015, 1016,
+]);
+
+const FEMALE_ONLY_DEX_NUMBERS = new Set<number>([
+  29, 30, 31, // Nidoran♀, Nidorina, Nidoqueen
+  113, 115, 124, 238, 241, 242, 314, 380,
+  413, // Wormadam (Burmy candy branch)
+  416, // Vespiquen (Combee candy branch — Male Combee cannot evolve!)
+  440,
+  478, // Froslass (Snorunt candy branch)
+  488, 548, 549, 629, 630, 669, 670, 671,
+  758, // Salazzle (Salandit candy branch — Male Salandit cannot evolve!)
+  761, 762, 763, 856, 857, 858, 868, 869, 905, 957, 958, 959, 1017,
+]);
+
+export function requiredGenderForSpecies(sp: PokemonSpecies): PokemonGender {
+  if (MALE_ONLY_DEX_NUMBERS.has(sp.dexNumber)) return 'male';
+  if (FEMALE_ONLY_DEX_NUMBERS.has(sp.dexNumber)) return 'female';
+  const lower = sp.name.toLowerCase();
+  if (lower.includes('♂') || lower.includes(' male') || lower.includes('(male)')) return 'male';
+  if (lower.includes('♀') || lower.includes(' female') || lower.includes('(female)')) return 'female';
+  return 'unknown';
+}
+
+export function isSpeciesGenderCompatible(
+  sp: PokemonSpecies,
+  observedGender: PokemonGender
+): boolean {
+  if (observedGender === 'unknown') return true;
+  const req = requiredGenderForSpecies(sp);
+  return req === 'unknown' || req === observedGender;
+}
+
+function inferGenderFromOcrText(text: string): PokemonGender {
+  const hasMale = text.includes('♂');
+  const hasFemale = text.includes('♀');
+  if (hasMale && !hasFemale) return 'male';
+  if (hasFemale && !hasMale) return 'female';
+  return 'unknown';
+}
+
+function isNidoranCandyToken(rawToken: string): boolean {
+  const alphaOnly = rawToken.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+  return (
+    alphaOnly === 'nidoran' ||
+    alphaOnly === 'nidorano' ||
+    alphaOnly === 'nidoran0' ||
+    alphaOnly === 'nidorand' ||
+    alphaOnly === 'nidoran9' ||
+    alphaOnly === 'nidoranq'
+  );
+}
+
+function filterCandyFamilyByGender(
+  members: PokemonSpecies[],
+  observedGender: PokemonGender
+): PokemonSpecies[] {
+  if (observedGender === 'unknown' || members.length <= 1) return members;
+  const compatible = members.filter((sp) => isSpeciesGenderCompatible(sp, observedGender));
+  return compatible.length > 0 ? compatible : members;
+}
+
 const POKEMON_TYPES_SET = new Set([
   'normal',
   'fire',
@@ -481,28 +752,54 @@ function inferMoveTypesFromText(text: string): string[] {
   return hits;
 }
 
-function extractCandyFamilyMembers(text: string, catalog: PokemonSpecies[]): PokemonSpecies[] {
-  const candyRegex = /\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?)\s+CANDY(?:\s*XL)?\b/gi;
+function extractCandyFamilyMembers(
+  text: string,
+  catalog: PokemonSpecies[],
+  observedGender: PokemonGender = 'unknown'
+): PokemonSpecies[] {
+  const candyRegex =
+    /\b([A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:[°+*?09])?(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:[°+*?09])?)?)\s+CANDY(?:\s*XL)?\b/gi;
   const ignoreWords = new Set(['rare', 'xl', 'stardust', 'mega', 'primal', 'bonus']);
-  const detectedNames: string[] = [];
+  const detectedEntries: Array<{ cand: string; rawCandy: string }> = [];
 
   for (const match of text.matchAll(candyRegex)) {
-    const rawCandy = match[1]
-      .replace(/^\d+\s+/, '')
-      .trim();
+    const rawCandy = match[1].replace(/^\d+\s+/, '').trim();
     if (!rawCandy) continue;
     // Take trailing species word(s) if preceded by OCR noise words
     const tokens = rawCandy.split(/\s+/).filter((t) => !ignoreWords.has(t.toLowerCase()));
     if (tokens.length === 0) continue;
-    detectedNames.push(tokens.join(' ').toLowerCase());
+    detectedEntries.push({ cand: tokens.join(' ').toLowerCase(), rawCandy });
     if (tokens.length > 1) {
-      detectedNames.push(tokens[tokens.length - 1].toLowerCase());
+      detectedEntries.push({ cand: tokens[tokens.length - 1].toLowerCase(), rawCandy });
     }
   }
 
-  if (detectedNames.length === 0) return [];
+  if (detectedEntries.length === 0) return [];
 
-  for (const cand of detectedNames) {
+  for (const { cand, rawCandy } of detectedEntries) {
+    // Gender-branching Nidoran♀ vs Nidoran♂ candy handling:
+    // Never lump or drop ♂/♀ into Dex #29 Nidoran♀ blindly!
+    if (isNidoranCandyToken(cand)) {
+      const effectiveGender: PokemonGender =
+        observedGender !== 'unknown'
+          ? observedGender
+          : cand.includes('♂') || rawCandy.includes('♂')
+          ? 'male'
+          : cand.includes('♀') || rawCandy.includes('♀')
+          ? 'female'
+          : 'unknown';
+      const nidoPool =
+        effectiveGender === 'male'
+          ? catalog.filter((sp) => sp.familyId === 'FAMILY_NIDORAN_MALE')
+          : effectiveGender === 'female'
+          ? catalog.filter((sp) => sp.familyId === 'FAMILY_NIDORAN_FEMALE')
+          : catalog.filter(
+              (sp) =>
+                sp.familyId === 'FAMILY_NIDORAN_MALE' || sp.familyId === 'FAMILY_NIDORAN_FEMALE'
+            );
+      if (nidoPool.length > 0) return nidoPool;
+    }
+
     const directFamily = catalog.filter(
       (sp) =>
         sp.candyName?.toLowerCase() === cand ||
@@ -512,14 +809,15 @@ function extractCandyFamilyMembers(text: string, catalog: PokemonSpecies[]): Pok
       const familyIds = new Set(
         directFamily.map((sp) => sp.familyId).filter((fid): fid is string => Boolean(fid))
       );
-      if (familyIds.size > 0) {
-        return catalog.filter(
-          (sp) =>
-            (sp.familyId && familyIds.has(sp.familyId)) ||
-            sp.candyName?.toLowerCase() === cand
-        );
-      }
-      return directFamily;
+      const rawFamily =
+        familyIds.size > 0
+          ? catalog.filter(
+              (sp) =>
+                (sp.familyId && familyIds.has(sp.familyId)) ||
+                sp.candyName?.toLowerCase() === cand
+            )
+          : directFamily;
+      return filterCandyFamilyByGender(rawFamily, observedGender);
     }
   }
 
@@ -561,7 +859,8 @@ function rankBestCandidateInCandyFamily(
   explicitSize: SizeClass | null,
   nicknameHints: string[],
   inferredMoveTypes: string[] = [],
-  upperCardText = ''
+  upperCardText = '',
+  observedGender: PokemonGender = 'unknown'
 ): PokemonSpecies | undefined {
   if (family.length === 0) return undefined;
   if (family.length === 1) return family[0];
@@ -582,6 +881,12 @@ function rankBestCandidateInCandyFamily(
 
   for (const sp of family) {
     let score = 0;
+
+    // 0a. Strict Gender Compatibility Check (eliminates Nidoqueen on Male, Gallade on Female,
+    //     Vespiquen on Male Combee, Salazzle on Male Salandit, Wormadam vs Mothim, Froslass on Male)
+    if (!isSpeciesGenderCompatible(sp, observedGender)) {
+      score -= 140;
+    }
 
     // 0. Explicit form/region keyword on card or tag (e.g. "Alolan", "Galarian", "Hisuian", "Paldean", "Origin")
     const formMatch = /\(([^)]+)\)/.exec(sp.name);
@@ -702,7 +1007,8 @@ function rankBestCandidateInCandyFamily(
 export function parsePokemonScreenshotText(
   rawText: string,
   catalog: PokemonSpecies[],
-  barsResult?: AppraisalBarScanResult
+  barsResult?: AppraisalBarScanResult,
+  detectedGender: PokemonGender = 'unknown'
 ): LocalScanResult {
   const normalized = rawText.replace(/[|]/g, 'I').replace(/\r/g, '\n');
   const lines = normalized
@@ -822,7 +1128,9 @@ export function parsePokemonScreenshotText(
     /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i
   )[0];
   const upperNonMoveText = upperCardSlice.toLowerCase();
-  const candyFamily = extractCandyFamilyMembers(unitText, catalog);
+  const effectiveGender: PokemonGender =
+    detectedGender !== 'unknown' ? detectedGender : inferGenderFromOcrText(unitText);
+  const candyFamily = extractCandyFamilyMembers(unitText, catalog, effectiveGender);
 
   const isSpeciesPlausibleForSummaryScreen = (
     candidate: PokemonSpecies,
@@ -835,6 +1143,13 @@ export function parsePokemonScreenshotText(
         s.name.split(' (')[0].trim().toLowerCase() === baseKey
     );
     if (siblings.length === 0 || siblings.length === familyMembers.length) return true;
+
+    if (
+      effectiveGender !== 'unknown' &&
+      !siblings.some((s) => isSpeciesGenderCompatible(s, effectiveGender))
+    ) {
+      return false;
+    }
 
     const obsCost = evoSignal.evolveCandyCost;
     if (obsCost !== null) {
@@ -910,14 +1225,19 @@ export function parsePokemonScreenshotText(
         explicitSize,
         nicknameHints,
         inferredMoveTypes,
-        upperCardSlice
+        upperCardSlice,
+        effectiveGender
       );
     }
   }
 
   //    5b fallback (when Candy line is occluded, e.g. on Appraisal): whole-word species match on upper card
+  const genderCompatibleSorted =
+    effectiveGender !== 'unknown'
+      ? sortedByLen.filter((sp) => isSpeciesGenderCompatible(sp, effectiveGender))
+      : sortedByLen;
   if (!matchedSpecies) {
-    for (const sp of sortedByLen) {
+    for (const sp of genderCompatibleSorted) {
       const spLower = sp.name.toLowerCase();
       if (spLower.length >= 3) {
         const escaped = spLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1154,9 +1474,14 @@ export async function scanCanvasElementLocally(
     throw new Error('Browser 2D canvas unavailable for pixel scanning.');
   }
 
-  onProgress?.(22, 'Scanning IV appraisal bars via pixel color geometry…');
+  onProgress?.(22, 'Scanning IV appraisal bars & gender icon via pixel geometry…');
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const barsResult = analyzeAppraisalBarsFromImageData(
+    imageData.data,
+    canvas.width,
+    canvas.height
+  );
+  const detectedGender = analyzeGenderIconFromImageData(
     imageData.data,
     canvas.width,
     canvas.height
@@ -1167,7 +1492,7 @@ export async function scanCanvasElementLocally(
   const result = await worker.recognize(canvas);
 
   onProgress?.(100, 'Scan complete');
-  return parsePokemonScreenshotText(result.data.text || '', catalog, barsResult);
+  return parsePokemonScreenshotText(result.data.text || '', catalog, barsResult, detectedGender);
 }
 
 /**

@@ -494,4 +494,204 @@ object AppraisalBarScanner {
         }
         return 0
     }
+
+    /**
+     * Detects the Pokémon GO gender symbol (`♂` Male vs `♀` Female) printed in muted slate-teal
+     * (~RGB 190,206,211) on the right edge of the Pokémon info card (~82%..95% X, ~34%..56% Y).
+     *
+     * Runs in <1ms using 8-connected component clustering + aspect/quadrant/corner geometry:
+     * - Male (`♂`): square aspect (~0.98), arrow in top-right (TR ~44% vs TL ~16%, top-right corner ~22% vs top-left ~0%).
+     * - Female (`♀`): tall narrow aspect (~0.66), horizontally symmetric (|TR - TL| <= 0.12), bottom cross stem.
+     * - Works on standard white cards, Lucky warm-cream cards, and Purified cards alike.
+     */
+    fun detectGenderIcon(bitmap: Bitmap): PokemonGender {
+        if (bitmap.width < 120 || bitmap.height < 180) return PokemonGender.UNKNOWN
+        val bounds = findContentBounds(bitmap)
+        val bwTotal = bounds.width
+        val bhTotal = bounds.height
+        if (bwTotal < 100 || bhTotal < 150) return PokemonGender.UNKNOWN
+
+        val x0 = (bounds.left + (bwTotal * 0.82f).toInt()).coerceIn(0, bitmap.width - 1)
+        val x1 = (bounds.left + (bwTotal * 0.95f).toInt()).coerceIn(x0 + 1, bitmap.width)
+        val y0 = (bounds.top + (bhTotal * 0.34f).toInt()).coerceIn(0, bitmap.height - 1)
+        val y1 = (bounds.top + (bhTotal * 0.56f).toInt()).coerceIn(y0 + 1, bitmap.height)
+        val rw = x1 - x0
+        val rh = y1 - y0
+        if (rw < 12 || rh < 20) return PokemonGender.UNKNOWN
+
+        val pixels = IntArray(rw * rh)
+        bitmap.getPixels(pixels, 0, rw, x0, y0, rw, rh)
+
+        val mask = BooleanArray(rw * rh)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val maxC = max(r, max(g, b))
+            val minC = min(r, min(g, b))
+            if (maxC <= 228 && minC >= 85 && abs(r - g) <= 38 && abs(g - b) <= 38 && b >= r - 18) {
+                mask[i] = true
+            }
+        }
+
+        val minH = max(10, (bhTotal * 0.015f).toInt())
+        val maxH = max(minH + 4, (bhTotal * 0.050f).toInt())
+        val minW = max(8, (bwTotal * 0.020f).toInt())
+        val maxW = max(minW + 4, (bwTotal * 0.088f).toInt())
+
+        val visited = BooleanArray(rw * rh)
+        val queueX = IntArray(rw * rh)
+        val queueY = IntArray(rw * rh)
+
+        var bestPtsX: IntArray? = null
+        var bestPtsY: IntArray? = null
+        var bestCount = 0
+        var bestMinX = 0
+        var bestMaxX = 0
+        var bestMinY = 0
+        var bestMaxY = 0
+
+        for (sy in 0 until rh) {
+            for (sx in 0 until rw) {
+                val startIdx = sy * rw + sx
+                if (!mask[startIdx] || visited[startIdx]) continue
+
+                var qHead = 0
+                var qTail = 0
+                queueX[qTail] = sx
+                queueY[qTail] = sy
+                qTail++
+                visited[startIdx] = true
+
+                var cMinX = sx
+                var cMaxX = sx
+                var cMinY = sy
+                var cMaxY = sy
+
+                while (qHead < qTail) {
+                    val cx = queueX[qHead]
+                    val cy = queueY[qHead]
+                    qHead++
+
+                    if (cx < cMinX) cMinX = cx
+                    if (cx > cMaxX) cMaxX = cx
+                    if (cy < cMinY) cMinY = cy
+                    if (cy > cMaxY) cMaxY = cy
+
+                    for (dy in -1..1) {
+                        val ny = cy + dy
+                        if (ny < 0 || ny >= rh) continue
+                        for (dx in -1..1) {
+                            if (dx == 0 && dy == 0) continue
+                            val nx = cx + dx
+                            if (nx < 0 || nx >= rw) continue
+                            val nIdx = ny * rw + nx
+                            if (mask[nIdx] && !visited[nIdx]) {
+                                visited[nIdx] = true
+                                queueX[qTail] = nx
+                                queueY[qTail] = ny
+                                qTail++
+                            }
+                        }
+                    }
+                }
+
+                val compCount = qTail
+                val compW = cMaxX - cMinX + 1
+                val compH = cMaxY - cMinY + 1
+                if (compCount < 24 || compH !in minH..maxH || compW !in minW..maxW) continue
+
+                // Confirm component sits cleanly on the bright white/Lucky Pokémon card background
+                var brightHits = 0
+                var borderChecks = 0
+                val topBorderY = max(0, cMinY - 3)
+                val botBorderY = min(rh - 1, cMaxY + 3)
+                val stepX = max(1, compW / 4)
+                val bxStart = max(0, cMinX - 3)
+                val bxEnd = min(rw - 1, cMaxX + 3)
+                for (by in intArrayOf(topBorderY, botBorderY)) {
+                    var bx = bxStart
+                    while (bx <= bxEnd) {
+                        val c = pixels[by * rw + bx]
+                        val r = (c shr 16) and 0xFF
+                        val g = (c shr 8) and 0xFF
+                        val b = c and 0xFF
+                        val luma = (r * 77 + g * 150 + b * 29) shr 8
+                        borderChecks++
+                        if (luma >= 220 && max(r, max(g, b)) >= 228) {
+                            brightHits++
+                        }
+                        bx += stepX
+                    }
+                }
+
+                if (borderChecks > 0 && brightHits.toDouble() / borderChecks.toDouble() >= 0.65 && compCount > bestCount) {
+                    bestCount = compCount
+                    bestPtsX = queueX.copyOf(compCount)
+                    bestPtsY = queueY.copyOf(compCount)
+                    bestMinX = cMinX
+                    bestMaxX = cMaxX
+                    bestMinY = cMinY
+                    bestMaxY = cMaxY
+                }
+            }
+        }
+
+        val ptsX = bestPtsX ?: return PokemonGender.UNKNOWN
+        val ptsY = bestPtsY ?: return PokemonGender.UNKNOWN
+        if (bestCount < 24) return PokemonGender.UNKNOWN
+
+        val compW = (bestMaxX - bestMinX + 1).toDouble()
+        val compH = (bestMaxY - bestMinY + 1).toDouble()
+        val aspect = compW / compH
+        val midX = (bestMinX + bestMaxX) * 0.5
+        val midY = (bestMinY + bestMaxY) * 0.5
+
+        var tl = 0
+        var tr = 0
+        var bl = 0
+        var br = 0
+        var tlCorner = 0
+        var trCorner = 0
+
+        val tlLimitX = bestMinX + compW * 0.35
+        val tlLimitY = bestMinY + compH * 0.25
+        val trLimitX = bestMinX + compW * 0.70
+        val trLimitY = bestMinY + compH * 0.30
+
+        for (i in 0 until bestCount) {
+            val px = ptsX[i].toDouble()
+            val py = ptsY[i].toDouble()
+            if (px <= midX && py <= midY) tl++
+            else if (px > midX && py <= midY) tr++
+            else if (px <= midX && py > midY) bl++
+            else br++
+
+            if (px <= tlLimitX && py <= tlLimitY) tlCorner++
+            if (px >= trLimitX && py <= trLimitY) trCorner++
+        }
+
+        val tot = bestCount.toDouble()
+        val tlFrac = tl / tot
+        val trFrac = tr / tot
+        val blFrac = bl / tot
+        val brFrac = br / tot
+        val tlCornerFrac = tlCorner / tot
+        val trCornerFrac = trCorner / tot
+
+        return when {
+            aspect >= 0.82 && (trFrac - tlFrac) >= 0.10 && trCornerFrac > tlCornerFrac + 0.05 -> PokemonGender.MALE
+            aspect <= 0.82 && abs(trFrac - tlFrac) <= 0.12 && abs(blFrac - brFrac) <= 0.12 -> PokemonGender.FEMALE
+            (trFrac - tlFrac) >= 0.14 && trCornerFrac >= 0.14 -> PokemonGender.MALE
+            else -> PokemonGender.UNKNOWN
+        }
+    }
 }
+
+enum class PokemonGender {
+    MALE,
+    FEMALE,
+    UNKNOWN
+}
+
