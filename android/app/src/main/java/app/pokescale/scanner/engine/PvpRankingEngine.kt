@@ -1,0 +1,598 @@
+package app.pokescale.scanner.engine
+
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+data class PvpLeagueRank(
+    val league: String, // "G" or "U"
+    val leagueName: String,
+    val cpCap: Int,
+    val rank: Int,
+    val statProduct: Long,
+    val statProductPct: Double,
+    val targetCp: Int,
+    val targetLevel: Double,
+    val effectiveAttack: Double,
+    val effectiveDefense: Double,
+    val effectiveHp: Int
+)
+
+data class PvpEvolutionStageResult(
+    val species: PokemonSpeciesEntry,
+    val evolvedNowCp: Int?,
+    val maxLv50Cp: Int,
+    val leagues: List<PvpLeagueRank>,
+    val skippedNotes: List<String>
+)
+
+data class PvpEvaluation(
+    val inferredLevel: Double?,
+    val cpUsed: Int?,
+    val stages: List<PvpEvolutionStageResult>
+)
+
+data class MoveDetectionResult(
+    val movesSectionVisible: Boolean,
+    val hasSecondMove: Boolean?,
+    val hasLegacyMove: Boolean,
+    val detectedLegacyMoves: List<String>
+)
+
+/**
+ * 100% Offline Pokémon GO PvP Stat-Product Ranker (Great League 1500 & Ultra League 2500 only).
+ * Computes exact #1-#4096 IV ranks across all reachable forward evolutionary stages below CP limit,
+ * auto-detects Dual Move (2) and Legacy Move (+) from OCR text, and formats 12-char PvP / XXL strings.
+ */
+object PvpRankingEngine {
+
+    const val GREAT_LEAGUE_CAP = 1500
+    const val ULTRA_LEAGUE_CAP = 2500
+
+    private val cpMultipliers = doubleArrayOf(
+        0.094, 0.1351374318, 0.16639787, 0.192650919, 0.21573247, 0.2365726613, 0.25572005,
+        0.2735303812, 0.29024988, 0.3060573775, 0.3210876, 0.3354450362, 0.34921268, 0.3624577511,
+        0.3752356, 0.387592416, 0.39956728, 0.4111935514, 0.4225, 0.4329264091, 0.44310755,
+        0.4530599591, 0.4627984, 0.472336093, 0.48168495, 0.4908558003, 0.49985844, 0.508701765,
+        0.51739395, 0.5259425113, 0.5343543, 0.5426357375, 0.5507927, 0.5588305862, 0.5667545,
+        0.5745691333, 0.5822789, 0.5898879072, 0.5974, 0.6048236651, 0.6121573, 0.6194041216,
+        0.6265671, 0.6336491432, 0.64065295, 0.6475809666, 0.65443563, 0.6612192524, 0.667934,
+        0.6745818959, 0.6811649, 0.6876849038, 0.69414365, 0.70054287, 0.7068842, 0.7131691091,
+        0.7193991, 0.7255756136, 0.7317, 0.7347410093, 0.7377695, 0.7407855938, 0.74378943,
+        0.7467812109, 0.74976104, 0.7527290867, 0.7556855, 0.7586303683, 0.76156384, 0.7644860647,
+        0.76739717, 0.7702972656, 0.7731865, 0.7760649616, 0.77893275, 0.7817900548, 0.784637,
+        0.7874736075, 0.7903, 0.792803968, 0.79530001, 0.797800015, 0.8003, 0.802799995, 0.8053,
+        0.8078, 0.81029999, 0.812799985, 0.81529999, 0.81779999, 0.82029999, 0.82279999,
+        0.82529999, 0.82779999, 0.83029999, 0.83279999, 0.83529999, 0.83779999, 0.84029999
+    )
+
+    private data class CachedLeagueTable(
+        val maxStatProduct: Double,
+        val sortedDesc: DoubleArray
+    )
+
+    private val tableCache = HashMap<String, CachedLeagueTable>()
+
+    private val speciesLegacyMoves: Map<String, List<String>> = mapOf(
+        "venusaur" to listOf("Frenzy Plant"),
+        "charizard" to listOf("Blast Burn", "Dragon Breath", "Wing Attack", "Ember", "Flamethrower"),
+        "blastoise" to listOf("Hydro Cannon"),
+        "beedrill" to listOf("Drill Run", "Bug Bite"),
+        "pidgeot" to listOf("Wing Attack", "Gust", "Air Cutter"),
+        "pikachu" to listOf("Surf", "Present", "Thunder", "Quick Attack"),
+        "raichu" to listOf("Thunder Shock"),
+        "sandslash" to listOf("Night Slash", "Shadow Claw"),
+        "ninetales" to listOf("Ember", "Flamethrower", "Fire Blast"),
+        "primeape" to listOf("Karate Chop", "Cross Chop", "Rage Fist"),
+        "poliwrath" to listOf("Counter", "Mud Shot", "Submission"),
+        "alakazam" to listOf("Counter", "Psychic", "Dazzling Gleam"),
+        "machamp" to listOf("Karate Chop", "Payback", "Stone Edge", "Submission"),
+        "victreebel" to listOf("Magical Leaf"),
+        "golem" to listOf("Rollout", "Mud Shot", "Ancient Power"),
+        "slowbro" to listOf("Surf"),
+        "magneton" to listOf("Thunder Shock", "Discharge"),
+        "dewgong" to listOf("Ice Shard", "Icy Wind", "Aqua Jet"),
+        "haunter" to listOf("Lick", "Shadow Ball"),
+        "gengar" to listOf("Lick", "Shadow Claw", "Shadow Punch", "Sludge Wave", "Psychic", "Dark Pulse"),
+        "hypno" to listOf("Psyshock", "Shadow Ball"),
+        "marowak" to listOf("Shadow Bone"),
+        "lickitung" to listOf("Body Slam"),
+        "seaking" to listOf("Poison Jab", "Icy Wind", "Drill Run"),
+        "gyarados" to listOf("Aqua Tail", "Dragon Tail", "Dragon Breath", "Dragon Pulse"),
+        "lapras" to listOf("Ice Shard", "Ice Beam", "Dragon Pulse"),
+        "vaporeon" to listOf("Scald", "Last Resort"),
+        "jolteon" to listOf("Zap Cannon", "Last Resort"),
+        "flareon" to listOf("Superpower", "Last Resort"),
+        "dragonite" to listOf("Draco Meteor", "Dragon Pulse"),
+        "mewtwo" to listOf("Psystrike", "Shadow Ball"),
+        "meganium" to listOf("Frenzy Plant"),
+        "typhlosion" to listOf("Blast Burn"),
+        "feraligatr" to listOf("Hydro Cannon", "Water Gun"),
+        "ampharos" to listOf("Dragon Pulse"),
+        "politoed" to listOf("Earthquake"),
+        "jumpluff" to listOf("Acrobatics"),
+        "quagsire" to listOf("Aqua Tail"),
+        "espeon" to listOf("Shadow Ball", "Last Resort"),
+        "umbreon" to listOf("Last Resort", "Psychic"),
+        "slowking" to listOf("Surf"),
+        "steelix" to listOf("Psychic Fangs"),
+        "tyranitar" to listOf("Smack Down"),
+        "lugia" to listOf("Aeroblast"),
+        "ho-oh" to listOf("Sacred Fire", "Earthquake"),
+        "sceptile" to listOf("Frenzy Plant"),
+        "blaziken" to listOf("Blast Burn", "Stone Edge"),
+        "swampert" to listOf("Hydro Cannon"),
+        "shiftry" to listOf("Bullet Seed"),
+        "gardevoir" to listOf("Synchronoise"),
+        "breloom" to listOf("Grass Knot"),
+        "sableye" to listOf("Return"),
+        "altaria" to listOf("Moonblast"),
+        "flygon" to listOf("Earth Power"),
+        "walrein" to listOf("Powder Snow", "Icicle Spear"),
+        "salamence" to listOf("Outrage"),
+        "metagross" to listOf("Meteor Mash"),
+        "regirock" to listOf("Earthquake"),
+        "registeel" to listOf("Zap Cannon"),
+        "kyogre" to listOf("Origin Pulse"),
+        "groudon" to listOf("Precipice Blades", "Fire Punch"),
+        "rayquaza" to listOf("Breaking Swipe", "Hurricane", "Dragon Ascent"),
+        "torterra" to listOf("Frenzy Plant"),
+        "infernape" to listOf("Blast Burn"),
+        "empoleon" to listOf("Hydro Cannon"),
+        "staraptor" to listOf("Gust"),
+        "roserade" to listOf("Bullet Seed", "Weather Ball"),
+        "garchomp" to listOf("Earth Power"),
+        "lucario" to listOf("Force Palm"),
+        "togekiss" to listOf("Aura Sphere"),
+        "leafeon" to listOf("Bullet Seed", "Last Resort"),
+        "glaceon" to listOf("Water Pulse", "Last Resort"),
+        "mamoswine" to listOf("Ancient Power"),
+        "porygon2" to listOf("Tri Attack"),
+        "porygon-z" to listOf("Tri Attack"),
+        "gallade" to listOf("Synchronoise"),
+        "dusknoir" to listOf("Shadow Ball"),
+        "dialga" to listOf("Roar of Time"),
+        "palkia" to listOf("Spacial Rend"),
+        "cresselia" to listOf("Grass Knot"),
+        "serperior" to listOf("Frenzy Plant"),
+        "emboar" to listOf("Blast Burn"),
+        "samurott" to listOf("Hydro Cannon"),
+        "conkeldurr" to listOf("Brutal Swing"),
+        "cofagrigus" to listOf("Shadow Claw"),
+        "chandelure" to listOf("Poltergeist"),
+        "haxorus" to listOf("Breaking Swipe"),
+        "hydreigon" to listOf("Brutal Swing"),
+        "cobalion" to listOf("Sacred Sword"),
+        "terrakion" to listOf("Sacred Sword"),
+        "virizion" to listOf("Sacred Sword"),
+        "chesnaught" to listOf("Frenzy Plant"),
+        "delphox" to listOf("Blast Burn"),
+        "greninja" to listOf("Hydro Cannon"),
+        "talonflame" to listOf("Incinerate"),
+        "sylveon" to listOf("Psyshock", "Last Resort"),
+        "goodra" to listOf("Thunder Punch"),
+        "decidueye" to listOf("Frenzy Plant"),
+        "incineroar" to listOf("Blast Burn"),
+        "primarina" to listOf("Hydro Cannon"),
+        "vikavolt" to listOf("Volt Switch"),
+        "obstagoon" to listOf("Obstruct"),
+        "annihilape" to listOf("Rage Fist"),
+        "clodsire" to listOf("Megahorn"),
+        "ursaluna" to listOf("High Horsepower"),
+        "meowscarada" to listOf("Frenzy Plant"),
+        "skeledirge" to listOf("Blast Burn"),
+        "quaquaval" to listOf("Hydro Cannon")
+    )
+
+    private val commonMoveRegex = Regex(
+        "\\b(?:VINE\\s+WHIP|RAZOR\\s+LEAF|BULLET\\s+SEED|MAGICAL\\s+LEAF|FRENZY\\s+PLANT|SLUDGE\\s+BOMB|SLUDGE\\s+WAVE|PETAL\\s+BLIZZARD|SEED\\s+BOMB|POWER\\s+WHIP|LEAF\\s+BLADE|GRASS\\s+KNOT|ENERGY\\s+BALL|SOLAR\\s+BEAM|TRAILBLAZE|WING\\s+ATTACK|DRAGON\\s+BREATH|FIRE\\s+SPIN|EMBER|INCINERATE|BLAST\\s+BURN|DRAGON\\s+CLAW|FLAMETHROWER|OVERHEAT|FIRE\\s+BLAST|FLAME\\s+CHARGE|WATER\\s+GUN|WATERFALL|BUBBLE|MUD\\s+SHOT|MUD[- ]SLAP|HYDRO\\s+CANNON|HYDRO\\s+PUMP|SURF|SCALD|AQUA\\s+TAIL|AQUA\\s+JET|LIQUIDATION|MUDDY\\s+WATER|ICE\\s+BEAM|ICE\\s+PUNCH|ICY\\s+WIND|AVALANCHE|ICICLE\\s+SPEAR|POWDER\\s+SNOW|ICE\\s+SHARD|BLIZZARD|TRIPLE\\s+AXEL|COUNTER|KARATE\\s+CHOP|DOUBLE\\s+KICK|FORCE\\s+PALM|CROSS\\s+CHOP|DYNAMIC\\s+PUNCH|CLOSE\\s+COMBAT|SUPERPOWER|AURA\\s+SPHERE|BRICK\\s+BREAK|SACRED\\s+SWORD|RAGE\\s+FIST|SHADOW\\s+CLAW|SHADOW\\s+BALL|SHADOW\\s+PUNCH|SHADOW\\s+BONE|SHADOW\\s+FORCE|HEX|LICK|ASTONISH|POLTERGEIST|OMINOUS\\s+WIND|NIGHT\\s+SHADE|SNARL|BITE|SUCKER\\s+PUNCH|FEINT\\s+ATTACK|FOUL\\s+PLAY|CRUNCH|DARK\\s+PULSE|NIGHT\\s+SLASH|BRUTAL\\s+SWING|PAYBACK|OBSTRUCT|THROAT\\s+CHOP|POISON\\s+JAB|POISON\\s+STING|POISON\\s+FANG|ACID|ACID\\s+SPRAY|GUNK\\s+SHOT|CROSS\\s+POISON|EARTHQUAKE|EARTH\\s+POWER|DRILL\\s+RUN|BULLDOZE|SCORCHING\\s+SANDS|HIGH\\s+HORSEPOWER|SAND\\s+TOMB|PRECIPICE\\s+BLADES|ROCK\\s+THROW|SMACK\\s+DOWN|ROLLOUT|ROCK\\s+SLIDE|STONE\\s+EDGE|ROCK\\s+BLAST|ROCK\\s+WRECKER|POWER\\s+GEM|METEOR\\s+BEAM|ANCIENT\\s+POWER|METAL\\s+CLAW|BULLET\\s+PUNCH|STEEL\\s+WING|IRON\\s+TAIL|IRON\\s+HEAD|METEOR\\s+MASH|FLASH\\s+CANNON|HEAVY\\s+SLAM|GYRO\\s+BALL|MAGNET\\s+BOMB|MIRROR\\s+SHOT|THUNDER\\s+SHOCK|VOLT\\s+SWITCH|SPARK|CHARGE\\s+BEAM|WILD\\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\\s+CANNON|THUNDER\\s+PUNCH|CONFUSION|PSYCHO\\s+CUT|EXTRASENSORY|ZEN\\s+HEADBUTT|PSYCHIC|PSYSHOCK|PSYBEAM|FUTURE\\s+SIGHT|PSYSTRIKE|SYNCHRONOISE|PSYCHIC\\s+FANGS|CHARM|FAIRY\\s+WIND|PLAY\\s+ROUGH|MOONBLAST|DAZZLING\\s+GLEAM|DISARMING\\s+VOICE|DRAGON\\s+TAIL|OUTRAGE|DRACO\\s+METEOR|BREAKING\\s+SWIPE|DRAGON\\s+PULSE|TACKLE|QUICK\\s+ATTACK|SCRATCH|POUND|LOCK[- ]ON|BODY\\s+SLAM|HYPER\\s+BEAM|HYPER\\s+FANG|RETURN|FRUSTRATION|LAST\\s+RESORT|TRI\\s+ATTACK|SWIFT|WEATHER\\s+BALL|BUG\\s+BITE|FURY\\s+CUTTER|X[- ]SCISSOR|MEGAHORN|LUNGE|AIR\\s+SLASH|GUST|PECK|SKY\\s+ATTACK|BRAVE\\s+BIRD|HURRICANE|DRILL\\s+PECK|AERIAL\\s+ACE|ACROBATICS|FLY|WATER\\s+SHURIKEN|MYSTICAL\\s+FIRE|BLAZE\\s+KICK|DRAIN\\s+PUNCH)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun calculatePokemonCp(
+        baseAttack: Int,
+        baseDefense: Int,
+        baseStamina: Int,
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        cpm: Double
+    ): Int {
+        val atk = (baseAttack + ivAttack).toDouble()
+        val def = (baseDefense + ivDefense).toDouble()
+        val sta = (baseStamina + ivHp).toDouble()
+        val raw = floor((atk * sqrt(def) * sqrt(sta) * cpm * cpm) / 10.0).toInt()
+        return max(10, raw)
+    }
+
+    private fun getLeagueTable(
+        baseAttack: Int,
+        baseDefense: Int,
+        baseStamina: Int,
+        cpCap: Int
+    ): CachedLeagueTable {
+        val key = "$baseAttack:$baseDefense:$baseStamina:$cpCap"
+        synchronized(tableCache) {
+            tableCache[key]?.let { return it }
+        }
+
+        val products = DoubleArray(4096)
+        var cursor = 0
+        var maxSp = 0.0
+
+        for (a in 0..15) {
+            val atk = (baseAttack + a).toDouble()
+            for (d in 0..15) {
+                val def = (baseDefense + d).toDouble()
+                val sqrtDef = sqrt(def)
+                for (h in 0..15) {
+                    val sta = (baseStamina + h).toDouble()
+                    val sqrtSta = sqrt(sta)
+
+                    var chosenIdx = 0
+                    for (idx in cpMultipliers.lastIndex downTo 0) {
+                        val cpm = cpMultipliers[idx]
+                        val cp = max(10, floor((atk * sqrtDef * sqrtSta * cpm * cpm) / 10.0).toInt())
+                        if (cp <= cpCap) {
+                            chosenIdx = idx
+                            break
+                        }
+                    }
+                    val cpm = cpMultipliers[chosenIdx]
+                    val effHp = max(10, floor(sta * cpm).toInt())
+                    val sp = (atk * cpm) * (def * cpm) * effHp.toDouble()
+                    products[cursor++] = sp
+                    if (sp > maxSp) maxSp = sp
+                }
+            }
+        }
+
+        products.sort()
+        // Reverse into descending order
+        var left = 0
+        var right = products.lastIndex
+        while (left < right) {
+            val tmp = products[left]
+            products[left] = products[right]
+            products[right] = tmp
+            left++
+            right--
+        }
+
+        val built = CachedLeagueTable(maxSp, products)
+        synchronized(tableCache) {
+            tableCache[key] = built
+        }
+        return built
+    }
+
+    fun calculatePvpLeagueRank(
+        species: PokemonSpeciesEntry,
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        league: String
+    ): PvpLeagueRank? {
+        if (species.baseAttack <= 0 || species.baseDefense <= 0 || species.baseStamina <= 0) return null
+        val a = ivAttack.coerceIn(0, 15)
+        val d = ivDefense.coerceIn(0, 15)
+        val h = ivHp.coerceIn(0, 15)
+        val cpCap = if (league == "G") GREAT_LEAGUE_CAP else ULTRA_LEAGUE_CAP
+
+        var chosenIdx = 0
+        var chosenCp = 10
+        for (idx in cpMultipliers.lastIndex downTo 0) {
+            val cp = calculatePokemonCp(
+                species.baseAttack,
+                species.baseDefense,
+                species.baseStamina,
+                a,
+                d,
+                h,
+                cpMultipliers[idx]
+            )
+            if (cp <= cpCap) {
+                chosenIdx = idx
+                chosenCp = cp
+                break
+            }
+        }
+
+        val cpm = cpMultipliers[chosenIdx]
+        val effAtk = (species.baseAttack + a) * cpm
+        val effDef = (species.baseDefense + d) * cpm
+        val effHp = max(10, floor((species.baseStamina + h) * cpm).toInt())
+        val statProd = effAtk * effDef * effHp.toDouble()
+
+        val table = getLeagueTable(species.baseAttack, species.baseDefense, species.baseStamina, cpCap)
+        var lo = 0
+        var hi = table.sortedDesc.size
+        val target = statProd + 1e-6
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (table.sortedDesc[mid] > target) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        val rank = min(4096, lo + 1)
+        val pct = if (table.maxStatProduct > 0.0) {
+            ((statProd / table.maxStatProduct) * 10000.0).roundToInt() / 100.0
+        } else {
+            0.0
+        }
+
+        return PvpLeagueRank(
+            league = league,
+            leagueName = if (league == "G") "Great League" else "Ultra League",
+            cpCap = cpCap,
+            rank = rank,
+            statProduct = statProd.toLong(),
+            statProductPct = pct,
+            targetCp = chosenCp,
+            targetLevel = 1.0 + chosenIdx * 0.5,
+            effectiveAttack = (effAtk * 10.0).roundToInt() / 10.0,
+            effectiveDefense = (effDef * 10.0).roundToInt() / 10.0,
+            effectiveHp = effHp
+        )
+    }
+
+    fun inferPokemonLevelFromCp(
+        species: PokemonSpeciesEntry,
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        observedCp: Int?
+    ): Double? {
+        if (observedCp == null || observedCp < 10) return null
+        if (species.baseAttack <= 0 || species.baseDefense <= 0 || species.baseStamina <= 0) return null
+
+        val a = ivAttack.coerceIn(0, 15)
+        val d = ivDefense.coerceIn(0, 15)
+        val h = ivHp.coerceIn(0, 15)
+
+        var closestIdx = -1
+        var closestDiff = Int.MAX_VALUE
+        for (idx in cpMultipliers.indices) {
+            val cp = calculatePokemonCp(
+                species.baseAttack,
+                species.baseDefense,
+                species.baseStamina,
+                a,
+                d,
+                h,
+                cpMultipliers[idx]
+            )
+            if (cp == observedCp) {
+                return 1.0 + idx * 0.5
+            }
+            val diff = abs(cp - observedCp)
+            if (diff < closestDiff) {
+                closestDiff = diff
+                closestIdx = idx
+            }
+        }
+        return if (closestIdx != -1 && closestDiff <= max(6, (observedCp * 0.03).roundToInt())) {
+            1.0 + closestIdx * 0.5
+        } else {
+            null
+        }
+    }
+
+    private fun statTotal(sp: PokemonSpeciesEntry): Int =
+        sp.baseAttack + sp.baseDefense + sp.baseStamina
+
+    fun getReachableEvolutionStages(
+        species: PokemonSpeciesEntry,
+        catalog: List<PokemonSpeciesEntry>
+    ): List<PokemonSpeciesEntry> {
+        if (species.evolveCandyCost == null && !species.freeTradeEvolve) {
+            return listOf(species)
+        }
+        if (species.familyId.isBlank()) return listOf(species)
+
+        val family = catalog.filter {
+            it.familyId == species.familyId && it.baseAttack > 0 && it.baseDefense > 0 && it.baseStamina > 0
+        }
+        if (family.size <= 1) return listOf(species)
+
+        val regionalForms = setOf("ALOLA", "GALARIAN", "HISUIAN", "PALDEA")
+        val curForm = species.form.uppercase(Locale.US)
+        val isRegional = curForm in regionalForms
+        val curCost = species.evolveCandyCost
+        val curStats = statTotal(species)
+
+        val formCompatible = family.filter { cand ->
+            if (cand.name == species.name && cand.dexNumber == species.dexNumber) return@filter true
+            val candForm = cand.form.uppercase(Locale.US)
+            if (isRegional) {
+                candForm == curForm || (candForm.isEmpty() && cand.dexNumber > species.dexNumber && cand.dexNumber >= 862)
+            } else {
+                candForm !in regionalForms
+            }
+        }
+
+        val reachable = ArrayList<PokemonSpeciesEntry>()
+        reachable.add(species)
+        for (cand in formCompatible) {
+            if (cand.dexNumber == species.dexNumber) continue
+            val candCost = cand.evolveCandyCost
+            val candStats = statTotal(cand)
+
+            if (curCost != null && candCost != null) {
+                if (candCost <= curCost && candStats <= curStats) continue
+                if (curCost >= 50 && candCost <= 25) continue
+            }
+            if (candStats < (curStats * 0.92).roundToInt() && candCost != null) continue
+            if (curCost != null && curCost >= 100 && candCost != null && !cand.freeTradeEvolve) continue
+
+            reachable.add(cand)
+        }
+
+        return reachable.sortedWith(
+            compareByDescending<PokemonSpeciesEntry> { if (it.evolveCandyCost == null) 1 else 0 }
+                .thenByDescending { statTotal(it) }
+        )
+    }
+
+    fun evaluatePvpStages(
+        species: PokemonSpeciesEntry,
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        catalog: List<PokemonSpeciesEntry>,
+        observedCp: Int?
+    ): PvpEvaluation {
+        val inferredLevel = inferPokemonLevelFromCp(species, ivAttack, ivDefense, ivHp, observedCp)
+        val cpmNow = inferredLevel?.let { lvl ->
+            val idx = ((lvl - 1.0) * 2.0).roundToInt().coerceIn(0, cpMultipliers.lastIndex)
+            cpMultipliers[idx]
+        }
+        val maxCpm = cpMultipliers.last()
+        val reachable = getReachableEvolutionStages(species, catalog)
+
+        val stageResults = ArrayList<PvpEvolutionStageResult>()
+        for (stageSp in reachable) {
+            if (stageSp.baseAttack <= 0 || stageSp.baseDefense <= 0 || stageSp.baseStamina <= 0) continue
+
+            val maxLv50Cp = calculatePokemonCp(
+                stageSp.baseAttack,
+                stageSp.baseDefense,
+                stageSp.baseStamina,
+                ivAttack,
+                ivDefense,
+                ivHp,
+                maxCpm
+            )
+            val evolvedNowCp = cpmNow?.let {
+                calculatePokemonCp(
+                    stageSp.baseAttack,
+                    stageSp.baseDefense,
+                    stageSp.baseStamina,
+                    ivAttack,
+                    ivDefense,
+                    ivHp,
+                    it
+                )
+            }
+
+            val leagues = ArrayList<PvpLeagueRank>(2)
+            val skipped = ArrayList<String>(2)
+
+            if (evolvedNowCp != null && evolvedNowCp > GREAT_LEAGUE_CAP) {
+                skipped.add("${stageSp.baseSpeciesName} GL hidden (CP $evolvedNowCp >1500)")
+            } else {
+                calculatePvpLeagueRank(stageSp, ivAttack, ivDefense, ivHp, "G")?.let { leagues.add(it) }
+            }
+
+            if (maxLv50Cp > GREAT_LEAGUE_CAP) {
+                if (evolvedNowCp != null && evolvedNowCp > ULTRA_LEAGUE_CAP) {
+                    skipped.add("${stageSp.baseSpeciesName} UL hidden (CP $evolvedNowCp >2500)")
+                } else {
+                    calculatePvpLeagueRank(stageSp, ivAttack, ivDefense, ivHp, "U")?.let { leagues.add(it) }
+                }
+            }
+
+            if (leagues.isNotEmpty() || skipped.isNotEmpty()) {
+                stageResults.add(
+                    PvpEvolutionStageResult(
+                        species = stageSp,
+                        evolvedNowCp = evolvedNowCp,
+                        maxLv50Cp = maxLv50Cp,
+                        leagues = leagues,
+                        skippedNotes = skipped
+                    )
+                )
+            }
+        }
+
+        return PvpEvaluation(
+            inferredLevel = inferredLevel,
+            cpUsed = if (inferredLevel != null) observedCp else null,
+            stages = stageResults
+        )
+    }
+
+    fun formatPvpNickname(
+        speciesName: String,
+        league: String,
+        rank: Int,
+        dualMoved: Boolean = false,
+        legacyMove: Boolean = false,
+        xxlScore: Int? = null,
+        xxlSymbol: String = "X",
+        maxLength: Int = 12
+    ): String {
+        val maxLen = maxLength.coerceIn(4, 20)
+        val suffix = (if (dualMoved) "2" else "") + (if (legacyMove) "+" else "")
+        val withoutParens = speciesName.replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
+        val cleanName = withoutParens
+            .split(Regex("[^A-Za-zÀ-ÖØ-öø-ÿ0-9]+"))
+            .filter { it.isNotEmpty() }
+            .joinToString("") { part ->
+                part.first().uppercase() + part.drop(1).lowercase()
+            }
+
+        val xxlPrefix = if (xxlScore != null && xxlScore > 0) {
+            "$xxlSymbol${xxlScore.coerceIn(0, 9999).toString().padStart(4, '0')}"
+        } else {
+            ""
+        }
+        val prefix = "$xxlPrefix$league${max(1, rank)}"
+        val avail = max(0, maxLen - prefix.length - suffix.length)
+        return (prefix + cleanName.take(avail) + suffix).take(maxLen)
+    }
+
+    fun detectMovesFromOcrText(
+        rawText: String,
+        species: PokemonSpeciesEntry?
+    ): MoveDetectionResult {
+        val normalized = rawText.replace("\r", "\n")
+        val hasNewAttack = Regex("\\bNEW\\s+ATTACK\\b", RegexOption.IGNORE_CASE).containsMatchIn(normalized)
+        val hasMoveTabs = Regex("\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(normalized)
+
+        val zoneMatch = Regex("\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|POWER\\s+UP)\\b", RegexOption.IGNORE_CASE)
+            .find(normalized)
+        val moveSlice = if (zoneMatch != null) normalized.substring(zoneMatch.range.first) else normalized
+
+        val detectedMoves = LinkedHashSet<String>()
+        for (m in commonMoveRegex.findAll(moveSlice)) {
+            val clean = m.value.replace(Regex("\\s+"), " ").trim()
+            if (clean.isNotEmpty()) detectedMoves.add(clean.lowercase(Locale.US))
+        }
+
+        val baseKey = species?.baseSpeciesName?.lowercase(Locale.US).orEmpty()
+        val elitePool = LinkedHashSet<String>()
+        species?.eliteMoves?.forEach { elitePool.add(it) }
+        speciesLegacyMoves[baseKey]?.forEach { elitePool.add(it) }
+
+        val detectedLegacy = ArrayList<String>()
+        for (move in elitePool) {
+            val pattern = Regex("\\b" + Regex.escape(move).replace("\\ ", "\\s+") + "\\b", RegexOption.IGNORE_CASE)
+            if (pattern.containsMatchIn(moveSlice)) {
+                detectedLegacy.add(move)
+                detectedMoves.add(move.lowercase(Locale.US))
+            }
+        }
+
+        val movesVisible = hasMoveTabs || hasNewAttack || detectedMoves.size >= 2
+        val hasSecondMove = when {
+            hasNewAttack -> false
+            movesVisible && detectedMoves.size >= 3 -> true
+            else -> null
+        }
+
+        return MoveDetectionResult(
+            movesSectionVisible = movesVisible,
+            hasSecondMove = hasSecondMove,
+            hasLegacyMove = detectedLegacy.isNotEmpty(),
+            detectedLegacyMoves = detectedLegacy
+        )
+    }
+}

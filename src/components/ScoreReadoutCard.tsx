@@ -3,16 +3,20 @@ import { Award, BookmarkPlus, Check, Copy, Sliders, Trophy } from 'lucide-react'
 import type {
   FormattedNickname,
   NamingConfig,
+  PokemonSpecies,
   ScanInput,
   ScoreBreakdown,
 } from '../types/showcase';
+import { PvpLeagueCard } from './PvpLeagueCard';
 
 interface ScoreReadoutCardProps {
   input: ScanInput;
   score: ScoreBreakdown;
   nickname: FormattedNickname;
   namingConfig: NamingConfig;
+  speciesCatalog: PokemonSpecies[];
   isValid: boolean;
+  onUpdateInput: (next: ScanInput) => void;
   onSaveToBox: () => void;
   onOpenFormatConfig: () => void;
 }
@@ -22,7 +26,9 @@ export function ScoreReadoutCard({
   score,
   nickname,
   namingConfig,
+  speciesCatalog,
   isValid,
+  onUpdateInput,
   onSaveToBox,
   onOpenFormatConfig,
 }: ScoreReadoutCardProps) {
@@ -381,6 +387,15 @@ export function ScoreReadoutCard({
             )}
           </button>
         </div>
+        {/* Concept B: Per-Evolution Great & Ultra League 1-Tap Copy Strip + Expandable Stats Drawer */}
+        <PvpLeagueCard
+          input={input}
+          score={score}
+          speciesCatalog={speciesCatalog}
+          namingConfig={namingConfig}
+          onUpdateInput={onUpdateInput}
+          variant="panel"
+        />
       </div>
 
       {/* Bottom Format Summary Link */}

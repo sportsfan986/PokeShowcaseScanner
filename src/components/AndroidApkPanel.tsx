@@ -335,7 +335,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.11');
+      const res = await checkGithubLatestRelease(normalized, '1.2.12');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -520,7 +520,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.11)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.12)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -538,7 +538,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.11</code>, preserving Floating Overlay
+                      <code className="font-mono">v1.2.12</code>, preserving Floating Overlay
                       permission across every update.
                     </li>
                     <li>
@@ -637,7 +637,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.11`
+                        ? `Newer than v1.2.12`
                         : 'Matches latest Release'}
                     </span>
                   </div>

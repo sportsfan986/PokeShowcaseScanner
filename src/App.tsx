@@ -18,6 +18,7 @@ import { NamingConfigPanel } from './components/NamingConfigPanel';
 import { ScannerPanel, type CaptureMode } from './components/ScannerPanel';
 import { ScoreReadoutCard } from './components/ScoreReadoutCard';
 import { ShowcaseBoxPanel } from './components/ShowcaseBoxPanel';
+import { PvpLeagueCard } from './components/PvpLeagueCard';
 import { SpeciesDatabasePanel } from './components/SpeciesDatabasePanel';
 import {
   BUNDLED_SPECIES_DB,
@@ -429,13 +430,13 @@ export default function App() {
           : 'min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900 pb-20 md:pb-0'
       }
     >
-      {/* Compact Overlay Strip for Android Pop-Up Window ("Open in pop-up view") & Split-Screen */}
+      {/* Semi-Transparent Concept B Compact Overlay Strip for Android Pop-Up Window & Split-Screen */}
       {isCompactView && (
         <div
           data-testid="compact-overlay-view"
-          className="min-h-screen bg-slate-950 text-white p-3.5 flex flex-col justify-between gap-3"
+          className="min-h-screen bg-slate-950/85 backdrop-blur-md text-white p-3.5 flex flex-col justify-between gap-3"
         >
-          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
             <span className="font-bold text-white">
               PokeScale Compact ·{' '}
               {scrollQueue.length > 0
@@ -445,14 +446,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsCompactView(false)}
-              className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 whitespace-nowrap"
+              className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-xs font-semibold text-slate-200 whitespace-nowrap"
             >
               <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
               Full View
             </button>
           </div>
 
-          <div className="rounded-xl bg-slate-900 p-3.5 flex flex-col gap-1.5">
+          <div className="rounded-xl bg-slate-900/75 backdrop-blur-md border border-slate-700/60 p-3.5 flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-3">
               <code className="font-mono text-2xl font-bold tracking-wider text-white truncate">
                 {compactNick.text || '—'}
@@ -467,6 +468,15 @@ export default function App() {
               {compactInput.ivDefense}/{compactInput.ivHp}
             </p>
           </div>
+
+          <PvpLeagueCard
+            input={compactInput}
+            score={compactScore}
+            speciesCatalog={speciesCatalog}
+            namingConfig={namingConfig}
+            onUpdateInput={(next) => handleInputChange(next, 'manual')}
+            variant="overlay"
+          />
 
           <div className="grid grid-cols-12 gap-2">
             <button
@@ -702,7 +712,9 @@ export default function App() {
                   score={liveScore}
                   nickname={liveNickname}
                   namingConfig={namingConfig}
+                  speciesCatalog={speciesCatalog}
                   isValid={validation.valid}
+                  onUpdateInput={(next) => handleInputChange(next, 'manual')}
                   onSaveToBox={handleSaveToBox}
                   onOpenFormatConfig={() => setActiveTab('format')}
                 />

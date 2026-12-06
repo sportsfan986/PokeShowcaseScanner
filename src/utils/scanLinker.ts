@@ -20,6 +20,8 @@ export interface ScanStepCapture {
   ivDefense: number;
   ivHp: number;
   ivVisible: boolean;
+  dualMoved?: boolean | null;
+  legacyMove?: boolean;
   previewUrl?: string;
 }
 
@@ -128,7 +130,7 @@ export function applyScannedFrameToLinker(
     timestamp: now,
     speciesName: resolvedSpecies?.name ?? scanned.speciesName ?? '',
     matchedSpecies: resolvedSpecies,
-    cp: undefined,
+    cp: scanned.cp,
     height: scanned.height,
     weight: scanned.weight,
     sizeClass: scanned.sizeClass,
@@ -136,6 +138,8 @@ export function applyScannedFrameToLinker(
     ivDefense: scanned.ivDefense,
     ivHp: scanned.ivHp,
     ivVisible: scanned.ivVisible,
+    dualMoved: scanned.moveDetection?.hasSecondMove ?? null,
+    legacyMove: scanned.moveDetection?.hasLegacyMove ?? false,
     previewUrl: options?.previewUrl,
   };
 
@@ -194,7 +198,9 @@ export function applyScannedFrameToLinker(
       ivAttack: capture.ivAttack,
       ivDefense: capture.ivDefense,
       ivHp: capture.ivHp,
-      cp: undefined,
+      cp: capture.cp,
+      dualMoved: capture.dualMoved === true,
+      legacyMove: Boolean(capture.legacyMove),
     };
 
     return {
@@ -269,7 +275,12 @@ export function applyScannedFrameToLinker(
         ivAttack: waitingAppraisal.ivAttack,
         ivDefense: waitingAppraisal.ivDefense,
         ivHp: waitingAppraisal.ivHp,
-        cp: undefined,
+        cp: capture.cp ?? waitingAppraisal.cp,
+        dualMoved:
+          capture.dualMoved !== null && capture.dualMoved !== undefined
+            ? capture.dualMoved
+            : waitingAppraisal.dualMoved === true,
+        legacyMove: Boolean(capture.legacyMove || waitingAppraisal.legacyMove),
       };
       return {
         nextLinkState: {
@@ -304,7 +315,9 @@ export function applyScannedFrameToLinker(
       ivAttack: 10,
       ivDefense: 10,
       ivHp: 10,
-      cp: undefined,
+      cp: capture.cp,
+      dualMoved: capture.dualMoved === true,
+      legacyMove: Boolean(capture.legacyMove),
     };
 
     return {
@@ -386,7 +399,12 @@ export function applyScannedFrameToLinker(
         ivAttack: capture.ivAttack,
         ivDefense: capture.ivDefense,
         ivHp: capture.ivHp,
-        cp: undefined,
+        cp: waitingSummary.cp ?? capture.cp,
+        dualMoved:
+          waitingSummary.dualMoved !== null && waitingSummary.dualMoved !== undefined
+            ? waitingSummary.dualMoved
+            : capture.dualMoved === true,
+        legacyMove: Boolean(waitingSummary.legacyMove || capture.legacyMove),
       };
 
       const linkNote = weightMatches
@@ -436,7 +454,9 @@ export function applyScannedFrameToLinker(
       ivAttack: capture.ivAttack,
       ivDefense: capture.ivDefense,
       ivHp: capture.ivHp,
-      cp: undefined,
+      cp: capture.cp,
+      dualMoved: capture.dualMoved === true,
+      legacyMove: Boolean(capture.legacyMove),
     };
 
     return {

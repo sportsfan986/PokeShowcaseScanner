@@ -36,6 +36,15 @@ import {
   normalizeGithubRepoSlug,
   parseReleaseTagMetadata,
 } from './githubReleaseUpdater';
+import {
+  GREAT_LEAGUE_CAP,
+  ULTRA_LEAGUE_CAP,
+  calculatePokemonCp,
+  calculatePvpLeagueRank,
+  detectMovesFromOcrText,
+  evaluatePvpStages,
+  formatPvpNickname,
+} from './pvpRanking';
 
 test('bundled open-source species database contains all 1,025 National Dex species plus regional/size forms', () => {
   assert.ok(POKEMON_SPECIES.length >= 1100);
@@ -720,7 +729,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.11"'));
+  assert.ok(appGradle.includes('versionName = "1.2.12"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -812,6 +821,29 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('TALLEST|SHORTEST'));
   assert.ok(showcaseKt.includes('pendingAppraisal'));
   assert.ok(!showcaseKt.includes('baseH * 1.55'));
+
+  // PvP Great & Ultra League Concept 2 semi-transparent HUD + PvpRankingEngine Kotlin contracts
+  const pvpEngineKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(pvpEngineKt.includes('GREAT_LEAGUE_CAP = 1500'));
+  assert.ok(pvpEngineKt.includes('ULTRA_LEAGUE_CAP = 2500'));
+  assert.ok(pvpEngineKt.includes('fun evaluatePvpStages'));
+  assert.ok(pvpEngineKt.includes('fun formatPvpNickname'));
+  assert.ok(pvpEngineKt.includes('fun detectMovesFromOcrText'));
+  assert.ok(showcaseKt.includes('baseAttack'));
+  assert.ok(showcaseKt.includes('baseDefense'));
+  assert.ok(showcaseKt.includes('baseStamina'));
+  assert.ok(showcaseKt.includes('PvpRankingEngine.detectMovesFromOcrText'));
+  assert.ok(overlayKt.includes('#B80D1321'));
+  assert.ok(overlayKt.includes('btnStatsToggle'));
+  assert.ok(overlayKt.includes('pvpDrawerContainer'));
+  assert.ok(overlayKt.includes('refreshPvpConceptBViews'));
+  assert.ok(overlayKt.includes('PvpRankingEngine'));
 });
 
 test('parsePokemonScreenshotText handles CP thousands commas, adjacent 0.79mXXL badge, CANDY XL exclusion, and evolved species over base CANDY', () => {
@@ -2342,6 +2374,138 @@ test('analyzeGenderIconFromImageData accurately detects ♂ Male and ♀ Female 
     assert.equal(detected, expected, `Expected ${expected} for ${relPath}, got ${detected}`);
   }
 });
+
+test('Offline PvP ranking computes Great & Ultra League ranks only, filters unreachable stages above CP cap, formats 12-char nicknames, and detects 2nd/Legacy moves', () => {
+  const bulbasaur = findSpeciesByName('Bulbasaur')!;
+  const venusaur = findSpeciesByName('Venusaur')!;
+  assert.ok(bulbasaur && venusaur);
+
+  // 1. Venusaur 0/14/11 is Rank 1 in Great League (1500 CP)
+  const venGlRank1 = calculatePvpLeagueRank(venusaur, 0, 14, 11, 'G');
+  assert.ok(venGlRank1);
+  assert.equal(venGlRank1.league, 'G');
+  assert.equal(venGlRank1.cpCap, GREAT_LEAGUE_CAP);
+  assert.equal(venGlRank1.rank, 1);
+  assert.equal(venGlRank1.statProductPct, 100);
+  assert.ok(venGlRank1.targetCp <= 1500);
+
+  // 2. Ultra League (2500 CP) rank works cleanly and never emits Little/Master
+  const venUl = calculatePvpLeagueRank(venusaur, 0, 15, 14, 'U');
+  assert.ok(venUl);
+  assert.equal(venUl.league, 'U');
+  assert.equal(venUl.cpCap, ULTRA_LEAGUE_CAP);
+  assert.ok(venUl.rank >= 1 && venUl.rank <= 4096);
+  assert.ok(venUl.targetCp <= 2500);
+
+  // 3. Per-evolution reachability: Low-level Bulbasaur (Lv 12) can reach Venusaur GL & UL, Ivysaur GL & UL, Bulbasaur GL only
+  const lv12Cp = calculatePokemonCp(
+    bulbasaur.baseAttack!,
+    bulbasaur.baseDefense!,
+    bulbasaur.baseStamina!,
+    0,
+    14,
+    11,
+    0.4627984 // Lv 12.0 CPM
+  );
+  const lowEval = evaluatePvpStages(bulbasaur, 0, 14, 11, POKEMON_SPECIES, lv12Cp);
+  assert.equal(lowEval.inferredLevel, 12);
+  const stageNamesLow = lowEval.stages.map((s) => s.species.name);
+  assert.ok(stageNamesLow.includes('Venusaur'));
+  assert.ok(stageNamesLow.includes('Ivysaur'));
+  assert.ok(stageNamesLow.includes('Bulbasaur'));
+
+  const venStageLow = lowEval.stages.find((s) => s.species.name === 'Venusaur')!;
+  assert.deepEqual(
+    venStageLow.leagues.map((l) => l.league),
+    ['G', 'U']
+  );
+
+  // Bulbasaur Lv 50 Max CP <= 1500 -> Ultra League must be skipped!
+  const bulbStageLow = lowEval.stages.find((s) => s.species.name === 'Bulbasaur')!;
+  assert.deepEqual(
+    bulbStageLow.leagues.map((l) => l.league),
+    ['G']
+  );
+
+  // 4. High-level Bulbasaur (Lv 26) evolves into Venusaur > 1500 CP -> Venusaur GL hidden, UL still shown!
+  const lv26Cp = calculatePokemonCp(
+    bulbasaur.baseAttack!,
+    bulbasaur.baseDefense!,
+    bulbasaur.baseStamina!,
+    0,
+    14,
+    11,
+    0.6811649 // Lv 26.0 CPM
+  );
+  const highEval = evaluatePvpStages(bulbasaur, 0, 14, 11, POKEMON_SPECIES, lv26Cp);
+  const venStageHigh = highEval.stages.find((s) => s.species.name === 'Venusaur')!;
+  assert.ok((venStageHigh.evolvedNowCp ?? 0) > 1500);
+  assert.deepEqual(
+    venStageHigh.leagues.map((l) => l.league),
+    ['U']
+  );
+  assert.ok(venStageHigh.skippedLeagues.some((s) => s.league === 'G'));
+
+  // 5. Nickname formatting matches exact 12-char Pokémon GO convention
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Mimikyu',
+      league: 'U',
+      rank: 200,
+      dualMoved: false,
+      legacyMove: false,
+    }),
+    'U200Mimikyu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Bulbasaur',
+      league: 'G',
+      rank: 10,
+      dualMoved: true,
+      legacyMove: true,
+    }),
+    'G10Bulbasa2+'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Bulbasaur',
+      league: 'G',
+      rank: 10,
+      dualMoved: true,
+      legacyMove: true,
+      xxlScore: 1080,
+    }),
+    'X1080G10Bu2+'
+  );
+
+  // 6. OCR auto-detection of 2nd move ("NEW ATTACK" absent + 3 moves) & Legacy/Elite move ("Frenzy Plant")
+  const singleMovedOcr = detectMovesFromOcrText(
+    `POWER UP 2,500
+     GYMS & RAIDS   TRAINER BATTLES
+     Vine Whip 7
+     Sludge Bomb 80
+     NEW ATTACK 10,000 25`,
+    venusaur
+  );
+  assert.equal(singleMovedOcr.movesSectionVisible, true);
+  assert.equal(singleMovedOcr.hasSecondMove, false);
+  assert.equal(singleMovedOcr.hasLegacyMove, false);
+
+  const dualLegacyOcr = detectMovesFromOcrText(
+    `POWER UP 4,000
+     GYMS & RAIDS   TRAINER BATTLES
+     Vine Whip 7
+     Frenzy Plant 100
+     Sludge Bomb 80`,
+    venusaur
+  );
+  assert.equal(dualLegacyOcr.movesSectionVisible, true);
+  assert.equal(dualLegacyOcr.hasSecondMove, true);
+  assert.equal(dualLegacyOcr.hasLegacyMove, true);
+  assert.ok(dualLegacyOcr.detectedLegacyMoves.includes('Frenzy Plant'));
+});
+
 
 
 

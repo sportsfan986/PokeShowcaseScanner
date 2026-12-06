@@ -21,7 +21,12 @@ data class PokemonSpeciesEntry(
     val candyName: String = "",
     val evolveCandyCost: Int? = null,
     val evolveCandyCostPurified: Int? = null,
-    val freeTradeEvolve: Boolean = false
+    val freeTradeEvolve: Boolean = false,
+    val baseAttack: Int = 0,
+    val baseDefense: Int = 0,
+    val baseStamina: Int = 0,
+    val form: String = "",
+    val eliteMoves: List<String> = emptyList()
 ) {
     val baseSpeciesName: String
         get() = name.substringBefore(" (").trim()
@@ -72,7 +77,9 @@ data class ParsedFrameResult(
     val ivDefense: Int,
     val ivHp: Int,
     val ivVisible: Boolean,
-    val cp: Int?
+    val cp: Int?,
+    val dualMoved: Boolean? = null,
+    val legacyMove: Boolean = false
 )
 
 data class ActivePokemonScan(
@@ -90,7 +97,9 @@ data class ActivePokemonScan(
     val ivLinked: Boolean,
     val stepBadge: String,
     val score: ShowcaseScoreResult,
-    val nickname: String
+    val nickname: String,
+    val dualMoved: Boolean = false,
+    val legacyMove: Boolean = false
 )
 
 object ShowcaseEngine {
@@ -220,6 +229,14 @@ object ShowcaseEngine {
                 } else {
                     null
                 }
+                val eliteArr = obj.optJSONArray("eliteMoves")
+                val parsedEliteMoves = ArrayList<String>()
+                if (eliteArr != null) {
+                    for (e in 0 until eliteArr.length()) {
+                        val mv = eliteArr.optString(e).trim()
+                        if (mv.isNotEmpty()) parsedEliteMoves.add(mv)
+                    }
+                }
                 list.add(
                     PokemonSpeciesEntry(
                         dexNumber = obj.optInt("dexNumber", i + 1),
@@ -233,7 +250,12 @@ object ShowcaseEngine {
                         candyName = obj.optString("candyName", baseSpName).ifBlank { baseSpName },
                         evolveCandyCost = evolveCost,
                         evolveCandyCostPurified = purifiedCost,
-                        freeTradeEvolve = obj.optBoolean("freeTradeEvolve", false)
+                        freeTradeEvolve = obj.optBoolean("freeTradeEvolve", false),
+                        baseAttack = obj.optInt("baseAttack", 0),
+                        baseDefense = obj.optInt("baseDefense", 0),
+                        baseStamina = obj.optInt("baseStamina", 0),
+                        form = obj.optString("form", ""),
+                        eliteMoves = parsedEliteMoves
                     )
                 )
             }
@@ -677,6 +699,10 @@ object ShowcaseEngine {
             else -> "Normal"
         }
 
+        val parsedCp = Regex("\\bCP\\s*([0-9]{1,2},[0-9]{3}|[0-9]{2,5})\\b", RegexOption.IGNORE_CASE)
+            .find(unitNormalized)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        val moveDetection = PvpRankingEngine.detectMovesFromOcrText(unitNormalized, matched)
+
         return ParsedFrameResult(
             speciesName = matched?.name ?: "",
             matchedSpecies = matched,
@@ -689,7 +715,9 @@ object ShowcaseEngine {
             ivDefense = appraisal.ivDefense,
             ivHp = appraisal.ivHp,
             ivVisible = appraisal.detected,
-            cp = null
+            cp = parsedCp,
+            dualMoved = moveDetection.hasSecondMove,
+            legacyMove = moveDetection.hasLegacyMove
         )
     }
 
@@ -1786,7 +1814,7 @@ class TwoStepScanLinker {
         val speciesName = sp?.name ?: parsed.speciesName.ifEmpty { "Pokemon" }
         val waitingForHeight = ActivePokemonScan(
             speciesName = speciesName,
-            cp = null,
+            cp = parsed.cp,
             baseHeight = sp?.baseHeight ?: 1.0,
             baseWeight = sp?.baseWeight ?: 10.0,
             xxlMaxRatio = sp?.xxlMaxRatio ?: 1.75,
@@ -1799,7 +1827,9 @@ class TwoStepScanLinker {
             ivLinked = false,
             stepBadge = "IVs ${parsed.ivAttack}/${parsed.ivDefense}/${parsed.ivHp} · Close Appraisal",
             score = ShowcaseScoreResult(0, 0, 0, 0, 0, 0, 0),
-            nickname = ""
+            nickname = "",
+            dualMoved = parsed.dualMoved == true,
+            legacyMove = parsed.legacyMove
         )
         currentActive = waitingForHeight
         return waitingForHeight
@@ -1913,9 +1943,16 @@ class TwoStepScanLinker {
             includeHexIvs = ivLinked
         )
 
+        val resolvedDualMoved = when {
+            summary.dualMoved != null -> summary.dualMoved
+            appraisal?.dualMoved != null -> appraisal.dualMoved
+            else -> false
+        }
+        val resolvedLegacyMove = summary.legacyMove || (appraisal?.legacyMove == true)
+
         return ActivePokemonScan(
             speciesName = speciesName,
-            cp = null,
+            cp = summary.cp ?: appraisal?.cp,
             baseHeight = baseH,
             baseWeight = baseW,
             xxlMaxRatio = k,
@@ -1928,7 +1965,9 @@ class TwoStepScanLinker {
             ivLinked = ivLinked,
             stepBadge = badge,
             score = score,
-            nickname = nick
+            nickname = nick,
+            dualMoved = resolvedDualMoved,
+            legacyMove = resolvedLegacyMove
         )
     }
 }

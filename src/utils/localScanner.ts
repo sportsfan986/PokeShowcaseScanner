@@ -1,5 +1,6 @@
 import { editDistance, findSpeciesByName } from '../data/pokemonSpecies';
 import type { LocalScanResult, PokemonSpecies, SizeClass } from '../types/showcase';
+import { detectMovesFromOcrText } from './pvpRanking';
 import { inferSizeClassFromRatio } from './showcase';
 
 export type PokemonGender = 'male' | 'female' | 'unknown';
@@ -1390,6 +1391,8 @@ export function parsePokemonScreenshotText(
     notesParts.push('Appraisal bars not detected; IVs defaulted to 10/10/10.');
   }
 
+  const moveDetection = detectMovesFromOcrText(normalized, matchedSpecies);
+
   return {
     speciesName: matchedSpecies?.name ?? '',
     matchedSpecies,
@@ -1401,6 +1404,7 @@ export function parsePokemonScreenshotText(
     ivHp,
     ivVisible,
     cp,
+    moveDetection,
     confidence,
     rawOcrText: rawText.trim(),
     notes: notesParts.join(' '),

@@ -32,6 +32,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -42,6 +43,7 @@ import app.pokescale.scanner.engine.ActivePokemonScan
 import app.pokescale.scanner.engine.AppraisalBarScanner
 import app.pokescale.scanner.engine.OcrLineBox
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
+import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.engine.TwoStepScanLinker
 import com.google.mlkit.vision.common.InputImage
@@ -112,11 +114,26 @@ class PokeScaleOverlayService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var tvHeaderBadge: TextView? = null
+    private var btnStatsToggle: TextView? = null
     private var tvNickname: TextView? = null
     private var tvScore: TextView? = null
     private var tvMeta: TextView? = null
     private var btnFormOverride: TextView? = null
+    private var pvpStripScroll: HorizontalScrollView? = null
+    private var pvpStripRow: LinearLayout? = null
+    private var pvpDrawerContainer: LinearLayout? = null
+    private var btnToggleDualMove: TextView? = null
+    private var btnToggleLegacyMove: TextView? = null
+    private var btnToggleXxlCombo: TextView? = null
+    private var pvpStatsRowsContainer: LinearLayout? = null
+    private var tvPvpSkippedNote: TextView? = null
     private var btnCopyNow: TextView? = null
+
+    private var currentActiveScan: ActivePokemonScan? = null
+    private var isStatsDrawerExpanded: Boolean = false
+    private var manualDualMovedOverride: Boolean? = null
+    private var manualLegacyMoveOverride: Boolean? = null
+    private var includeXxlComboInPvp: Boolean = false
 
     private val readerLock = Any()
     private var mediaProjection: MediaProjection? = null
@@ -341,8 +358,12 @@ class PokeScaleOverlayService : Service() {
 
                 if (resetForNewWeight) {
                     lastCopiedNickname = ""
+                    manualDualMovedOverride = null
+                    manualLegacyMoveOverride = null
+                    includeXxlComboInPvp = false
                     if (resolvedScan == null) {
                         // New weight caught mid-swipe before height settled: clear stale HUD & rescan immediately
+                        currentActiveScan = null
                         lastAnalyzedSignature = null
                         forceNextScan = true
                         tvHeaderBadge?.text = "PokeScale · Fresh Scan…"
@@ -350,6 +371,8 @@ class PokeScaleOverlayService : Service() {
                         tvScore?.text = "— pts"
                         tvMeta?.text = "New weight detected · Reading fresh stats…"
                         btnFormOverride?.visibility = View.GONE
+                        pvpStripScroll?.visibility = View.GONE
+                        pvpDrawerContainer?.visibility = View.GONE
                     }
                 }
 
@@ -428,6 +451,7 @@ class PokeScaleOverlayService : Service() {
         }
 
     private fun onPokemonScanned(scan: ActivePokemonScan) {
+        currentActiveScan = scan
         updateFloatingHudUi(scan)
 
         // Automatically copy newly scanned nickname to the system clipboard (read-only, zero UI injection)
@@ -438,23 +462,32 @@ class PokeScaleOverlayService : Service() {
         }
     }
 
+    private fun copyTextToClipboard(text: String) {
+        if (text.isBlank()) return
+        lastCopiedNickname = text
+        tvNickname?.text = text
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", text))
+    }
+
     private fun ensureFloatingHudAttached() {
         if (overlayRoot != null) return
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
+        // Semi-transparent Concept B floating glass HUD (~72% opacity so Pokémon GO stays visible underneath)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#F20F172A"))
-                setStroke(dp(1), Color.parseColor("#334155"))
+                setColor(Color.parseColor("#B80D1321"))
+                setStroke(dp(1), Color.parseColor("#6638BDF8"))
             }
         }
 
-        // Top Row: Drag handle + Link Status + Close button
+        // Top Row: Drag handle + Link Status + Stats Drawer Toggle + Close button
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -466,17 +499,42 @@ class PokeScaleOverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val statsToggleBtn = TextView(this).apply {
+            text = "Stats ▾"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#991E293B"))
+                setStroke(dp(1), Color.parseColor("#66475569"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener {
+                isStatsDrawerExpanded = !isStatsDrawerExpanded
+                text = if (isStatsDrawerExpanded) "Stats ▴" else "Stats ▾"
+                pvpDrawerContainer?.visibility =
+                    if (isStatsDrawerExpanded && currentActiveScan != null) View.VISIBLE else View.GONE
+            }
+        }
         val closeBtn = TextView(this).apply {
             text = "✕"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(8), dp(2), dp(4), dp(2))
+            setPadding(dp(6), dp(2), dp(4), dp(2))
             setOnClickListener { stopSelf() }
         }
         topRow.addView(headerLabel)
+        topRow.addView(statsToggleBtn)
         topRow.addView(closeBtn)
 
-        // Main Readout Row: X1008Jigglyp   1,008 pts (tap to force immediate rescan)
+        // Main Readout Row: Active Nickname (Showcase or tapped PvP) + Showcase pts
         val mainRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
@@ -496,7 +554,7 @@ class PokeScaleOverlayService : Service() {
         val scoreView = TextView(this).apply {
             text = "— pts"
             setTextColor(Color.parseColor("#FBBF24"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.MONOSPACE
         }
         mainRow.addView(nickView)
@@ -505,8 +563,8 @@ class PokeScaleOverlayService : Service() {
         // Sub-metadata line
         val metaView = TextView(this).apply {
             text = "Single-App Live Scan · Tap readout to rescan"
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
             setPadding(0, 0, 0, dp(6))
         }
@@ -518,11 +576,11 @@ class PokeScaleOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             background = GradientDrawable().apply {
                 cornerRadius = dp(9).toFloat()
-                setColor(Color.parseColor("#1E293B"))
-                setStroke(dp(1), Color.parseColor("#0284C7"))
+                setColor(Color.parseColor("#991E293B"))
+                setStroke(dp(1), Color.parseColor("#990284C7"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -539,6 +597,111 @@ class PokeScaleOverlayService : Service() {
             }
         }
 
+        // Concept B Compact 1-Tap Great & Ultra League Copy Strip (horizontal scrollable pills)
+        val stripRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val stripScroll = HorizontalScrollView(this).apply {
+            visibility = View.GONE
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+            addView(stripRow)
+        }
+
+        // Concept B Expandable Semi-Transparent Stats & Move Flags Drawer
+        val drawerContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#99070B14"))
+                setStroke(dp(1), Color.parseColor("#44334155"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+
+        val flagsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+
+        val dualBtn = TextView(this).apply {
+            text = "2nd (2): OFF"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
+            setOnClickListener {
+                val cur = effectiveDualMoved(currentActiveScan)
+                manualDualMovedOverride = !cur
+                currentActiveScan?.let { refreshPvpConceptBViews(it) }
+            }
+        }
+        val legacyBtn = TextView(this).apply {
+            text = "Legacy (+): OFF"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
+            setOnClickListener {
+                val cur = effectiveLegacyMove(currentActiveScan)
+                manualLegacyMoveOverride = !cur
+                currentActiveScan?.let { refreshPvpConceptBViews(it) }
+            }
+        }
+        val xxlComboBtn = TextView(this).apply {
+            text = "XXL+PvP: OFF"
+            visibility = View.GONE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setOnClickListener {
+                includeXxlComboInPvp = !includeXxlComboInPvp
+                currentActiveScan?.let { refreshPvpConceptBViews(it) }
+            }
+        }
+        flagsRow.addView(dualBtn)
+        flagsRow.addView(legacyBtn)
+        flagsRow.addView(xxlComboBtn)
+
+        val statsRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val skippedNote = TextView(this).apply {
+            visibility = View.GONE
+            setTextColor(Color.parseColor("#FCD34D"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setPadding(0, dp(4), 0, 0)
+        }
+
+        drawerContainer.addView(flagsRow)
+        drawerContainer.addView(statsRows)
+        drawerContainer.addView(skippedNote)
+
         // Action Row: Full-width Clipboard Copy button (ToS-safe, no input injection)
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -550,20 +713,19 @@ class PokeScaleOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#2563EB"))
+                setColor(Color.parseColor("#CC2563EB"))
             }
             setOnClickListener {
                 val nick = lastCopiedNickname
                 if (nick.isNotBlank()) {
-                    val cb = this@PokeScaleOverlayService.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cb?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", nick))
+                    copyTextToClipboard(nick)
                     this@apply.text = "Copied ✓"
                 } else {
                     this@apply.text = "Scan Summary First"
@@ -577,10 +739,12 @@ class PokeScaleOverlayService : Service() {
         root.addView(mainRow)
         root.addView(metaView)
         root.addView(formOverrideBtn)
+        root.addView(stripScroll)
+        root.addView(drawerContainer)
         root.addView(actionRow)
 
         val params = WindowManager.LayoutParams(
-            dp(296),
+            dp(312),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -595,15 +759,168 @@ class PokeScaleOverlayService : Service() {
         enableDragGesture(root, params)
 
         tvHeaderBadge = headerLabel
+        btnStatsToggle = statsToggleBtn
         tvNickname = nickView
         tvScore = scoreView
         tvMeta = metaView
         btnFormOverride = formOverrideBtn
+        pvpStripScroll = stripScroll
+        pvpStripRow = stripRow
+        pvpDrawerContainer = drawerContainer
+        btnToggleDualMove = dualBtn
+        btnToggleLegacyMove = legacyBtn
+        btnToggleXxlCombo = xxlComboBtn
+        pvpStatsRowsContainer = statsRows
+        tvPvpSkippedNote = skippedNote
         btnCopyNow = copyNowBtn
         overlayRoot = root
         layoutParams = params
 
         wm.addView(root, params)
+    }
+
+    private fun effectiveDualMoved(scan: ActivePokemonScan?): Boolean =
+        manualDualMovedOverride ?: (scan?.dualMoved == true)
+
+    private fun effectiveLegacyMove(scan: ActivePokemonScan?): Boolean =
+        manualLegacyMoveOverride ?: (scan?.legacyMove == true)
+
+    private fun styleFlagChip(view: TextView?, active: Boolean, activeBgHex: String, activeStrokeHex: String) {
+        view ?: return
+        view.setTextColor(if (active) Color.WHITE else Color.parseColor("#CBD5E1"))
+        view.background = GradientDrawable().apply {
+            cornerRadius = dp(7).toFloat()
+            setColor(Color.parseColor(if (active) activeBgHex else "#881E293B"))
+            setStroke(dp(1), Color.parseColor(if (active) activeStrokeHex else "#55475569"))
+        }
+    }
+
+    private fun refreshPvpConceptBViews(scan: ActivePokemonScan) {
+        val stripRow = pvpStripRow ?: return
+        val stripScroll = pvpStripScroll ?: return
+        val statsRows = pvpStatsRowsContainer ?: return
+        val skippedNoteView = tvPvpSkippedNote ?: return
+
+        stripRow.removeAllViews()
+        statsRows.removeAllViews()
+
+        val matchedSp = speciesCatalog.firstOrNull { it.name.equals(scan.speciesName, ignoreCase = true) }
+            ?: speciesCatalog.firstOrNull { it.baseSpeciesName.equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true) }
+        if (matchedSp == null) {
+            stripScroll.visibility = View.GONE
+            pvpDrawerContainer?.visibility = View.GONE
+            return
+        }
+
+        val dualMoved = effectiveDualMoved(scan)
+        val legacyMove = effectiveLegacyMove(scan)
+        val isXxl = scan.sizeClass == "XXL" && scan.score.totalScore > 0
+        val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
+
+        btnToggleDualMove?.text = "2nd (2): ${if (dualMoved) "ON" else "OFF"}"
+        styleFlagChip(btnToggleDualMove, dualMoved, "#B3059669", "#CC34D399")
+
+        btnToggleLegacyMove?.text = "Legacy (+): ${if (legacyMove) "ON" else "OFF"}"
+        styleFlagChip(btnToggleLegacyMove, legacyMove, "#B30284C7", "#CC38BDF8")
+
+        btnToggleXxlCombo?.visibility = if (isXxl) View.VISIBLE else View.GONE
+        btnToggleXxlCombo?.text = "XXL+PvP: ${if (includeXxlComboInPvp) "ON" else "OFF"}"
+        styleFlagChip(btnToggleXxlCombo, includeXxlComboInPvp, "#CCD97706", "#EEFBBF24")
+
+        val eval = PvpRankingEngine.evaluatePvpStages(
+            species = matchedSp,
+            ivAttack = scan.ivAttack,
+            ivDefense = scan.ivDefense,
+            ivHp = scan.ivHp,
+            catalog = speciesCatalog,
+            observedCp = scan.cp
+        )
+
+        val skippedMessages = ArrayList<String>()
+        var pillCount = 0
+
+        for (stage in eval.stages) {
+            skippedMessages.addAll(stage.skippedNotes)
+            val shortName = stage.species.baseSpeciesName.let {
+                if (it.length > 6) it.take(5) else it
+            }
+
+            for (entry in stage.leagues) {
+                val formatted = PvpRankingEngine.formatPvpNickname(
+                    speciesName = stage.species.name,
+                    league = entry.league,
+                    rank = entry.rank,
+                    dualMoved = dualMoved,
+                    legacyMove = legacyMove,
+                    xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
+                    xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
+                    maxLength = namingPrefs.maxLength
+                )
+                val isGreat = entry.league == "G"
+                val baseLabel = "${entry.league}#${entry.rank} $shortName"
+
+                val pill = TextView(this).apply {
+                    text = baseLabel
+                    setTextColor(Color.parseColor(if (isGreat) "#E0F2FE" else "#FEF3C7"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(8), dp(5), dp(8), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(Color.parseColor(if (isGreat) "#882563EB" else "#88B45309"))
+                        setStroke(dp(1), Color.parseColor(if (isGreat) "#AA38BDF8" else "#AAFBBF24"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginEnd = dp(5)
+                    }
+                    setOnClickListener {
+                        copyTextToClipboard(formatted)
+                        this@apply.text = "$baseLabel ✓"
+                        mainHandler.postDelayed({ this@apply.text = baseLabel }, 1200L)
+                    }
+                }
+                stripRow.addView(pill)
+                pillCount++
+
+                val statRow = TextView(this).apply {
+                    text = String.format(
+                        Locale.US,
+                        "%s · %s #%d (%.1f%%) · L%.1f %dCP · %d/%d/%d → %s",
+                        stage.species.baseSpeciesName,
+                        entry.league,
+                        entry.rank,
+                        entry.statProductPct,
+                        entry.targetLevel,
+                        entry.targetCp,
+                        entry.effectiveAttack.toInt(),
+                        entry.effectiveDefense.toInt(),
+                        entry.effectiveHp,
+                        formatted
+                    )
+                    setTextColor(Color.parseColor("#E2E8F0"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                    setOnClickListener {
+                        copyTextToClipboard(formatted)
+                        tvHeaderBadge?.text = "Copied $formatted ✓"
+                    }
+                }
+                statsRows.addView(statRow)
+            }
+        }
+
+        stripScroll.visibility = if (pillCount > 0) View.VISIBLE else View.GONE
+        if (skippedMessages.isNotEmpty()) {
+            skippedNoteView.text = skippedMessages.joinToString(" · ")
+            skippedNoteView.visibility = View.VISIBLE
+        } else {
+            skippedNoteView.visibility = View.GONE
+        }
+        pvpDrawerContainer?.visibility = if (isStatsDrawerExpanded) View.VISIBLE else View.GONE
     }
 
     private fun refreshFormOverrideButton(speciesName: String) {
@@ -625,6 +942,8 @@ class PokeScaleOverlayService : Service() {
     private fun updateFloatingHudUi(scan: ActivePokemonScan) {
         tvHeaderBadge?.text = "PokeScale · ${scan.stepBadge}"
         refreshFormOverrideButton(scan.speciesName)
+        refreshPvpConceptBViews(scan)
+
         if (scan.heightM <= 0.0 || scan.nickname.isBlank()) {
             tvNickname?.text = "Close Appraisal"
             tvScore?.text = "IVs ${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}"

@@ -28,6 +28,49 @@ export interface PokemonSpecies {
   evolveCandyCost?: number | null; // Candy cost to evolve (12, 25, 50, 100, 200, 400), or null if final/non-evolving
   evolveCandyCostPurified?: number | null; // Purified evolution candy cost (e.g. 10, 22, 45, 90, 180, 360)
   freeTradeEvolve?: boolean; // True if traded individuals evolve for 0 candy
+  evolvesTo?: string[]; // Permanent forward evolution species names/IDs from Game Master
+  eliteMoves?: string[]; // Official Elite/Legacy Fast & Charged move names for this species
+}
+
+export type PvpLeague = 'G' | 'U';
+
+export interface PvpLeagueRank {
+  league: PvpLeague;
+  leagueName: 'Great League' | 'Ultra League';
+  cpCap: 1500 | 2500;
+  rank: number; // 1..4096
+  statProduct: number;
+  statProductPct: number; // 0..100
+  targetCp: number;
+  targetLevel: number; // 1.0..50.0
+  effectiveAttack: number;
+  effectiveDefense: number;
+  effectiveHp: number;
+}
+
+export interface PvpEvolutionStageResult {
+  species: PokemonSpecies;
+  evolvedNowCp: number | null; // CP at current scanned level, or null if current CP unknown
+  maxLv50Cp: number;
+  leagues: PvpLeagueRank[]; // Only eligible Great (<=1500) and Ultra (<=2500 & maxLv50Cp > 1500)
+  skippedLeagues: Array<{
+    league: PvpLeague;
+    reason: string;
+  }>;
+}
+
+export interface PvpEvaluation {
+  inferredLevel: number | null;
+  cpUsed: number | null;
+  stages: PvpEvolutionStageResult[];
+}
+
+export interface MoveDetectionResult {
+  movesSectionVisible: boolean;
+  hasSecondMove: boolean | null; // true = 2 charged moves, false = NEW ATTACK visible, null = unknown/off-screen
+  hasLegacyMove: boolean;
+  detectedLegacyMoves: string[];
+  detectedMoveNames: string[];
 }
 
 export interface SpeciesDatabaseMeta {
@@ -60,6 +103,8 @@ export interface ScanInput {
   ivDefense: number; // 0-15
   ivHp: number; // 0-15
   cp?: number;
+  dualMoved?: boolean;
+  legacyMove?: boolean;
   comparisonMode?: ShowcaseComparisonMode;
   baselineSpeciesName?: string;
   baselineHeight?: number;
@@ -142,6 +187,7 @@ export interface LocalScanResult {
   ivHp: number;
   ivVisible: boolean;
   cp?: number;
+  moveDetection?: MoveDetectionResult;
   confidence: 'high' | 'medium' | 'low';
   rawOcrText: string;
   notes: string;

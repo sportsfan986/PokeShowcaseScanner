@@ -20,8 +20,8 @@ const ANDROID_BUILD_README = `# PokeScale Native Android APK (Read-Only Overlay 
 
 This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`) for **PokeScale**:
 - **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL badge, gender icon (\`♂\`/\`♀\`), and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry (zero cloud or LLM API calls).
-- **Floating Draggable HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####NameHEX\` / \`4*\` and Showcase points directly on top of Pokémon GO, ignores sprite-occluded CP on taller Pokémon, masks occluded right-side Height during Appraisal, links Step 1 + Step 2 via Weight, and immediately discards cached scans whenever a new Weight is detected.
-- **ToS-Safe Clipboard Copy Only (Zero Input Injection)**: Automatically copies computed nicknames to your Android system clipboard and provides a 1-tap **Copy Nickname** button on the floating HUD — requests **no** \`AccessibilityService\` and never injects touches or text into Pokémon GO.
+- **Floating Semi-Transparent HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####NameHEX\` / \`4*\` and Showcase points on a semi-transparent glass HUD directly over Pokémon GO, plus a compact 1-tap **Great & Ultra League PvP** copy strip across every reachable evolutionary stage below CP limit with an expandable **Stats ▾** drawer (\`2nd Move (2)\`, \`Legacy (+)\`, and \`XXL+PvP\` combo toggles).
+- **ToS-Safe Clipboard Copy Only (Zero Input Injection)**: Automatically copies computed nicknames to your Android system clipboard and provides 1-tap copy buttons on the floating HUD — requests **no** \`AccessibilityService\` and never injects touches or text into Pokémon GO.
 - **Direct GitHub APK Download Link (\`GithubApkUpdater\`)**: Displays a direct HTTPS link (\`github.com/<owner>/<repo>/releases/latest/download/PokeScale.apk\`) plus an optional version check button so you can download updates straight from GitHub without extra install permissions.
 - **1,148 Species & Forms Bundled**: Includes \`app/src/main/assets/speciesSeed.json\` from PokeMiners Game Master, PoGoAPI, and PokéAPI.
 
@@ -180,6 +180,12 @@ async function startServer() {
           id: 'showcase-engine',
           label: 'ShowcaseEngine.kt',
           relPath: 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'pvp-ranking-engine',
+          label: 'PvpRankingEngine.kt',
+          relPath: 'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt',
           language: 'kotlin',
         },
         {

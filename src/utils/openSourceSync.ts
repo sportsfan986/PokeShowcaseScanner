@@ -238,6 +238,8 @@ interface RawGameMasterEntry {
       familyId?: string;
       candyToEvolve?: number;
       evolutionBranch?: RawEvolutionBranch[];
+      eliteQuickMove?: string[];
+      eliteCinematicMove?: string[];
       pokedexHeightM?: number;
       pokedexWeightKg?: number;
       heightStdDev?: number;
@@ -264,13 +266,27 @@ function extractCandyNameFromFamilyId(familyId?: string, fallbackName?: string):
   return titleCaseIdentifier(raw);
 }
 
+function formatGameMasterMoveName(rawMoveId: string): string {
+  return rawMoveId
+    .replace(/_FAST$/, '')
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
 function extractEvolutionMeta(
   ps: NonNullable<NonNullable<RawGameMasterEntry['data']>['pokemonSettings']>
 ): {
   evolveCandyCost: number | null;
   evolveCandyCostPurified?: number | null;
   freeTradeEvolve?: boolean;
+  evolvesTo?: string[];
+  eliteMoves?: string[];
 } {
+  const eliteRaw = [...(ps.eliteQuickMove ?? []), ...(ps.eliteCinematicMove ?? [])];
+  const eliteMoves = [...new Set(eliteRaw.map(formatGameMasterMoveName).filter(Boolean))];
+
   const permanentBranches = (ps.evolutionBranch ?? []).filter(
     (b) => Boolean(b.evolution) && !b.temporaryEvolution
   );
@@ -283,13 +299,25 @@ function extractEvolutionMeta(
       (b) => typeof b.candyCostPurified === 'number' && b.candyCostPurified > 0
     )?.candyCostPurified;
     const freeTrade = permanentBranches.some((b) => Boolean(b.noCandyCostViaTrade));
+    const evolvesTo = [
+      ...new Set(
+        permanentBranches
+          .map((b) => (b.evolution ? titleCaseIdentifier(b.evolution) : ''))
+          .filter(Boolean)
+      ),
+    ];
     return {
       evolveCandyCost,
       ...(typeof purified === 'number' ? { evolveCandyCostPurified: purified } : {}),
       ...(freeTrade ? { freeTradeEvolve: true } : {}),
+      ...(evolvesTo.length > 0 ? { evolvesTo } : {}),
+      ...(eliteMoves.length > 0 ? { eliteMoves } : {}),
     };
   }
-  return { evolveCandyCost: null };
+  return {
+    evolveCandyCost: null,
+    ...(eliteMoves.length > 0 ? { eliteMoves } : {}),
+  };
 }
 
 /**
