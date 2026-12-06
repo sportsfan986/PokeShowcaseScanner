@@ -85,13 +85,25 @@ function loadNamingConfig(): NamingConfig {
     const raw = localStorage.getItem(STORAGE_CONFIG_KEY);
     if (!raw) return DEFAULT_NAMING_CONFIG;
     const parsed = JSON.parse(raw);
+    const isPreXxsMigration = parsed?.xxsScoreDigits === undefined;
+    const rawXxsSymbol = parsed?.symbols?.XXS;
+    const resolvedXxsSymbol =
+      isPreXxsMigration && (rawXxsSymbol === undefined || rawXxsSymbol === '')
+        ? DEFAULT_NAMING_CONFIG.symbols.XXS
+        : rawXxsSymbol ?? DEFAULT_NAMING_CONFIG.symbols.XXS;
+
     return {
       ...DEFAULT_NAMING_CONFIG,
       ...parsed,
+      xxsScoreDigits:
+        typeof parsed?.xxsScoreDigits === 'number'
+          ? parsed.xxsScoreDigits
+          : DEFAULT_NAMING_CONFIG.xxsScoreDigits,
       appendHexIvs: parsed?.appendHexIvs ?? true,
       symbols: {
         ...DEFAULT_NAMING_CONFIG.symbols,
         ...(parsed?.symbols ?? {}),
+        XXS: resolvedXxsSymbol,
       },
     };
   } catch {

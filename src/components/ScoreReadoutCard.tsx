@@ -110,8 +110,14 @@ export function ScoreReadoutCard({
   const maxStdPct = (1178 / 1400) * 100;
 
   const patternSummary = (() => {
-    const sym = namingConfig.symbols.XXL || '';
-    const digits = namingConfig.scoreDigits > 0 ? '#'.repeat(namingConfig.scoreDigits) : '#';
+    const isXxsActive = input.sizeClass === 'XXS';
+    const sym = isXxsActive
+      ? namingConfig.symbols.XXS ?? 'x'
+      : namingConfig.symbols.XXL ?? 'X';
+    const padCount = isXxsActive
+      ? namingConfig.xxsScoreDigits ?? 3
+      : namingConfig.scoreDigits;
+    const digits = padCount > 0 ? '#'.repeat(padCount) : '#';
     const hexTag = namingConfig.appendHexIvs !== false ? 'HEX' : '';
     const parts =
       namingConfig.order === 'symbol-score-name'
@@ -120,6 +126,12 @@ export function ScoreReadoutCard({
         ? [digits, sym, 'Name', hexTag]
         : ['Name', sym, digits, hexTag];
     return parts.filter(Boolean).join(namingConfig.separator);
+  })();
+  const xxsQuickTag = (() => {
+    const sym = namingConfig.symbols.XXS ?? 'x';
+    const padCount = namingConfig.xxsScoreDigits ?? 3;
+    const digits = padCount > 0 ? '#'.repeat(padCount) : '#';
+    return `${sym}${digits}`;
   })();
 
   return (
@@ -474,13 +486,19 @@ export function ScoreReadoutCard({
       <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-xs text-slate-500">
         <span className="truncate">
           Convention:{' '}
-          <strong className="font-mono text-slate-700">{patternSummary}</strong> · PvP{' '}
+          <strong className="font-mono text-slate-700">{patternSummary}</strong>
+          {input.sizeClass !== 'XXS' && (
+            <>
+              {' '}
+              · XXS <strong className="font-mono text-slate-700">{xxsQuickTag}</strong>
+            </>
+          )}{' '}
+          · PvP{' '}
           <strong className="font-mono text-blue-700">
             {namingConfig.pvpNaming?.greatPrefix || 'G'}#Name
             {namingConfig.pvpNaming?.dualMoveSymbol ?? '2'}
             {namingConfig.pvpNaming?.legacyMoveSymbol ?? '+'}
-          </strong>{' '}
-          ({namingConfig.maxLength} max)
+          </strong>
         </span>
         <button
           type="button"

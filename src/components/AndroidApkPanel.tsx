@@ -137,6 +137,23 @@ const SIM_ROSTER: SimPokemon[] = [
       ivHp: 15,
     },
   },
+  {
+    id: 'sim-pidgey-xxs',
+    cp: 184,
+    input: {
+      speciesName: 'Pidgey',
+      baseHeight: 0.3,
+      baseWeight: 1.8,
+      xxlMaxRatio: 1.75,
+      height: 0.14,
+      weight: 0.72,
+      sizeClass: 'XXS',
+      ivAttack: 9,
+      ivDefense: 14,
+      ivHp: 12,
+      cp: 184,
+    },
+  },
 ];
 
 async function copyToClipboardSafe(text: string): Promise<void> {
@@ -388,7 +405,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.15');
+      const res = await checkGithubLatestRelease(normalized, '1.2.16');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -573,7 +590,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.15)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.16)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -591,7 +608,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.15</code>, preserving Floating Overlay
+                      <code className="font-mono">v1.2.16</code>, preserving Floating Overlay
                       permission across every update.
                     </li>
                     <li>
@@ -690,7 +707,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.15`
+                        ? `Newer than v1.2.16`
                         : 'Matches latest Release'}
                     </span>
                   </div>

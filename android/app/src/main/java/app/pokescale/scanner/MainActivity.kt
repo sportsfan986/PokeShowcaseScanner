@@ -63,6 +63,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchAppendHexIvs: SwitchCompat
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
+    private lateinit var etXxlPrefix: EditText
+    private lateinit var etXxsPrefix: EditText
+    private val xxlSymbolChipViews = LinkedHashMap<String, TextView>()
+    private val xxsSymbolChipViews = LinkedHashMap<String, TextView>()
+    private val xxsDigitsChipViews = LinkedHashMap<Int, TextView>()
     private lateinit var tvPvpNamingPreview: TextView
     private lateinit var etPvpGreatPrefix: EditText
     private lateinit var etPvpUltraPrefix: EditText
@@ -71,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchPvpDefaultXxlCombo: SwitchCompat
     private val pvpRankPadChipViews = LinkedHashMap<Int, TextView>()
     private var suppressSwitchCallback: Boolean = false
+    private var suppressPrefixWatchers: Boolean = false
     private var suppressPvpNamingWatchers: Boolean = false
 
     // GitHub Releases Direct APK Download & Optional Version Check State
@@ -262,22 +268,23 @@ class MainActivity : AppCompatActivity() {
         container.addView(manualSection)
         refreshModeTabVisuals()
 
-        // Native Naming Convention Card (XXL Symbol Selector + Live Preview)
+        // Native Naming Convention Card (XXL & XXS Prefix Inputs + Presets + XXS 3-Digit Padding + Live Preview)
         val namingCard = createCardLayout().apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
         }
         val namingTitle = TextView(this).apply {
-            text = "Nickname Format & Hex IVs (12-char limit)"
+            text = "XXL & XXS Prefix Format + Hex IVs (12-char limit)"
             setTextColor(Color.parseColor("#0F172A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
         }
         tvNamingPreview = TextView(this).apply {
             setTextColor(Color.parseColor("#2563EB"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(6), 0, dp(10))
         }
+        val initialNamingPrefs = ShowcaseEngine.loadNamingPreferences(this)
         val hexIvRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -292,11 +299,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         switchAppendHexIvs = SwitchCompat(this).apply {
-            isChecked = ShowcaseEngine.loadNamingPreferences(this@MainActivity).appendHexIvs
+            isChecked = initialNamingPrefs.appendHexIvs
             setOnCheckedChangeListener { _, isChecked ->
                 if (!suppressSwitchCallback) {
                     val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
-                    saveNamingPreferences(curPrefs.xxlSymbol, isChecked)
+                    saveNamingPreferences(curPrefs.copy(appendHexIvs = isChecked))
                     PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
                     refreshNamingPreview()
                 }
@@ -305,39 +312,189 @@ class MainActivity : AppCompatActivity() {
         hexIvRow.addView(hexIvLabel)
         hexIvRow.addView(switchAppendHexIvs)
 
+        // Editable XXL & XXS Prefix Row
+        val prefixInputsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        fun buildPrefixInputCol(label: String, initialVal: String, hintVal: String, marginEndDp: Int): Pair<LinearLayout, EditText> {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(marginEndDp)
+                }
+            }
+            val lbl = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#475569"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val et = EditText(this).apply {
+                setText(initialVal)
+                hint = hintVal
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(3))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = createInputBorderDrawable()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            col.addView(lbl)
+            col.addView(et)
+            return col to et
+        }
+        val (colXxlPref, etXxl) = buildPrefixInputCol("XXL Prefix (4-dig)", initialNamingPrefs.xxlSymbol, "X", 6)
+        val (colXxsPref, etXxs) = buildPrefixInputCol("XXS Prefix (3-dig)", initialNamingPrefs.xxsSymbol, "x", 0)
+        etXxlPrefix = etXxl
+        etXxsPrefix = etXxs
+        prefixInputsRow.addView(colXxlPref)
+        prefixInputsRow.addView(colXxsPref)
+
+        etXxlPrefix.addTextChangedListener(simpleWatcher { raw ->
+            if (!suppressPrefixWatchers) {
+                val cur = ShowcaseEngine.loadNamingPreferences(this)
+                saveNamingPreferences(cur.copy(xxlSymbol = raw.take(3)))
+                PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                refreshNamingPreview()
+            }
+        })
+        etXxsPrefix.addTextChangedListener(simpleWatcher { raw ->
+            if (!suppressPrefixWatchers) {
+                val cur = ShowcaseEngine.loadNamingPreferences(this)
+                saveNamingPreferences(cur.copy(xxsSymbol = raw.take(3)))
+                PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                refreshNamingPreview()
+            }
+        })
+
+        val xxlPresetsLabel = TextView(this).apply {
+            text = "XXL Quick Presets"
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setPadding(0, 0, 0, dp(4))
+        }
         val symbolRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
-        val symbols = listOf("X", "♛", "★", "▲", "Ω")
-        for (sym in symbols) {
+        xxlSymbolChipViews.clear()
+        val xxlSymbols = listOf("X", "♛", "★", "▲", "Ω")
+        for ((idx, sym) in xxlSymbols.withIndex()) {
             val chip = TextView(this).apply {
                 text = sym
-                setTextColor(Color.parseColor("#0F172A"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(Color.parseColor("#F1F5F9"))
-                    setStroke(dp(1), Color.parseColor("#CBD5E1"))
-                }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(6)
+                    if (idx < xxlSymbols.lastIndex) marginEnd = dp(5)
                 }
                 setOnClickListener {
                     val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
-                    saveNamingPreferences(sym, curPrefs.appendHexIvs)
+                    saveNamingPreferences(curPrefs.copy(xxlSymbol = sym))
                     PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
                     refreshNamingPreview()
                 }
             }
+            xxlSymbolChipViews[sym] = chip
             symbolRow.addView(chip)
         }
+
+        val xxsPresetsLabel = TextView(this).apply {
+            text = "XXS Quick Presets"
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setPadding(0, 0, 0, dp(4))
+        }
+        val xxsSymbolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        xxsSymbolChipViews.clear()
+        val xxsSymbols = listOf("x" to "x", "s" to "s", "▾" to "▾", "μ" to "μ", "" to "None")
+        for ((idx, pair) in xxsSymbols.withIndex()) {
+            val (symVal, symLabel) = pair
+            val chip = TextView(this).apply {
+                text = symLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < xxsSymbols.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(curPrefs.copy(xxsSymbol = symVal))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+            xxsSymbolChipViews[symVal] = chip
+            xxsSymbolRow.addView(chip)
+        }
+
+        val xxsDigitsLabel = TextView(this).apply {
+            text = "XXS Score Zero-Padding (Default: 3 digits)"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        }
+        val xxsDigitsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        xxsDigitsChipViews.clear()
+        val xxsDigitOptions = listOf(0 to "None", 2 to "2-dig", 3 to "3 (085)", 4 to "4 (0085)")
+        for ((idx, pair) in xxsDigitOptions.withIndex()) {
+            val (digits, label) = pair
+            val chip = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < xxsDigitOptions.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(curPrefs.copy(xxsScoreDigits = digits))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+            xxsDigitsChipViews[digits] = chip
+            xxsDigitsRow.addView(chip)
+        }
+
         namingCard.addView(namingTitle)
         namingCard.addView(tvNamingPreview)
         namingCard.addView(hexIvRow)
+        namingCard.addView(prefixInputsRow)
+        namingCard.addView(xxlPresetsLabel)
         namingCard.addView(symbolRow)
+        namingCard.addView(xxsPresetsLabel)
+        namingCard.addView(xxsSymbolRow)
+        namingCard.addView(xxsDigitsLabel)
+        namingCard.addView(xxsDigitsRow)
         container.addView(namingCard)
 
         // Native PvP IV Naming Convention Card (Great & Ultra League Prefixes, 2nd Move, Legacy, XXL Combo + Live Preview)
@@ -765,7 +922,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveNamingPreferences(prefs: NamingPreferences) {
         fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
-        val json = """{"maxLength":${prefs.maxLength},"scoreDigits":${prefs.scoreDigits},"order":"${esc(prefs.order)}","separator":"${esc(prefs.separator)}","lettersOnly":${prefs.lettersOnly},"nameCase":"${esc(prefs.nameCase)}","appendHexIvs":${prefs.appendHexIvs},"symbols":{"XXL":"${esc(prefs.xxlSymbol)}","XL":"${esc(prefs.xlSymbol)}","Normal":"${esc(prefs.normalSymbol)}","XS":"${esc(prefs.xsSymbol)}","XXS":"${esc(prefs.xxsSymbol)}"},"pvpNaming":{"greatPrefix":"${esc(prefs.pvpGreatPrefix)}","ultraPrefix":"${esc(prefs.pvpUltraPrefix)}","dualMoveSymbol":"${esc(prefs.pvpDualMoveSymbol)}","legacyMoveSymbol":"${esc(prefs.pvpLegacyMoveSymbol)}","rankDigits":${prefs.pvpRankDigits},"defaultXxlCombo":${prefs.pvpDefaultXxlCombo}}}"""
+        val json = """{"maxLength":${prefs.maxLength},"scoreDigits":${prefs.scoreDigits},"xxsScoreDigits":${prefs.xxsScoreDigits},"order":"${esc(prefs.order)}","separator":"${esc(prefs.separator)}","lettersOnly":${prefs.lettersOnly},"nameCase":"${esc(prefs.nameCase)}","appendHexIvs":${prefs.appendHexIvs},"symbols":{"XXL":"${esc(prefs.xxlSymbol)}","XL":"${esc(prefs.xlSymbol)}","Normal":"${esc(prefs.normalSymbol)}","XS":"${esc(prefs.xsSymbol)}","XXS":"${esc(prefs.xxsSymbol)}"},"pvpNaming":{"greatPrefix":"${esc(prefs.pvpGreatPrefix)}","ultraPrefix":"${esc(prefs.pvpUltraPrefix)}","dualMoveSymbol":"${esc(prefs.pvpDualMoveSymbol)}","legacyMoveSymbol":"${esc(prefs.pvpLegacyMoveSymbol)}","rankDigits":${prefs.pvpRankDigits},"defaultXxlCombo":${prefs.pvpDefaultXxlCombo}}}"""
         getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("naming_config_json", json)
@@ -781,7 +938,46 @@ class MainActivity : AppCompatActivity() {
         }
         suppressSwitchCallback = false
 
-        val sample = ShowcaseEngine.formatShowcaseNickname(
+        suppressPrefixWatchers = true
+        if (::etXxlPrefix.isInitialized && etXxlPrefix.text.toString() != prefs.xxlSymbol) {
+            etXxlPrefix.setText(prefs.xxlSymbol)
+            etXxlPrefix.setSelection(etXxlPrefix.text.length)
+        }
+        if (::etXxsPrefix.isInitialized && etXxsPrefix.text.toString() != prefs.xxsSymbol) {
+            etXxsPrefix.setText(prefs.xxsSymbol)
+            etXxsPrefix.setSelection(etXxsPrefix.text.length)
+        }
+        suppressPrefixWatchers = false
+
+        for ((sym, chip) in xxlSymbolChipViews) {
+            val active = prefs.xxlSymbol == sym
+            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F172A"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor(if (active) "#0F172A" else "#F1F5F9"))
+                setStroke(dp(1), Color.parseColor(if (active) "#0F172A" else "#CBD5E1"))
+            }
+        }
+        for ((sym, chip) in xxsSymbolChipViews) {
+            val active = prefs.xxsSymbol == sym
+            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F172A"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor(if (active) "#0F172A" else "#F1F5F9"))
+                setStroke(dp(1), Color.parseColor(if (active) "#0F172A" else "#CBD5E1"))
+            }
+        }
+        for ((digits, chip) in xxsDigitsChipViews) {
+            val active = prefs.xxsScoreDigits == digits
+            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#334155"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (active) "#2563EB" else "#F1F5F9"))
+                setStroke(dp(1), Color.parseColor(if (active) "#2563EB" else "#CBD5E1"))
+            }
+        }
+
+        val xxlSample = ShowcaseEngine.formatShowcaseNickname(
             speciesName = "Pidgey",
             sizeClass = "XXL",
             totalScore = 1077,
@@ -791,7 +987,17 @@ class MainActivity : AppCompatActivity() {
             ivHp = 12,
             includeHexIvs = true
         )
-        tvNamingPreview.text = "Showcase: $sample (${sample.length}/${prefs.maxLength})"
+        val xxsSample = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = "Pidgey",
+            sizeClass = "XXS",
+            totalScore = 85,
+            config = prefs,
+            ivAttack = 9,
+            ivDefense = 14,
+            ivHp = 12,
+            includeHexIvs = true
+        )
+        tvNamingPreview.text = "XXL: $xxlSample  ·  XXS: $xxsSample"
 
         if (::tvPvpNamingPreview.isInitialized) {
             val glSample = PvpRankingEngine.formatPvpNickname(
@@ -1921,7 +2127,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.15"
+            val vName = pkgInfo.versionName ?: "1.2.16"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1929,7 +2135,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.15" to 0L
+            "1.2.16" to 0L
         }
     }
 
@@ -1942,7 +2148,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.15"
+            val vName = pkgInfo.versionName ?: "1.2.16"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1963,7 +2169,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.15"
+            "v1.2.16"
         }
     }
 

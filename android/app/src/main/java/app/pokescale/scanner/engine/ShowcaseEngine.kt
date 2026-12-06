@@ -35,6 +35,7 @@ data class PokemonSpeciesEntry(
 data class NamingPreferences(
     val maxLength: Int = 12,
     val scoreDigits: Int = 4,
+    val xxsScoreDigits: Int = 3,
     val order: String = "symbol-score-name",
     val separator: String = "",
     val lettersOnly: Boolean = true,
@@ -44,7 +45,7 @@ data class NamingPreferences(
     val xlSymbol: String = "",
     val normalSymbol: String = "",
     val xsSymbol: String = "",
-    val xxsSymbol: String = "",
+    val xxsSymbol: String = "x",
     val pvpGreatPrefix: String = "G",
     val pvpUltraPrefix: String = "U",
     val pvpDualMoveSymbol: String = "2",
@@ -52,13 +53,16 @@ data class NamingPreferences(
     val pvpRankDigits: Int = 0,
     val pvpDefaultXxlCombo: Boolean = false
 ) {
-    fun symbolFor(sizeClass: String): String = when (sizeClass) {
-        "XXL" -> xxlSymbol
-        "XL" -> xlSymbol
-        "XS" -> xsSymbol
-        "XXS" -> xxsSymbol
+    fun symbolFor(sizeClass: String): String = when {
+        sizeClass.equals("XXL", ignoreCase = true) -> xxlSymbol
+        sizeClass.equals("XL", ignoreCase = true) -> xlSymbol
+        sizeClass.equals("XS", ignoreCase = true) -> xsSymbol
+        sizeClass.equals("XXS", ignoreCase = true) -> xxsSymbol
         else -> normalSymbol
     }
+
+    fun digitsFor(sizeClass: String): Int =
+        if (sizeClass.equals("XXS", ignoreCase = true)) xxsScoreDigits else scoreDigits
 }
 
 data class ShowcaseScoreResult(
@@ -280,9 +284,17 @@ object ShowcaseEngine {
             val obj = JSONObject(rawJson)
             val symbols = obj.optJSONObject("symbols")
             val pvpObj = obj.optJSONObject("pvpNaming")
+            val hasXxsDigits = obj.has("xxsScoreDigits")
+            val rawXxsSym = symbols?.optString("XXS", "x")
+            val resolvedXxsSym = when {
+                rawXxsSym == null -> "x"
+                !hasXxsDigits && rawXxsSym.isEmpty() -> "x"
+                else -> rawXxsSym
+            }
             NamingPreferences(
                 maxLength = obj.optInt("maxLength", 12).coerceIn(4, 20),
                 scoreDigits = obj.optInt("scoreDigits", 4).coerceIn(0, 5),
+                xxsScoreDigits = obj.optInt("xxsScoreDigits", 3).coerceIn(0, 5),
                 order = obj.optString("order", "symbol-score-name"),
                 separator = obj.optString("separator", ""),
                 lettersOnly = obj.optBoolean("lettersOnly", true),
@@ -292,7 +304,7 @@ object ShowcaseEngine {
                 xlSymbol = symbols?.optString("XL", "") ?: "",
                 normalSymbol = symbols?.optString("Normal", "") ?: "",
                 xsSymbol = symbols?.optString("XS", "") ?: "",
-                xxsSymbol = symbols?.optString("XXS", "") ?: "",
+                xxsSymbol = resolvedXxsSym,
                 pvpGreatPrefix = pvpObj?.optString("greatPrefix", "G")?.ifEmpty { "G" } ?: "G",
                 pvpUltraPrefix = pvpObj?.optString("ultraPrefix", "U")?.ifEmpty { "U" } ?: "U",
                 pvpDualMoveSymbol = pvpObj?.optString("dualMoveSymbol", "2") ?: "2",
@@ -456,9 +468,10 @@ object ShowcaseEngine {
         val includeSize = !ivsOnly && shouldPrependSizeInfo(sizeClass, forceIncludeSize)
         val symbolPart = if (includeSize) config.symbolFor(sizeClass).take(maxLen) else ""
         val clamped = totalScore.coerceIn(0, 99999)
+        val padDigits = config.digitsFor(sizeClass).coerceIn(0, 5)
         val scorePart = if (includeSize) {
-            if (config.scoreDigits > 0) {
-                clamped.toString().padStart(config.scoreDigits, '0')
+            if (padDigits > 0) {
+                clamped.toString().padStart(padDigits, '0')
             } else {
                 clamped.toString()
             }
@@ -1121,9 +1134,9 @@ object ShowcaseEngine {
         for (line in nameBandText.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.contains("HP", ignoreCase = true)) continue
-            // Extract alphabetic chunks (e.g. "X1055Weed327" or "X1178Pidge4*" -> strip leading symbol+score and trailing 4* or 3-hex IVs)
+            // Extract alphabetic chunks (e.g. "X1055Weed327", "x085Pidg9EC", or "X1178Pidge4*" -> strip leading symbol+score and trailing 4* or 3-hex IVs)
             val withoutLeadingScorePrefix = trimmed.replace(
-                Regex("^[^0-9A-Za-z]*[A-Za-z]?[0-9]{3,5}"),
+                Regex("^[^0-9A-Za-z]*[A-Za-z]{0,3}[0-9]{2,5}"),
                 ""
             ).replace(Regex("(?:4[*★xX]|[0-9A-Fa-f]{3})$"), "")
             for (run in Regex("[A-Za-zÀ-ÖØ-öø-ÿ]{3,}").findAll(withoutLeadingScorePrefix)) {

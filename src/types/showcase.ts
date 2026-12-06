@@ -141,7 +141,8 @@ export interface PvpNamingConfig {
 
 export interface NamingConfig {
   maxLength: number; // Pokémon GO default is 12
-  scoreDigits: number; // 0-padded digits, default 4 (e.g., 0000-9999)
+  scoreDigits: number; // 0-padded digits for XXL/XL, default 4 (e.g., 0895, 1080)
+  xxsScoreDigits?: number; // 0-padded digits for XXS, default 3 (e.g., x085, x240)
   order: NamingOrder;
   separator: '' | ' ' | '·' | '-';
   lettersOnly: boolean; // strip spaces/punctuation from species name

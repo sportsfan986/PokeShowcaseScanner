@@ -5,8 +5,8 @@ import {
   DEFAULT_NAMING_CONFIG,
   DEFAULT_PVP_NAMING_CONFIG,
   POKEMON_GO_MAX_NAME_LENGTH,
-  SIZE_CLASSES,
   XXL_SYMBOL_PRESETS,
+  XXS_SYMBOL_PRESETS,
   formatShowcaseNickname,
 } from '../utils/showcase';
 import { formatPvpNickname } from '../utils/pvpRanking';
@@ -68,9 +68,16 @@ const PREVIEW_SAMPLES: Array<{
   {
     species: 'Pidgey',
     size: 'XXS',
-    score: 312,
+    score: 85,
     ivs: { ivAttack: 9, ivDefense: 14, ivHp: 12 },
-    note: 'XXS prepends size score (9/14/12 → 9EC)',
+    note: 'XXS < 100 zero-padded to 3 digits (9/14/12 → 9EC)',
+  },
+  {
+    species: 'Jigglypuff',
+    size: 'XXS',
+    score: 242,
+    ivs: { ivAttack: 3, ivDefense: 1, ivHp: 6 },
+    note: 'XXS 3-digit prefix saves 1 name char vs 4-digit XXL',
   },
   {
     species: 'Eevee',
@@ -159,23 +166,26 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
     });
   }
 
+  const xxlSymExample = config.symbols.XXL ?? 'X';
+  const xxsSymExample = config.symbols.XXS ?? 'x';
+  const xxsDigits = config.xxsScoreDigits ?? 3;
   const hexExample = config.appendHexIvs !== false ? '9EC' : '';
   const nameExample = config.appendHexIvs !== false ? 'Pidg' : 'Pidgey';
   const orderOptions: Array<{ value: NamingOrder; label: string; example: string }> = [
     {
       value: 'symbol-score-name',
       label: 'Symbol · Score · Name',
-      example: `X1077${nameExample}${hexExample}`,
+      example: `${xxlSymExample}1077${nameExample}${hexExample} / ${xxsSymExample}085Pidge${hexExample}`,
     },
     {
       value: 'score-symbol-name',
       label: 'Score · Symbol · Name',
-      example: `1077X${nameExample}${hexExample}`,
+      example: `1077${xxlSymExample}${nameExample}${hexExample} / 085${xxsSymExample}Pidge${hexExample}`,
     },
     {
       value: 'name-symbol-score',
       label: 'Name · Symbol · Score',
-      example: `${nameExample}X1077${hexExample}`,
+      example: `${nameExample}${xxlSymExample}1077${hexExample} / Pidge${xxsSymExample}085${hexExample}`,
     },
   ];
 
@@ -211,8 +221,9 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
           </button>
         </div>
 
-        {/* XXL Symbol Primary Setting */}
-        <div className="flex flex-col gap-3">
+        {/* XXL & XXS Prefix Symbols */}
+        <div className="flex flex-col gap-4">
+          {/* XXL Prefix Symbol */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="flex-1">
               <label
@@ -223,17 +234,18 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
               </label>
               <input
                 id="xxl-symbol-input"
+                data-testid="xxl-symbol-input"
                 type="text"
                 maxLength={3}
                 value={config.symbols.XXL}
                 onChange={(e) => updateSymbol('XXL', e.target.value)}
-                placeholder="e.g. X"
+                placeholder="Default: X"
                 className="w-full sm:w-44 h-11 px-3.5 text-base font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-slate-500 mr-1">Quick symbols:</span>
+              <span className="text-xs text-slate-500 mr-1">XXL presets:</span>
               {XXL_SYMBOL_PRESETS.map((sym) => {
                 const active = config.symbols.XXL === sym;
                 return (
@@ -252,44 +264,146 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => updateSymbol('XXL', '')}
+                aria-label="Clear XXL symbol"
+                className={`h-9 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  config.symbols.XXL === ''
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                None
+              </button>
             </div>
           </div>
 
-          {/* Optional symbols for other size classes */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-            {SIZE_CLASSES.filter((s) => s !== 'XXL').map((size) => (
-              <div key={size}>
-                <label
-                  htmlFor={`symbol-${size}`}
-                  className="block text-xs font-medium text-slate-600 mb-1"
-                >
-                  {size} Symbol
+          {/* XXS Prefix Symbol */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1">
+            <div className="flex-1">
+              <label
+                htmlFor="xxs-symbol-input"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                XXS Prefix Symbol
+              </label>
+              <input
+                id="xxs-symbol-input"
+                data-testid="xxs-symbol-input"
+                type="text"
+                maxLength={3}
+                value={config.symbols.XXS}
+                onChange={(e) => updateSymbol('XXS', e.target.value)}
+                placeholder="Default: x"
+                className="w-full sm:w-44 h-11 px-3.5 text-base font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-slate-500 mr-1">XXS presets:</span>
+              {XXS_SYMBOL_PRESETS.map((sym) => {
+                const active = config.symbols.XXS === sym;
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => updateSymbol('XXS', sym)}
+                    aria-label={`Set XXS symbol to ${sym}`}
+                    className={`min-w-[38px] h-9 px-2.5 rounded-lg font-mono text-sm font-semibold border transition-colors ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {sym}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => updateSymbol('XXS', '')}
+                aria-label="Clear XXS symbol"
+                className={`h-9 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  config.symbols.XXS === ''
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                None
+              </button>
+            </div>
+          </div>
+
+          {/* Optional XL Prefix & Character Limit */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div>
+              <label
+                htmlFor="symbol-XL"
+                className="block text-xs font-medium text-slate-600 mb-1"
+              >
+                Optional XL Prefix (used when XL Size button is tapped)
+              </label>
+              <input
+                id="symbol-XL"
+                type="text"
+                maxLength={3}
+                value={config.symbols.XL}
+                onChange={(e) => updateSymbol('XL', e.target.value)}
+                placeholder="None (score only)"
+                className="w-full sm:w-44 h-10 px-3 text-sm font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-baseline justify-between mb-1">
+                <label htmlFor="max-length-input" className="text-xs font-semibold text-slate-700">
+                  Character Limit
                 </label>
-                <input
-                  id={`symbol-${size}`}
-                  type="text"
-                  maxLength={3}
-                  value={config.symbols[size]}
-                  onChange={(e) => updateSymbol(size, e.target.value)}
-                  placeholder="None"
-                  className="w-full h-10 px-3 text-sm font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
-                />
+                <span className="text-xs font-mono text-slate-500 tabular-nums">
+                  Pokémon GO max: {POKEMON_GO_MAX_NAME_LENGTH}
+                </span>
               </div>
-            ))}
+              <div className="flex items-center gap-2">
+                <input
+                  id="max-length-input"
+                  type="number"
+                  min={6}
+                  max={16}
+                  value={config.maxLength}
+                  onChange={(e) =>
+                    onChange({
+                      ...config,
+                      maxLength: Math.min(16, Math.max(6, Number(e.target.value) || 12)),
+                    })
+                  }
+                  className="w-24 h-10 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                />
+                {config.maxLength !== POKEMON_GO_MAX_NAME_LENGTH && (
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...config, maxLength: POKEMON_GO_MAX_NAME_LENGTH })}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    Restore 12
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
         <hr className="border-slate-200/80" />
 
-        {/* Score Padding & Max Length */}
+        {/* Score Zero-Padding: XXL (default 4 digits) vs XXS (default 3 digits) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
             <span className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Score Zero-Padding
+              XXL / XL Score Zero-Padding
             </span>
             <div
               role="group"
-              aria-label="Score zero padding digits"
+              aria-label="XXL score zero padding digits"
               className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl h-11"
             >
               {[
@@ -314,45 +428,46 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
               ))}
             </div>
             <p className="text-xs text-slate-500 mt-1.5">
-              4 digits pads 895 to <span className="font-mono">0895</span> so A–Z sorting ranks
-              scores accurately.
+              4 digits pads 895 to <span className="font-mono">0895</span> so A–Z sorting ranks XXL
+              scores up to 1,178+ accurately.
             </p>
           </div>
 
           <div>
-            <div className="flex items-baseline justify-between mb-1.5">
-              <label htmlFor="max-length-input" className="text-xs font-semibold text-slate-700">
-                Character Limit
-              </label>
-              <span className="text-xs font-mono text-slate-500 tabular-nums">
-                Pokémon GO max: {POKEMON_GO_MAX_NAME_LENGTH}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="max-length-input"
-                type="number"
-                min={6}
-                max={16}
-                value={config.maxLength}
-                onChange={(e) =>
-                  onChange({
-                    ...config,
-                    maxLength: Math.min(16, Math.max(6, Number(e.target.value) || 12)),
-                  })
-                }
-                className="w-24 h-11 px-3.5 text-base font-mono font-semibold tabular-nums text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-blue-600"
-              />
-              {config.maxLength !== POKEMON_GO_MAX_NAME_LENGTH && (
+            <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              XXS Score Zero-Padding
+            </span>
+            <div
+              role="group"
+              data-testid="xxs-score-digits-group"
+              aria-label="XXS score zero padding digits"
+              className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl h-11"
+            >
+              {[
+                { digits: 0, label: 'None' },
+                { digits: 2, label: '2 (##)' },
+                { digits: 3, label: '3 (###)' },
+                { digits: 4, label: '4 (####)' },
+              ].map((opt) => (
                 <button
+                  key={opt.digits}
                   type="button"
-                  onClick={() => onChange({ ...config, maxLength: POKEMON_GO_MAX_NAME_LENGTH })}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                  aria-pressed={xxsDigits === opt.digits}
+                  onClick={() => onChange({ ...config, xxsScoreDigits: opt.digits })}
+                  className={`rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    xxsDigits === opt.digits
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  Restore 12
+                  {opt.label}
                 </button>
-              )}
+              ))}
             </div>
+            <p className="text-xs text-slate-500 mt-1.5">
+              3 digits pads 85 to <span className="font-mono">{xxsSymExample}085</span>, saving 1
+              character for the Pokémon name vs 4 digits.
+            </p>
           </div>
         </div>
 
@@ -705,9 +820,14 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                 config,
                 sample.ivs
               );
+              const slug = sample.species.toLowerCase().replace(/[^a-z]/g, '');
+              const testId =
+                sample.size === 'XXL'
+                  ? `preview-${slug}`
+                  : `preview-${slug}-${sample.size.toLowerCase()}-${sample.score}`;
               return (
                 <div
-                  key={`${sample.species}-${sample.score}`}
+                  key={`${sample.species}-${sample.size}-${sample.score}`}
                   className="py-3 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
@@ -722,7 +842,7 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
 
                   <div className="text-right shrink-0">
                     <code
-                      data-testid={`preview-${sample.species.toLowerCase().replace(/[^a-z]/g, '')}`}
+                      data-testid={testId}
                       className="block font-mono text-sm font-bold text-slate-900"
                     >
                       {formatted.text}

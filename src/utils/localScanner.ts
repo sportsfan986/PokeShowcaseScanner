@@ -833,9 +833,9 @@ function extractCustomNicknameHints(lines: string[]): string[] {
     }
     const preCompact = line.replace(/[^A-Za-z0-9*★]/g, '');
     if (preCompact.length < 4 || preCompact.length > 15) continue;
-    // Strip leading Showcase prefix like "X1055" and trailing "4*" hundo mark or 3-char hex IVs like "327" / "9EC"
+    // Strip leading Showcase prefix like "X1055" or "x085" and trailing "4*" hundo mark or 3-char hex IVs like "327" / "9EC"
     const stripped = preCompact
-      .replace(/^[A-Za-z]?\d{3,5}/, '')
+      .replace(/^[A-Za-z]{0,3}\d{2,5}/, '')
       .replace(/(?:4[*★xX]|[0-9A-Fa-f]{3})$/, '')
       .replace(/[^A-Za-z0-9]/g, '')
       .replace(/\d+$/, '');

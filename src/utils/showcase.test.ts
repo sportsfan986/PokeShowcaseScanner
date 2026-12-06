@@ -733,7 +733,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.15"'));
+  assert.ok(appGradle.includes('versionName = "1.2.16"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -809,7 +809,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.15'));
+  assert.ok(workflow.includes('v1.2.16'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -869,6 +869,11 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(!overlayKt.includes('pvpStripScroll'));
   assert.ok(showcaseKt.includes('fun shouldPrependSizeInfo'));
   assert.ok(showcaseKt.includes('fun shouldShowShowcaseScore'));
+  assert.ok(showcaseKt.includes('xxsScoreDigits'));
+  assert.ok(showcaseKt.includes('fun digitsFor'));
+  assert.ok(mainActivityKt.includes('etXxlPrefix'));
+  assert.ok(mainActivityKt.includes('etXxsPrefix'));
+  assert.ok(mainActivityKt.includes('xxsDigitsChipViews'));
   assert.ok(overlayKt.includes('refreshPvpConceptBViews'));
   assert.ok(overlayKt.includes('PvpRankingEngine'));
 });
@@ -2599,7 +2604,79 @@ test('Sizing prepend & showcase score visibility rules: XXL/XXS prepend by defau
     DEFAULT_NAMING_CONFIG,
     { ivAttack: 9, ivDefense: 14, ivHp: 12 }
   );
-  assert.equal(xxsPidgeyDefault.text, '0312Pidge9EC');
+  assert.equal(xxsPidgeyDefault.symbolPart, 'x');
+  assert.equal(xxsPidgeyDefault.scorePart, '312');
+  assert.equal(xxsPidgeyDefault.text, 'x312Pidge9EC');
+
+  const xxsPidgeySub100 = formatShowcaseNickname(
+    'Pidgey',
+    'XXS',
+    85,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 9, ivDefense: 14, ivHp: 12 }
+  );
+  assert.equal(xxsPidgeySub100.symbolPart, 'x');
+  assert.equal(xxsPidgeySub100.scorePart, '085');
+  assert.equal(xxsPidgeySub100.text, 'x085Pidge9EC');
+  assert.equal(xxsPidgeySub100.slots[0]?.kind, 'symbol');
+
+  // Custom XXS prefix ('s', 'xxs', or '' None) and custom xxsScoreDigits options
+  const customPrefixConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    symbols: { ...DEFAULT_NAMING_CONFIG.symbols, XXL: '★', XXS: 's' },
+  };
+  assert.equal(
+    formatShowcaseNickname('Pidgey', 'XXS', 85, customPrefixConfig, {
+      ivAttack: 9,
+      ivDefense: 14,
+      ivHp: 12,
+    }).text,
+    's085Pidge9EC'
+  );
+  assert.equal(
+    formatShowcaseNickname('Pidgey', 'XXL', 1077, customPrefixConfig, {
+      ivAttack: 9,
+      ivDefense: 14,
+      ivHp: 12,
+    }).text,
+    '★1077Pidg9EC'
+  );
+
+  const multiCharXxsConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    symbols: { ...DEFAULT_NAMING_CONFIG.symbols, XXS: 'xxs' },
+    xxsScoreDigits: 3,
+  };
+  assert.equal(
+    formatShowcaseNickname('Pidgey', 'XXS', 85, multiCharXxsConfig, {
+      ivAttack: 9,
+      ivDefense: 14,
+      ivHp: 12,
+    }).text,
+    'xxs085Pid9EC'
+  );
+
+  const noPrefixFourDigitXxsConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    symbols: { ...DEFAULT_NAMING_CONFIG.symbols, XXS: '' },
+    xxsScoreDigits: 4,
+  };
+  assert.equal(
+    formatShowcaseNickname('Pidgey', 'XXS', 85, noPrefixFourDigitXxsConfig, {
+      ivAttack: 9,
+      ivDefense: 14,
+      ivHp: 12,
+    }).text,
+    '0085Pidge9EC'
+  );
+
+  // Re-scanning an already nicknamed XXS Pokémon (e.g. x085Pidge9EC or xxs085Pid9EC) recovers species cleanly
+  const rescannedXxs = parsePokemonScreenshotText(
+    'CP 210\nx085Pidge9EC\n0.72 kg\nWEIGHT\nNORMAL / FLYING\n0.14 m XXS\nHEIGHT\nPIDGEY CANDY',
+    POKEMON_SPECIES
+  );
+  assert.equal(rescannedXxs.speciesName, 'Pidgey');
+  assert.equal(rescannedXxs.sizeClass, 'XXS');
 
   // 4. XL omits sizing by default, but prepends sizing when forceIncludeSize is enabled
   const xlPidgeyDefault = formatShowcaseNickname(

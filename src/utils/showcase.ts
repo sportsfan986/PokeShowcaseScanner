@@ -23,6 +23,7 @@ export const DEFAULT_PVP_NAMING_CONFIG: PvpNamingConfig = {
 export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   maxLength: POKEMON_GO_MAX_NAME_LENGTH,
   scoreDigits: 4,
+  xxsScoreDigits: 3,
   order: 'symbol-score-name',
   separator: '',
   lettersOnly: true,
@@ -33,12 +34,13 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
     XL: '',
     Normal: '',
     XS: '',
-    XXS: '',
+    XXS: 'x',
   },
   pvpNaming: { ...DEFAULT_PVP_NAMING_CONFIG },
 };
 
 export const XXL_SYMBOL_PRESETS = ['X', '♛', '★', '▲', 'Ω', 'XXL'] as const;
+export const XXS_SYMBOL_PRESETS = ['x', 's', '▾', '·', 'μ', 'xxs'] as const;
 
 export const SIZE_CLASSES: SizeClass[] = ['XXS', 'XS', 'Normal', 'XL', 'XXL'];
 
@@ -340,7 +342,7 @@ export function buildCustomFormattedNickname(
     const isDigit = char >= '0' && char <= '9';
     const isPlus = char === '+' || char === '*';
     const kind: FormattedNickname['slots'][number]['kind'] =
-      idx === 0 && (char === 'G' || char === 'U' || char === 'X')
+      idx === 0 && (char === 'G' || char === 'U' || char === 'X' || char === 'x' || char === 's')
         ? 'symbol'
         : isPlus
         ? 'iv'
@@ -387,9 +389,13 @@ export function formatShowcaseNickname(
     0,
     Math.min(99999, Math.round(Number.isFinite(totalScore) ? totalScore : 0))
   );
+  const targetDigits =
+    sizeClass === 'XXS'
+      ? Math.max(0, Math.min(5, Math.round(config.xxsScoreDigits ?? 3)))
+      : Math.max(0, Math.min(5, Math.round(config.scoreDigits ?? 4)));
   const scorePart = includeSize
-    ? config.scoreDigits > 0
-      ? String(clampedScore).padStart(config.scoreDigits, '0')
+    ? targetDigits > 0
+      ? String(clampedScore).padStart(targetDigits, '0')
       : String(clampedScore)
     : '';
 
