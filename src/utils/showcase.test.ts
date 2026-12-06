@@ -803,6 +803,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
+  assert.ok(workflow.includes('v1.2.12'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 

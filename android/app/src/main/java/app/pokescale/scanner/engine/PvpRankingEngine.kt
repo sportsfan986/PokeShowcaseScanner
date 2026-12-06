@@ -574,7 +574,8 @@ object PvpRankingEngine {
 
         val detectedLegacy = ArrayList<String>()
         for (move in elitePool) {
-            val pattern = Regex("\\b" + Regex.escape(move).replace("\\ ", "\\s+") + "\\b", RegexOption.IGNORE_CASE)
+            val escapedTokens = move.trim().split(Regex("\\s+")).joinToString("\\s+") { Regex.escape(it) }
+            val pattern = Regex("\\b$escapedTokens\\b", RegexOption.IGNORE_CASE)
             if (pattern.containsMatchIn(moveSlice)) {
                 detectedLegacy.add(move)
                 detectedMoves.add(move.lowercase(Locale.US))
