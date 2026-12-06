@@ -729,7 +729,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.12"'));
+  assert.ok(appGradle.includes('versionName = "1.2.13"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -803,7 +803,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.12'));
+  assert.ok(workflow.includes('v1.2.13'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -823,7 +823,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('pendingAppraisal'));
   assert.ok(!showcaseKt.includes('baseH * 1.55'));
 
-  // PvP Great & Ultra League Concept 2 semi-transparent HUD + PvpRankingEngine Kotlin contracts
+  // PvP Great & Ultra League Concept 2 semi-transparent HUD + PvpRankingEngine + PvP Naming Convention Kotlin contracts
   const pvpEngineKt = fs.readFileSync(
     path.join(
       root,
@@ -840,6 +840,11 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('baseDefense'));
   assert.ok(showcaseKt.includes('baseStamina'));
   assert.ok(showcaseKt.includes('PvpRankingEngine.detectMovesFromOcrText'));
+  assert.ok(showcaseKt.includes('pvpGreatPrefix'));
+  assert.ok(showcaseKt.includes('pvpDefaultXxlCombo'));
+  assert.ok(mainActivityKt.includes('buildPvpNamingCard'));
+  assert.ok(mainActivityKt.includes('tvPvpNamingPreview'));
+  assert.ok(mainActivityKt.includes('manualPvpStripRow'));
   assert.ok(overlayKt.includes('#B80D1321'));
   assert.ok(overlayKt.includes('btnStatsToggle'));
   assert.ok(overlayKt.includes('pvpDrawerContainer'));
@@ -2478,6 +2483,21 @@ test('Offline PvP ranking computes Great & Ultra League ranks only, filters unre
       xxlScore: 1080,
     }),
     'X1080G10Bu2+'
+  );
+  // Custom PvP naming convention overrides (prefix, rank padding, move symbols)
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Bulbasaur',
+      league: 'G',
+      rank: 10,
+      dualMoved: true,
+      legacyMove: true,
+      greatPrefix: 'GL',
+      dualMoveSymbol: '②',
+      legacyMoveSymbol: '†',
+      rankDigits: 3,
+    }),
+    'GL010Bulba②†'
   );
 
   // 6. OCR auto-detection of 2nd move ("NEW ATTACK" absent + 3 moves) & Legacy/Elite move ("Frenzy Plant")

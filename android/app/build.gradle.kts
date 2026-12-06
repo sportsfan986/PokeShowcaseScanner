@@ -21,7 +21,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = autoVersionCode
-        versionName = "1.2.12"
+        versionName = "1.2.13"
         resValue("string", "default_github_repo", safeGithubRepo)
     }
 

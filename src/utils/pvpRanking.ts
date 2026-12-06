@@ -665,10 +665,18 @@ export function formatPvpNickname(params: {
   legacyMove?: boolean;
   xxlScore?: number | null;
   xxlSymbol?: string;
+  scoreDigits?: number;
   maxLength?: number;
+  greatPrefix?: string;
+  ultraPrefix?: string;
+  dualMoveSymbol?: string;
+  legacyMoveSymbol?: string;
+  rankDigits?: number;
 }): string {
   const maxLen = Math.max(4, Math.min(20, params.maxLength ?? 12));
-  const suffix = `${params.dualMoved ? '2' : ''}${params.legacyMove ? '+' : ''}`;
+  const dualSym = params.dualMoveSymbol ?? '2';
+  const legacySym = params.legacyMoveSymbol ?? '+';
+  const suffix = `${params.dualMoved ? dualSym : ''}${params.legacyMove ? legacySym : ''}`;
   const withoutParens = params.speciesName.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   const cleanName = withoutParens
     .split(/[^A-Za-zÀ-ÖØ-öø-ÿ0-9]+/)
@@ -676,11 +684,19 @@ export function formatPvpNickname(params: {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
     .join('');
 
+  const scorePad = Math.max(0, Math.min(5, params.scoreDigits ?? 4));
   const xxlPrefix =
     typeof params.xxlScore === 'number' && params.xxlScore > 0
-      ? `${params.xxlSymbol ?? 'X'}${String(Math.round(params.xxlScore)).padStart(4, '0')}`
+      ? `${params.xxlSymbol ?? 'X'}${String(Math.round(params.xxlScore)).padStart(scorePad, '0')}`
       : '';
-  const leaguePrefix = `${xxlPrefix}${params.league}${Math.max(1, Math.round(params.rank))}`;
+  const leagueTag =
+    params.league === 'G'
+      ? (params.greatPrefix ?? 'G') || 'G'
+      : (params.ultraPrefix ?? 'U') || 'U';
+  const rankRaw = String(Math.max(1, Math.round(params.rank)));
+  const rankPad = Math.max(0, Math.min(4, params.rankDigits ?? 0));
+  const rankStr = rankPad > 0 ? rankRaw.padStart(rankPad, '0') : rankRaw;
+  const leaguePrefix = `${xxlPrefix}${leagueTag}${rankStr}`;
   const availableForName = Math.max(0, maxLen - leaguePrefix.length - suffix.length);
   const nameFill = cleanName.slice(0, availableForName);
 

@@ -27,6 +27,7 @@ import {
 } from '../utils/githubReleaseUpdater';
 import { calculateShowcaseScore, formatShowcaseNickname } from '../utils/showcase';
 import { FormulaGuidePanel } from './FormulaGuidePanel';
+import { PvpLeagueCard } from './PvpLeagueCard';
 
 interface AndroidApkPanelProps {
   namingConfig: NamingConfig;
@@ -49,6 +50,25 @@ interface SimPokemon {
 
 const SIM_ROSTER: SimPokemon[] = [
   {
+    id: 'sim-bulbasaur',
+    cp: 360,
+    input: {
+      speciesName: 'Bulbasaur',
+      baseHeight: 0.7,
+      baseWeight: 6.9,
+      xxlMaxRatio: 1.75,
+      height: 1.14,
+      weight: 12.1,
+      sizeClass: 'XXL',
+      ivAttack: 0,
+      ivDefense: 14,
+      ivHp: 11,
+      cp: 360,
+      dualMoved: true,
+      legacyMove: true,
+    },
+  },
+  {
     id: 'sim-jigglypuff',
     cp: 418,
     input: {
@@ -62,6 +82,7 @@ const SIM_ROSTER: SimPokemon[] = [
       ivAttack: 3,
       ivDefense: 1,
       ivHp: 6,
+      cp: 418,
     },
   },
   {
@@ -190,15 +211,30 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   const effectiveSimInput: ScanInput = useMemo(
     () =>
       isCurrentLinked
-        ? currentMon.input
+        ? { ...currentMon.input, cp: currentMon.input.cp ?? currentMon.cp }
         : {
             ...currentMon.input,
+            cp: currentMon.input.cp ?? currentMon.cp,
             ivAttack: 10,
             ivDefense: 10,
             ivHp: 10,
           },
-    [currentMon.input, isCurrentLinked]
+    [currentMon.input, currentMon.cp, isCurrentLinked]
   );
+
+  function handleUpdateSimInput(next: ScanInput) {
+    setSimRoster((prev) =>
+      prev.map((item, idx) =>
+        idx === simIndex
+          ? {
+              ...item,
+              cp: next.cp ?? item.cp,
+              input: next,
+            }
+          : item
+      )
+    );
+  }
 
   const simScore = useMemo(() => calculateShowcaseScore(effectiveSimInput), [effectiveSimInput]);
   const simNickname = useMemo(
@@ -335,7 +371,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.12');
+      const res = await checkGithubLatestRelease(normalized, '1.2.13');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -520,7 +556,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.12)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.13)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -538,7 +574,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.12</code>, preserving Floating Overlay
+                      <code className="font-mono">v1.2.13</code>, preserving Floating Overlay
                       permission across every update.
                     </li>
                     <li>
@@ -637,7 +673,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.12`
+                        ? `Newer than v1.2.13`
                         : 'Matches latest Release'}
                     </span>
                   </div>
@@ -665,10 +701,10 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                 data-testid="apk-overlay-simulator"
                 className="relative rounded-2xl bg-gradient-to-b from-emerald-800 via-teal-900 to-slate-950 p-4 text-white flex flex-col gap-3.5 overflow-hidden"
               >
-                {/* Floating Native Android SYSTEM_ALERT_WINDOW Bubble */}
+                {/* Floating Native Android SYSTEM_ALERT_WINDOW Bubble (Semi-Transparent Concept 2) */}
                 <div
                   data-testid="simulated-android-bubble"
-                  className="rounded-2xl bg-slate-950/95 border border-slate-700 p-3.5 shadow-xl flex flex-col gap-2"
+                  className="rounded-2xl bg-slate-950/75 backdrop-blur-md border border-sky-400/40 p-3.5 shadow-xl flex flex-col gap-2"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-bold text-sky-400 truncate">
@@ -710,17 +746,26 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       type="button"
                       onClick={handleCycleSimForm}
                       data-testid="sim-hud-form-override"
-                      className="w-full min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-600/80 text-[11px] font-semibold text-sky-300 transition-colors"
+                      className="w-full min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-sky-600/80 text-[11px] font-semibold text-sky-300 transition-colors"
                     >
                       Form: {formatFormVariantLabel(currentMon.input.speciesName)} ↻ (Tap to switch)
                     </button>
                   )}
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <PvpLeagueCard
+                    input={effectiveSimInput}
+                    score={simScore}
+                    speciesCatalog={POKEMON_SPECIES}
+                    namingConfig={namingConfig}
+                    onUpdateInput={handleUpdateSimInput}
+                    variant="overlay"
+                  />
+
+                  <div className="flex items-center gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => void handleCopyHudNickname()}
-                      className="w-full min-h-[38px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                      className="w-full min-h-[38px] px-3.5 rounded-xl bg-blue-600/90 hover:bg-blue-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >
                       {hudCopyFlash ? (
                         <>
@@ -730,7 +775,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          Copy Nickname
+                          Copy Showcase Nickname
                         </>
                       )}
                     </button>

@@ -44,7 +44,13 @@ data class NamingPreferences(
     val xlSymbol: String = "",
     val normalSymbol: String = "",
     val xsSymbol: String = "",
-    val xxsSymbol: String = ""
+    val xxsSymbol: String = "",
+    val pvpGreatPrefix: String = "G",
+    val pvpUltraPrefix: String = "U",
+    val pvpDualMoveSymbol: String = "2",
+    val pvpLegacyMoveSymbol: String = "+",
+    val pvpRankDigits: Int = 0,
+    val pvpDefaultXxlCombo: Boolean = false
 ) {
     fun symbolFor(sizeClass: String): String = when (sizeClass) {
         "XXL" -> xxlSymbol
@@ -273,6 +279,7 @@ object ShowcaseEngine {
         return try {
             val obj = JSONObject(rawJson)
             val symbols = obj.optJSONObject("symbols")
+            val pvpObj = obj.optJSONObject("pvpNaming")
             NamingPreferences(
                 maxLength = obj.optInt("maxLength", 12).coerceIn(4, 20),
                 scoreDigits = obj.optInt("scoreDigits", 4).coerceIn(0, 5),
@@ -285,7 +292,13 @@ object ShowcaseEngine {
                 xlSymbol = symbols?.optString("XL", "") ?: "",
                 normalSymbol = symbols?.optString("Normal", "") ?: "",
                 xsSymbol = symbols?.optString("XS", "") ?: "",
-                xxsSymbol = symbols?.optString("XXS", "") ?: ""
+                xxsSymbol = symbols?.optString("XXS", "") ?: "",
+                pvpGreatPrefix = pvpObj?.optString("greatPrefix", "G")?.ifEmpty { "G" } ?: "G",
+                pvpUltraPrefix = pvpObj?.optString("ultraPrefix", "U")?.ifEmpty { "U" } ?: "U",
+                pvpDualMoveSymbol = pvpObj?.optString("dualMoveSymbol", "2") ?: "2",
+                pvpLegacyMoveSymbol = pvpObj?.optString("legacyMoveSymbol", "+") ?: "+",
+                pvpRankDigits = (pvpObj?.optInt("rankDigits", 0) ?: 0).coerceIn(0, 3),
+                pvpDefaultXxlCombo = pvpObj?.optBoolean("defaultXxlCombo", false) ?: false
             )
         } catch (_: Exception) {
             NamingPreferences()

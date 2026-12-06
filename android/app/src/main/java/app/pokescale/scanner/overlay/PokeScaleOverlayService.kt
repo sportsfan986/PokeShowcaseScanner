@@ -97,6 +97,8 @@ class PokeScaleOverlayService : Service() {
             val svc = activeService ?: return
             svc.mainHandler.post {
                 svc.forceNextScan = true
+                svc.includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(svc).pvpDefaultXxlCombo
+                svc.currentActiveScan?.let { svc.refreshPvpConceptBViews(it) }
             }
         }
     }
@@ -164,6 +166,7 @@ class PokeScaleOverlayService : Service() {
         super.onCreate()
         activeService = this
         speciesCatalog = ShowcaseEngine.loadSpeciesCatalog(this)
+        includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(this).pvpDefaultXxlCombo
         createNotificationChannel()
     }
 
@@ -360,7 +363,7 @@ class PokeScaleOverlayService : Service() {
                     lastCopiedNickname = ""
                     manualDualMovedOverride = null
                     manualLegacyMoveOverride = null
-                    includeXxlComboInPvp = false
+                    includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService).pvpDefaultXxlCombo
                     if (resolvedScan == null) {
                         // New weight caught mid-swipe before height settled: clear stale HUD & rescan immediately
                         currentActiveScan = null
@@ -817,10 +820,13 @@ class PokeScaleOverlayService : Service() {
         val isXxl = scan.sizeClass == "XXL" && scan.score.totalScore > 0
         val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
 
-        btnToggleDualMove?.text = "2nd (2): ${if (dualMoved) "ON" else "OFF"}"
+        val dualSym = namingPrefs.pvpDualMoveSymbol.ifEmpty { "2" }
+        val legacySym = namingPrefs.pvpLegacyMoveSymbol.ifEmpty { "+" }
+
+        btnToggleDualMove?.text = "2nd ($dualSym): ${if (dualMoved) "ON" else "OFF"}"
         styleFlagChip(btnToggleDualMove, dualMoved, "#B3059669", "#CC34D399")
 
-        btnToggleLegacyMove?.text = "Legacy (+): ${if (legacyMove) "ON" else "OFF"}"
+        btnToggleLegacyMove?.text = "Legacy ($legacySym): ${if (legacyMove) "ON" else "OFF"}"
         styleFlagChip(btnToggleLegacyMove, legacyMove, "#B30284C7", "#CC38BDF8")
 
         btnToggleXxlCombo?.visibility = if (isXxl) View.VISIBLE else View.GONE
@@ -854,10 +860,17 @@ class PokeScaleOverlayService : Service() {
                     legacyMove = legacyMove,
                     xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
                     xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
-                    maxLength = namingPrefs.maxLength
+                    scoreDigits = namingPrefs.scoreDigits,
+                    maxLength = namingPrefs.maxLength,
+                    greatPrefix = namingPrefs.pvpGreatPrefix,
+                    ultraPrefix = namingPrefs.pvpUltraPrefix,
+                    dualMoveSymbol = namingPrefs.pvpDualMoveSymbol,
+                    legacyMoveSymbol = namingPrefs.pvpLegacyMoveSymbol,
+                    rankDigits = namingPrefs.pvpRankDigits
                 )
                 val isGreat = entry.league == "G"
-                val baseLabel = "${entry.league}#${entry.rank} $shortName"
+                val leagueTag = if (isGreat) namingPrefs.pvpGreatPrefix else namingPrefs.pvpUltraPrefix
+                val baseLabel = "$leagueTag#${entry.rank} $shortName"
 
                 val pill = TextView(this).apply {
                     text = baseLabel

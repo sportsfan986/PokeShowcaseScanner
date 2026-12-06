@@ -526,10 +526,16 @@ object PvpRankingEngine {
         legacyMove: Boolean = false,
         xxlScore: Int? = null,
         xxlSymbol: String = "X",
-        maxLength: Int = 12
+        scoreDigits: Int = 4,
+        maxLength: Int = 12,
+        greatPrefix: String = "G",
+        ultraPrefix: String = "U",
+        dualMoveSymbol: String = "2",
+        legacyMoveSymbol: String = "+",
+        rankDigits: Int = 0
     ): String {
         val maxLen = maxLength.coerceIn(4, 20)
-        val suffix = (if (dualMoved) "2" else "") + (if (legacyMove) "+" else "")
+        val suffix = (if (dualMoved) dualMoveSymbol else "") + (if (legacyMove) legacyMoveSymbol else "")
         val withoutParens = speciesName.replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
         val cleanName = withoutParens
             .split(Regex("[^A-Za-zÀ-ÖØ-öø-ÿ0-9]+"))
@@ -538,12 +544,17 @@ object PvpRankingEngine {
                 part.first().uppercase() + part.drop(1).lowercase()
             }
 
+        val scorePad = scoreDigits.coerceIn(0, 5)
         val xxlPrefix = if (xxlScore != null && xxlScore > 0) {
-            "$xxlSymbol${xxlScore.coerceIn(0, 9999).toString().padStart(4, '0')}"
+            "$xxlSymbol${xxlScore.coerceIn(0, 99999).toString().padStart(scorePad, '0')}"
         } else {
             ""
         }
-        val prefix = "$xxlPrefix$league${max(1, rank)}"
+        val leagueTag = if (league == "G") greatPrefix.ifEmpty { "G" } else ultraPrefix.ifEmpty { "U" }
+        val rankRaw = max(1, rank).toString()
+        val rankPad = rankDigits.coerceIn(0, 4)
+        val rankStr = if (rankPad > 0) rankRaw.padStart(rankPad, '0') else rankRaw
+        val prefix = "$xxlPrefix$leagueTag$rankStr"
         val avail = max(0, maxLen - prefix.length - suffix.length)
         return (prefix + cleanName.take(avail) + suffix).take(maxLen)
     }

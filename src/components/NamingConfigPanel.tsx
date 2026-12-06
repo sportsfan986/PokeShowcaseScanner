@@ -1,13 +1,15 @@
 import React from 'react';
-import { RotateCcw } from 'lucide-react';
-import type { NamingConfig, NamingOrder, SizeClass } from '../types/showcase';
+import { RotateCcw, Swords } from 'lucide-react';
+import type { NamingConfig, NamingOrder, PvpLeague, PvpNamingConfig, SizeClass } from '../types/showcase';
 import {
   DEFAULT_NAMING_CONFIG,
+  DEFAULT_PVP_NAMING_CONFIG,
   POKEMON_GO_MAX_NAME_LENGTH,
   SIZE_CLASSES,
   XXL_SYMBOL_PRESETS,
   formatShowcaseNickname,
 } from '../utils/showcase';
+import { formatPvpNickname } from '../utils/pvpRanking';
 
 interface NamingConfigPanelProps {
   config: NamingConfig;
@@ -72,7 +74,74 @@ const PREVIEW_SAMPLES: Array<{
   },
 ];
 
+const PVP_PREVIEW_SAMPLES: Array<{
+  species: string;
+  league: PvpLeague;
+  rank: number;
+  dualMoved: boolean;
+  legacyMove: boolean;
+  xxlScore?: number;
+  note: string;
+}> = [
+  {
+    species: 'Bulbasaur',
+    league: 'G',
+    rank: 10,
+    dualMoved: true,
+    legacyMove: true,
+    note: 'Great #10 · 2nd Move + Legacy',
+  },
+  {
+    species: 'Bulbasaur',
+    league: 'G',
+    rank: 10,
+    dualMoved: true,
+    legacyMove: true,
+    xxlScore: 1080,
+    note: 'XXL (1080) + Great #10 Combo · 2nd + Legacy',
+  },
+  {
+    species: 'Mimikyu',
+    league: 'U',
+    rank: 200,
+    dualMoved: false,
+    legacyMove: false,
+    note: 'Ultra #200 · Single move, non-legacy',
+  },
+  {
+    species: 'Venusaur',
+    league: 'G',
+    rank: 1,
+    dualMoved: true,
+    legacyMove: true,
+    note: 'Great Rank #1 · Frenzy Plant + 2nd Move',
+  },
+  {
+    species: 'Swampert',
+    league: 'U',
+    rank: 5,
+    dualMoved: true,
+    legacyMove: true,
+    note: 'Ultra Rank #5 · Hydro Cannon + 2nd Move',
+  },
+];
+
 export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) {
+  const pvpNaming: PvpNamingConfig = {
+    ...DEFAULT_PVP_NAMING_CONFIG,
+    ...(config.pvpNaming ?? {}),
+  };
+
+  function updatePvpNaming(patch: Partial<PvpNamingConfig>) {
+    onChange({
+      ...config,
+      pvpNaming: {
+        ...pvpNaming,
+        ...patch,
+      },
+    });
+  }
+
   function updateSymbol(size: SizeClass, value: string) {
     onChange({
       ...config,
@@ -394,59 +463,271 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
             </span>
           </label>
         </div>
+
+        <hr className="border-slate-200/80" />
+
+        {/* PvP IV Naming Convention Section (Great & Ultra League) */}
+        <div className="flex flex-col gap-4" data-testid="pvp-naming-convention-settings">
+          <div className="flex items-start gap-2.5">
+            <Swords className="w-4 h-4 text-blue-600 mt-1 shrink-0" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                PvP IV Naming Convention (Great &amp; Ultra)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Controls 1-tap PvP copy strings across the web scanner, overlay, and Android APK:{' '}
+                <code className="font-mono text-slate-700">
+                  {pvpNaming.greatPrefix}#Name{pvpNaming.dualMoveSymbol}
+                  {pvpNaming.legacyMoveSymbol}
+                </code>{' '}
+                and XXL combo{' '}
+                <code className="font-mono text-slate-700">
+                  {config.symbols.XXL || 'X'}####{pvpNaming.greatPrefix}#Name
+                  {pvpNaming.dualMoveSymbol}
+                  {pvpNaming.legacyMoveSymbol}
+                </code>
+                .
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label
+                htmlFor="pvp-great-prefix"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Great Prefix
+              </label>
+              <input
+                id="pvp-great-prefix"
+                type="text"
+                maxLength={2}
+                value={pvpNaming.greatPrefix}
+                onChange={(e) => updatePvpNaming({ greatPrefix: e.target.value.slice(0, 2) })}
+                placeholder="G"
+                className="w-full h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="pvp-ultra-prefix"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Ultra Prefix
+              </label>
+              <input
+                id="pvp-ultra-prefix"
+                type="text"
+                maxLength={2}
+                value={pvpNaming.ultraPrefix}
+                onChange={(e) => updatePvpNaming({ ultraPrefix: e.target.value.slice(0, 2) })}
+                placeholder="U"
+                className="w-full h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="pvp-dual-symbol"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                2nd Move Tag
+              </label>
+              <input
+                id="pvp-dual-symbol"
+                type="text"
+                maxLength={2}
+                value={pvpNaming.dualMoveSymbol}
+                onChange={(e) => updatePvpNaming({ dualMoveSymbol: e.target.value.slice(0, 2) })}
+                placeholder="2"
+                className="w-full h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="pvp-legacy-symbol"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Legacy Tag
+              </label>
+              <input
+                id="pvp-legacy-symbol"
+                type="text"
+                maxLength={2}
+                value={pvpNaming.legacyMoveSymbol}
+                onChange={(e) => updatePvpNaming({ legacyMoveSymbol: e.target.value.slice(0, 2) })}
+                placeholder="+"
+                className="w-full h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                PvP Rank Zero-Padding
+              </span>
+              <div
+                role="group"
+                aria-label="PvP rank zero padding digits"
+                className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl h-10"
+              >
+                {(
+                  [
+                    { digits: 0, label: 'None (G10)' },
+                    { digits: 2, label: '2 (G01)' },
+                    { digits: 3, label: '3 (G010)' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.digits}
+                    type="button"
+                    aria-pressed={pvpNaming.rankDigits === opt.digits}
+                    onClick={() => updatePvpNaming({ rankDigits: opt.digits })}
+                    className={`rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      pvpNaming.rankDigits === opt.digits
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 cursor-pointer select-none pt-5">
+              <input
+                type="checkbox"
+                checked={pvpNaming.defaultXxlCombo}
+                onChange={(e) => updatePvpNaming({ defaultXxlCombo: e.target.checked })}
+                className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+              />
+              <span className="text-xs text-slate-700 leading-relaxed">
+                <strong className="font-semibold text-slate-900">
+                  Default XXL + PvP Combo on XXL scans
+                </strong>{' '}
+                — automatically prefixes <span className="font-mono">X####</span> ahead of PvP rank
+                strings.
+              </span>
+            </label>
+          </div>
+        </div>
       </section>
 
       {/* Right: Live Preview Matrix */}
       <aside
         aria-label="Live Rename Format Preview"
-        className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-4"
+        className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-5"
       >
         <div>
           <h3 className="text-base font-bold text-slate-900">Live Format Preview</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Verifies standard XXL scores, long names, and hex IV suffixes within your{' '}
+            Verifies Showcase XXL strings and PvP IV Great/Ultra strings within your{' '}
             {config.maxLength}-character budget.
           </p>
         </div>
 
-        <div className="divide-y divide-slate-100">
-          {PREVIEW_SAMPLES.map((sample) => {
-            const formatted = formatShowcaseNickname(
-              sample.species,
-              sample.size,
-              sample.score,
-              config,
-              sample.ivs
-            );
-            return (
-              <div
-                key={`${sample.species}-${sample.score}`}
-                className="py-3 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900 truncate">
-                    {sample.species}{' '}
-                    <span className="text-xs font-normal text-slate-500">
-                      · {sample.size} · {sample.score.toLocaleString()}
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
+            <Swords className="w-3.5 h-3.5" aria-hidden="true" />
+            PvP IV Strings (Great &amp; Ultra)
+          </h4>
+          <div className="divide-y divide-slate-100 rounded-xl border border-blue-100 bg-blue-50/30 px-3">
+            {PVP_PREVIEW_SAMPLES.map((sample) => {
+              const formatted = formatPvpNickname({
+                speciesName: sample.species,
+                league: sample.league,
+                rank: sample.rank,
+                dualMoved: sample.dualMoved,
+                legacyMove: sample.legacyMove,
+                xxlScore: sample.xxlScore ?? null,
+                xxlSymbol: config.symbols.XXL || 'X',
+                scoreDigits: config.scoreDigits,
+                maxLength: config.maxLength,
+                greatPrefix: pvpNaming.greatPrefix,
+                ultraPrefix: pvpNaming.ultraPrefix,
+                dualMoveSymbol: pvpNaming.dualMoveSymbol,
+                legacyMoveSymbol: pvpNaming.legacyMoveSymbol,
+                rankDigits: pvpNaming.rankDigits,
+              });
+              return (
+                <div
+                  key={`${sample.species}-${sample.league}-${sample.rank}-${sample.xxlScore ?? 'std'}`}
+                  className="py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900 truncate">
+                      {sample.species}{' '}
+                      <span className="font-normal text-slate-500">
+                        · {sample.league === 'G' ? 'Great' : 'Ultra'} #{sample.rank}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-slate-500">{sample.note}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <code
+                      data-testid={`pvp-preview-${sample.species.toLowerCase()}-${sample.league}-${sample.xxlScore ? 'xxl' : 'std'}`}
+                      className="block font-mono text-sm font-bold text-blue-900"
+                    >
+                      {formatted}
+                    </code>
+                    <span className="block font-mono text-[11px] text-slate-400 tabular-nums">
+                      {formatted.length}/{config.maxLength} chars
                     </span>
-                  </p>
-                  <p className="text-xs text-slate-500">{sample.note}</p>
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+        </div>
 
-                <div className="text-right shrink-0">
-                  <code
-                    data-testid={`preview-${sample.species.toLowerCase().replace(/[^a-z]/g, '')}`}
-                    className="block font-mono text-sm font-bold text-slate-900"
-                  >
-                    {formatted.text}
-                  </code>
-                  <span className="block font-mono text-[11px] text-slate-400 tabular-nums">
-                    {formatted.length}/{formatted.maxLength} chars
-                  </span>
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Showcase Score Strings
+          </h4>
+          <div className="divide-y divide-slate-100">
+            {PREVIEW_SAMPLES.map((sample) => {
+              const formatted = formatShowcaseNickname(
+                sample.species,
+                sample.size,
+                sample.score,
+                config,
+                sample.ivs
+              );
+              return (
+                <div
+                  key={`${sample.species}-${sample.score}`}
+                  className="py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {sample.species}{' '}
+                      <span className="text-xs font-normal text-slate-500">
+                        · {sample.size} · {sample.score.toLocaleString()}
+                      </span>
+                    </p>
+                    <p className="text-xs text-slate-500">{sample.note}</p>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <code
+                      data-testid={`preview-${sample.species.toLowerCase().replace(/[^a-z]/g, '')}`}
+                      className="block font-mono text-sm font-bold text-slate-900"
+                    >
+                      {formatted.text}
+                    </code>
+                    <span className="block font-mono text-[11px] text-slate-400 tabular-nums">
+                      {formatted.length}/{formatted.maxLength} chars
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </aside>
     </div>

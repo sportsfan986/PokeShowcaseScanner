@@ -130,6 +130,15 @@ export interface ScoreBreakdown {
   tier: 'Outlier Giant' | 'Top-Tier Winner' | 'Strong Contender' | 'Solid Entry' | 'Below Average';
 }
 
+export interface PvpNamingConfig {
+  greatPrefix: string; // Default "G"
+  ultraPrefix: string; // Default "U"
+  dualMoveSymbol: string; // Default "2"
+  legacyMoveSymbol: string; // Default "+"
+  rankDigits: 0 | 2 | 3; // Default 0 (unpadded e.g. G10Bulbasa2+); 3 -> G010Bulbas2+
+  defaultXxlCombo: boolean; // Default false; true auto-enables X####G###Name2+ on XXL Pokémon
+}
+
 export interface NamingConfig {
   maxLength: number; // Pokémon GO default is 12
   scoreDigits: number; // 0-padded digits, default 4 (e.g., 0000-9999)
@@ -139,6 +148,7 @@ export interface NamingConfig {
   nameCase: NameCaseMode;
   appendHexIvs?: boolean; // Append 3-char uppercase hex IVs at end (e.g. 9/14/12 -> 9EC => X1077Pidg9EC)
   symbols: Record<SizeClass, string>;
+  pvpNaming?: PvpNamingConfig;
 }
 
 export interface FormattedNickname {

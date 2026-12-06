@@ -1,6 +1,7 @@
 import type {
   FormattedNickname,
   NamingConfig,
+  PvpNamingConfig,
   SavedScan,
   ScanInput,
   ScanValidationResult,
@@ -9,6 +10,15 @@ import type {
 } from '../types/showcase';
 
 export const POKEMON_GO_MAX_NAME_LENGTH = 12;
+
+export const DEFAULT_PVP_NAMING_CONFIG: PvpNamingConfig = {
+  greatPrefix: 'G',
+  ultraPrefix: 'U',
+  dualMoveSymbol: '2',
+  legacyMoveSymbol: '+',
+  rankDigits: 0,
+  defaultXxlCombo: false,
+};
 
 export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   maxLength: POKEMON_GO_MAX_NAME_LENGTH,
@@ -25,6 +35,7 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
     XS: '',
     XXS: '',
   },
+  pvpNaming: { ...DEFAULT_PVP_NAMING_CONFIG },
 };
 
 export const XXL_SYMBOL_PRESETS = ['X', '♛', '★', '▲', 'Ω', 'XXL'] as const;

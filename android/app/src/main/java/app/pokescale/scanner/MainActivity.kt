@@ -35,7 +35,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import app.pokescale.scanner.engine.NamingPreferences
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
+import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.overlay.PokeScaleOverlayService
 import app.pokescale.scanner.update.GithubApkUpdater
@@ -61,7 +63,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchAppendHexIvs: SwitchCompat
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
+    private lateinit var tvPvpNamingPreview: TextView
+    private lateinit var etPvpGreatPrefix: EditText
+    private lateinit var etPvpUltraPrefix: EditText
+    private lateinit var etPvpDualSymbol: EditText
+    private lateinit var etPvpLegacySymbol: EditText
+    private lateinit var switchPvpDefaultXxlCombo: SwitchCompat
+    private val pvpRankPadChipViews = LinkedHashMap<Int, TextView>()
     private var suppressSwitchCallback: Boolean = false
+    private var suppressPvpNamingWatchers: Boolean = false
 
     // GitHub Releases Direct APK Download & Optional Version Check State
     private lateinit var updateCardRoot: LinearLayout
@@ -86,6 +96,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvManualNickname: TextView
     private lateinit var tvManualScore: TextView
     private lateinit var tvManualBreakdown: TextView
+    private lateinit var manualPvpStripScroll: HorizontalScrollView
+    private lateinit var manualPvpStripRow: LinearLayout
     private lateinit var tvManualSpeciesMeta: TextView
     private lateinit var acManualSpeciesView: AutoCompleteTextView
     private lateinit var manualFormOverrideContainer: HorizontalScrollView
@@ -325,10 +337,196 @@ class MainActivity : AppCompatActivity() {
         namingCard.addView(symbolRow)
         container.addView(namingCard)
 
+        // Native PvP IV Naming Convention Card (Great & Ultra League Prefixes, 2nd Move, Legacy, XXL Combo + Live Preview)
+        container.addView(buildPvpNamingCard())
+
         rootScroll.addView(container)
         setContentView(rootScroll)
         refreshStatusLabels()
         refreshNamingPreview()
+    }
+
+    private fun buildPvpNamingCard(): LinearLayout {
+        val card = createCardLayout().apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
+        }
+        val title = TextView(this).apply {
+            text = "PvP IV Naming Convention (Great & Ultra)"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val subtitle = TextView(this).apply {
+            text = "Tap any Great/Ultra pill in the floating overlay to copy using these rules."
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(3), 0, dp(8))
+        }
+        tvPvpNamingPreview = TextView(this).apply {
+            setTextColor(Color.parseColor("#1D4ED8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#EFF6FF"))
+                setStroke(dp(1), Color.parseColor("#BFDBFE"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
+        val initialPrefs = ShowcaseEngine.loadNamingPreferences(this)
+        val inputsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+
+        fun makeSmallSymbolField(label: String, initialValue: String, marginEndDp: Int): Pair<LinearLayout, EditText> {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(marginEndDp)
+                }
+            }
+            val lbl = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#475569"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val et = EditText(this).apply {
+                setText(initialValue)
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                background = createInputBorderDrawable()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            col.addView(lbl)
+            col.addView(et)
+            return col to et
+        }
+
+        val (colGreat, etGreat) = makeSmallSymbolField("Great", initialPrefs.pvpGreatPrefix, 6)
+        val (colUltra, etUltra) = makeSmallSymbolField("Ultra", initialPrefs.pvpUltraPrefix, 6)
+        val (colDual, etDual) = makeSmallSymbolField("2nd Move", initialPrefs.pvpDualMoveSymbol, 6)
+        val (colLegacy, etLegacy) = makeSmallSymbolField("Legacy", initialPrefs.pvpLegacyMoveSymbol, 0)
+        etPvpGreatPrefix = etGreat
+        etPvpUltraPrefix = etUltra
+        etPvpDualSymbol = etDual
+        etPvpLegacySymbol = etLegacy
+        inputsRow.addView(colGreat)
+        inputsRow.addView(colUltra)
+        inputsRow.addView(colDual)
+        inputsRow.addView(colLegacy)
+
+        val saveFromInputs = {
+            if (!suppressPvpNamingWatchers) {
+                val cur = ShowcaseEngine.loadNamingPreferences(this)
+                saveNamingPreferences(
+                    cur.copy(
+                        pvpGreatPrefix = etPvpGreatPrefix.text.toString().ifEmpty { "G" },
+                        pvpUltraPrefix = etPvpUltraPrefix.text.toString().ifEmpty { "U" },
+                        pvpDualMoveSymbol = etPvpDualSymbol.text.toString(),
+                        pvpLegacyMoveSymbol = etPvpLegacySymbol.text.toString()
+                    )
+                )
+                PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                refreshNamingPreview()
+            }
+        }
+        etPvpGreatPrefix.addTextChangedListener(simpleWatcher { saveFromInputs() })
+        etPvpUltraPrefix.addTextChangedListener(simpleWatcher { saveFromInputs() })
+        etPvpDualSymbol.addTextChangedListener(simpleWatcher { saveFromInputs() })
+        etPvpLegacySymbol.addTextChangedListener(simpleWatcher { saveFromInputs() })
+
+        val padLabel = TextView(this).apply {
+            text = "Rank Zero-Padding"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        }
+        val padRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        pvpRankPadChipViews.clear()
+        val padOptions = listOf(0 to "None (G10)", 2 to "2-dig (G01)", 3 to "3-dig (G010)")
+        for ((idx, pair) in padOptions.withIndex()) {
+            val (digits, label) = pair
+            val chip = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < padOptions.lastIndex) marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    val cur = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(cur.copy(pvpRankDigits = digits))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+            pvpRankPadChipViews[digits] = chip
+            padRow.addView(chip)
+        }
+
+        val xxlComboRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val xxlComboLabel = TextView(this).apply {
+            text = "Default XXL + PvP Combo (X####G###Name2+) on XXL scans"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+        }
+        switchPvpDefaultXxlCombo = SwitchCompat(this).apply {
+            isChecked = initialPrefs.pvpDefaultXxlCombo
+            setOnCheckedChangeListener { _, isChecked ->
+                if (!suppressSwitchCallback) {
+                    val cur = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(cur.copy(pvpDefaultXxlCombo = isChecked))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+        }
+        xxlComboRow.addView(xxlComboLabel)
+        xxlComboRow.addView(switchPvpDefaultXxlCombo)
+
+        card.addView(title)
+        card.addView(subtitle)
+        card.addView(tvPvpNamingPreview)
+        card.addView(inputsRow)
+        card.addView(padLabel)
+        card.addView(padRow)
+        card.addView(xxlComboRow)
+        return card
     }
 
     private fun buildGithubUpdateCard(): LinearLayout {
@@ -558,8 +756,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveNamingPreferences(symbol: String, appendHexIvs: Boolean) {
-        val safeSym = symbol.replace("\\", "\\\\").replace("\"", "\\\"")
-        val json = """{"maxLength":12,"scoreDigits":4,"order":"symbol-score-name","separator":"","lettersOnly":true,"nameCase":"title","appendHexIvs":$appendHexIvs,"symbols":{"XXL":"$safeSym","XL":"","Normal":"","XS":"","XXS":""}}"""
+        val cur = ShowcaseEngine.loadNamingPreferences(this)
+        saveNamingPreferences(cur.copy(xxlSymbol = symbol, appendHexIvs = appendHexIvs))
+    }
+
+    private fun saveNamingPreferences(prefs: NamingPreferences) {
+        fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
+        val json = """{"maxLength":${prefs.maxLength},"scoreDigits":${prefs.scoreDigits},"order":"${esc(prefs.order)}","separator":"${esc(prefs.separator)}","lettersOnly":${prefs.lettersOnly},"nameCase":"${esc(prefs.nameCase)}","appendHexIvs":${prefs.appendHexIvs},"symbols":{"XXL":"${esc(prefs.xxlSymbol)}","XL":"${esc(prefs.xlSymbol)}","Normal":"${esc(prefs.normalSymbol)}","XS":"${esc(prefs.xsSymbol)}","XXS":"${esc(prefs.xxsSymbol)}"},"pvpNaming":{"greatPrefix":"${esc(prefs.pvpGreatPrefix)}","ultraPrefix":"${esc(prefs.pvpUltraPrefix)}","dualMoveSymbol":"${esc(prefs.pvpDualMoveSymbol)}","legacyMoveSymbol":"${esc(prefs.pvpLegacyMoveSymbol)}","rankDigits":${prefs.pvpRankDigits},"defaultXxlCombo":${prefs.pvpDefaultXxlCombo}}}"""
         getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("naming_config_json", json)
@@ -570,7 +773,11 @@ class MainActivity : AppCompatActivity() {
         val prefs = ShowcaseEngine.loadNamingPreferences(this)
         suppressSwitchCallback = true
         switchAppendHexIvs.isChecked = prefs.appendHexIvs
+        if (::switchPvpDefaultXxlCombo.isInitialized) {
+            switchPvpDefaultXxlCombo.isChecked = prefs.pvpDefaultXxlCombo
+        }
         suppressSwitchCallback = false
+
         val sample = ShowcaseEngine.formatShowcaseNickname(
             speciesName = "Pidgey",
             sizeClass = "XXL",
@@ -581,7 +788,70 @@ class MainActivity : AppCompatActivity() {
             ivHp = 12,
             includeHexIvs = true
         )
-        tvNamingPreview.text = "Preview: $sample (${sample.length}/12)"
+        tvNamingPreview.text = "Showcase: $sample (${sample.length}/${prefs.maxLength})"
+
+        if (::tvPvpNamingPreview.isInitialized) {
+            val glSample = PvpRankingEngine.formatPvpNickname(
+                speciesName = "Bulbasaur",
+                league = "G",
+                rank = 10,
+                dualMoved = true,
+                legacyMove = true,
+                xxlScore = null,
+                xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
+                scoreDigits = prefs.scoreDigits,
+                maxLength = prefs.maxLength,
+                greatPrefix = prefs.pvpGreatPrefix,
+                ultraPrefix = prefs.pvpUltraPrefix,
+                dualMoveSymbol = prefs.pvpDualMoveSymbol,
+                legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
+                rankDigits = prefs.pvpRankDigits
+            )
+            val ulSample = PvpRankingEngine.formatPvpNickname(
+                speciesName = "Mimikyu",
+                league = "U",
+                rank = 200,
+                dualMoved = false,
+                legacyMove = false,
+                xxlScore = null,
+                xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
+                scoreDigits = prefs.scoreDigits,
+                maxLength = prefs.maxLength,
+                greatPrefix = prefs.pvpGreatPrefix,
+                ultraPrefix = prefs.pvpUltraPrefix,
+                dualMoveSymbol = prefs.pvpDualMoveSymbol,
+                legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
+                rankDigits = prefs.pvpRankDigits
+            )
+            val xxlComboSample = PvpRankingEngine.formatPvpNickname(
+                speciesName = "Bulbasaur",
+                league = "G",
+                rank = 10,
+                dualMoved = true,
+                legacyMove = true,
+                xxlScore = 1080,
+                xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
+                scoreDigits = prefs.scoreDigits,
+                maxLength = prefs.maxLength,
+                greatPrefix = prefs.pvpGreatPrefix,
+                ultraPrefix = prefs.pvpUltraPrefix,
+                dualMoveSymbol = prefs.pvpDualMoveSymbol,
+                legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
+                rankDigits = prefs.pvpRankDigits
+            )
+            tvPvpNamingPreview.text =
+                "Great (2+):  $glSample\nUltra (1m):  $ulSample\nXXL + PvP:   $xxlComboSample"
+
+            for ((digits, chip) in pvpRankPadChipViews) {
+                val active = prefs.pvpRankDigits == digits
+                chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#334155"))
+                chip.background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor(if (active) "#2563EB" else "#F1F5F9"))
+                    setStroke(dp(1), Color.parseColor(if (active) "#2563EB" else "#CBD5E1"))
+                }
+            }
+        }
         if (manualInitialized) {
             recalculateManualWhatIf()
         }
@@ -639,6 +909,20 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(6), 0, dp(10))
         }
+        manualPvpStripRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        manualPvpStripScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
+            addView(manualPvpStripRow)
+        }
         val btnCopyManual = createActionButton("Copy What-If Nickname", "#2563EB") {
             if (manualCurrentNickname.isNotEmpty()) {
                 val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -648,6 +932,7 @@ class MainActivity : AppCompatActivity() {
         }
         resultCard.addView(resultTopRow)
         resultCard.addView(tvManualBreakdown)
+        resultCard.addView(manualPvpStripScroll)
         resultCard.addView(btnCopyManual)
         wrapper.addView(resultCard)
 
@@ -1258,6 +1543,67 @@ class MainActivity : AppCompatActivity() {
         tvManualScore.text = String.format(Locale.US, "%,d pts", score.totalScore)
         tvManualBreakdown.text =
             "H ${score.heightPoints} · W ${score.weightPoints} · IV ${score.ivPoints} · XXL +${score.xxlBonus} (Range ${score.minScore}–${score.maxScore})"
+
+        // Populate live Great & Ultra League 1-tap copy pills for every reachable evolutionary stage
+        manualPvpStripRow.removeAllViews()
+        if (sp != null) {
+            val eval = PvpRankingEngine.evaluatePvpStages(
+                species = sp,
+                ivAttack = atk,
+                ivDefense = def,
+                ivHp = hp,
+                catalog = manualSpeciesCatalog,
+                observedCp = null
+            )
+            var pillCount = 0
+            for (stage in eval.stages) {
+                for (entry in stage.leagues) {
+                    val formatted = PvpRankingEngine.formatPvpNickname(
+                        speciesName = stage.species.name,
+                        league = entry.league,
+                        rank = entry.rank,
+                        dualMoved = false,
+                        legacyMove = false,
+                        xxlScore = if (prefs.pvpDefaultXxlCombo && manualSizeClass == "XXL") score.totalScore else null,
+                        xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
+                        scoreDigits = prefs.scoreDigits,
+                        maxLength = prefs.maxLength,
+                        greatPrefix = prefs.pvpGreatPrefix,
+                        ultraPrefix = prefs.pvpUltraPrefix,
+                        dualMoveSymbol = prefs.pvpDualMoveSymbol,
+                        legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
+                        rankDigits = prefs.pvpRankDigits
+                    )
+                    val isGreat = entry.league == "G"
+                    val pill = TextView(this).apply {
+                        text = "$formatted (#${entry.rank})"
+                        setTextColor(Color.parseColor(if (isGreat) "#E0F2FE" else "#FEF3C7"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        typeface = Typeface.MONOSPACE
+                        setPadding(dp(9), dp(6), dp(9), dp(6))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8).toFloat()
+                            setColor(Color.parseColor(if (isGreat) "#1E3A8A" else "#78350F"))
+                            setStroke(dp(1), Color.parseColor(if (isGreat) "#38BDF8" else "#FBBF24"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = dp(6) }
+                        setOnClickListener {
+                            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cb.setPrimaryClip(ClipData.newPlainText("PokeScale PvP Nickname", formatted))
+                            Toast.makeText(this@MainActivity, "Copied $formatted", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    manualPvpStripRow.addView(pill)
+                    pillCount++
+                }
+            }
+            manualPvpStripScroll.visibility = if (pillCount > 0) View.VISIBLE else View.GONE
+        } else {
+            manualPvpStripScroll.visibility = View.GONE
+        }
     }
 
     private fun createInputBorderDrawable(): GradientDrawable =
@@ -1393,7 +1739,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.12"
+            val vName = pkgInfo.versionName ?: "1.2.13"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1401,7 +1747,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.12" to 0L
+            "1.2.13" to 0L
         }
     }
 
@@ -1414,7 +1760,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.12"
+            val vName = pkgInfo.versionName ?: "1.2.13"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1435,7 +1781,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.12"
+            "v1.2.13"
         }
     }
 

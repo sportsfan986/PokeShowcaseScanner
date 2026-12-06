@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, Swords } from 'lucide-react';
 import { findSpeciesByName } from '../data/pokemonSpecies';
 import type { NamingConfig, PokemonSpecies, ScanInput, ScoreBreakdown } from '../types/showcase';
 import { evaluatePvpStages, formatPvpNickname } from '../utils/pvpRanking';
+import { DEFAULT_PVP_NAMING_CONFIG } from '../utils/showcase';
 
 interface PvpLeagueCardProps {
   input: ScanInput;
@@ -26,10 +27,22 @@ export function PvpLeagueCard({
   onUpdateInput,
   variant = 'panel',
 }: PvpLeagueCardProps) {
+  const pvpNaming = useMemo(
+    () => ({
+      ...DEFAULT_PVP_NAMING_CONFIG,
+      ...(namingConfig.pvpNaming ?? {}),
+    }),
+    [namingConfig.pvpNaming]
+  );
+
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [includeXxlCombo, setIncludeXxlCombo] = useState<boolean>(false);
+  const [includeXxlCombo, setIncludeXxlCombo] = useState<boolean>(pvpNaming.defaultXxlCombo);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [lastCopiedString, setLastCopiedString] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIncludeXxlCombo(pvpNaming.defaultXxlCombo);
+  }, [pvpNaming.defaultXxlCombo]);
 
   const matchedSpecies = useMemo(
     () => findSpeciesByName(input.speciesName, speciesCatalog),
@@ -72,7 +85,13 @@ export function PvpLeagueCard({
           legacyMove,
           xxlScore: includeXxlCombo && isXxl ? score.totalScore : null,
           xxlSymbol,
+          scoreDigits: namingConfig.scoreDigits,
           maxLength: namingConfig.maxLength,
+          greatPrefix: pvpNaming.greatPrefix,
+          ultraPrefix: pvpNaming.ultraPrefix,
+          dualMoveSymbol: pvpNaming.dualMoveSymbol,
+          legacyMoveSymbol: pvpNaming.legacyMoveSymbol,
+          rankDigits: pvpNaming.rankDigits,
         });
         return {
           key: `${stage.species.id}-${entry.league}`,
@@ -90,7 +109,9 @@ export function PvpLeagueCard({
     isXxl,
     score.totalScore,
     xxlSymbol,
+    namingConfig.scoreDigits,
     namingConfig.maxLength,
+    pvpNaming,
   ]);
 
   const skippedSummary = useMemo(() => {
@@ -211,9 +232,13 @@ export function PvpLeagueCard({
                 className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${btnClass}`}
               >
                 <span className="font-mono tabular-nums">
-                  {item.entry.league}#{item.entry.rank}
+                  {item.entry.league === 'G' ? pvpNaming.greatPrefix : pvpNaming.ultraPrefix}#
+                  {item.entry.rank}
                 </span>
                 <span>{shortStageLabel(item.stage.species.name)}</span>
+                <span className="font-mono text-[10px] opacity-75 hidden sm:inline">
+                  ({item.text})
+                </span>
                 {isCopied ? (
                   <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
                 ) : (
@@ -271,7 +296,7 @@ export function PvpLeagueCard({
                     : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
             >
-              2nd Move (2): {dualMoved ? 'ON' : 'OFF'}
+              2nd Move ({pvpNaming.dualMoveSymbol || '2'}): {dualMoved ? 'ON' : 'OFF'}
             </button>
 
             <button
@@ -288,7 +313,7 @@ export function PvpLeagueCard({
                     : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
             >
-              Legacy (+): {legacyMove ? 'ON' : 'OFF'}
+              Legacy ({pvpNaming.legacyMoveSymbol || '+'}): {legacyMove ? 'ON' : 'OFF'}
             </button>
 
             {isXxl && (

@@ -402,8 +402,13 @@ export function ScoreReadoutCard({
       <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-xs text-slate-500">
         <span className="truncate">
           Convention:{' '}
-          <strong className="font-mono text-slate-700">{patternSummary}</strong> (
-          {namingConfig.maxLength} max)
+          <strong className="font-mono text-slate-700">{patternSummary}</strong> · PvP{' '}
+          <strong className="font-mono text-blue-700">
+            {(namingConfig.pvpNaming?.greatPrefix || 'G')}#Name
+            {namingConfig.pvpNaming?.dualMoveSymbol ?? '2'}
+            {namingConfig.pvpNaming?.legacyMoveSymbol ?? '+'}
+          </strong>{' '}
+          ({namingConfig.maxLength} max)
         </span>
         <button
           type="button"
