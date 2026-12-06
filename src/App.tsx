@@ -18,7 +18,7 @@ import { NamingConfigPanel } from './components/NamingConfigPanel';
 import { ScannerPanel, type CaptureMode } from './components/ScannerPanel';
 import { ScoreReadoutCard } from './components/ScoreReadoutCard';
 import { ShowcaseBoxPanel } from './components/ShowcaseBoxPanel';
-import { PvpLeagueCard } from './components/PvpLeagueCard';
+import { PvpLeagueCard, type SelectedNamingOptionMode } from './components/PvpLeagueCard';
 import { SpeciesDatabasePanel } from './components/SpeciesDatabasePanel';
 import {
   BUNDLED_SPECIES_DB,
@@ -33,6 +33,7 @@ import {
   syncSpeciesDatabaseNow,
 } from './services/speciesDatabase';
 import type {
+  FormattedNickname,
   NamingConfig,
   PokemonSpecies,
   SavedScan,
@@ -44,6 +45,7 @@ import {
   DEFAULT_NAMING_CONFIG,
   calculateShowcaseScore,
   formatShowcaseNickname,
+  shouldShowShowcaseScore,
   validateScanInput,
 } from './utils/showcase';
 
@@ -121,6 +123,12 @@ export default function App() {
   const [namingConfig, setNamingConfig] = useState<NamingConfig>(loadNamingConfig);
   const [savedScans, setSavedScans] = useState<SavedScan[]>(loadSavedScans);
   const [copiedQuickId, setCopiedQuickId] = useState<string | null>(null);
+  const [scannerOverrideNick, setScannerOverrideNick] = useState<FormattedNickname | null>(null);
+  const [scannerOverrideMode, setScannerOverrideMode] =
+    useState<SelectedNamingOptionMode>('default');
+  const [compactOverrideNick, setCompactOverrideNick] = useState<FormattedNickname | null>(null);
+  const [compactOverrideMode, setCompactOverrideMode] =
+    useState<SelectedNamingOptionMode>('default');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -401,9 +409,16 @@ export default function App() {
 
   const topSavedPreview = useMemo(() => {
     return [...savedScans]
+      .filter((s) => shouldShowShowcaseScore(s.sizeClass, s.sizeClass === 'XL'))
       .sort((a, b) => b.score.totalScore - a.score.totalScore)
       .slice(0, 4);
   }, [savedScans]);
+
+  const activeScannerNick = scannerOverrideNick ?? liveNickname;
+  const showScannerScore = shouldShowShowcaseScore(
+    scanInput.sizeClass,
+    scannerOverrideMode === 'xl-size'
+  );
 
   const compactInput = activeQueueEntry ? activeQueueEntry.input : scanInput;
   const compactScore = activeQueueEntry ? activeQueueEntry.score : liveScore;
@@ -420,14 +435,19 @@ export default function App() {
         }
       : null
   );
+  const displayedCompactNick = compactOverrideNick ?? compactNick;
+  const showCompactScore = shouldShowShowcaseScore(
+    compactInput.sizeClass,
+    compactOverrideMode === 'xl-size'
+  );
   const canAdvanceCompact = scrollQueue.length > 1 && activeQueueIndex < scrollQueue.length - 1;
 
   return (
     <div
       className={
         isCompactView
-          ? 'min-h-screen bg-slate-950 text-white'
-          : 'min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900 pb-20 md:pb-0'
+          ? 'min-h-screen bg-slate-950 text-white overflow-x-clip'
+          : 'min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900 pb-20 md:pb-0 overflow-x-clip'
       }
     >
       {/* Semi-Transparent Concept B Compact Overlay Strip for Android Pop-Up Window & Split-Screen */}
@@ -456,10 +476,12 @@ export default function App() {
           <div className="rounded-xl bg-slate-900/75 backdrop-blur-md border border-slate-700/60 p-3.5 flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-3">
               <code className="font-mono text-2xl font-bold tracking-wider text-white truncate">
-                {compactNick.text || '—'}
+                {displayedCompactNick.text || '—'}
               </code>
               <span className="font-mono text-lg font-bold text-amber-400 tabular-nums shrink-0">
-                {compactScore.totalScore.toLocaleString()} pts
+                {showCompactScore
+                  ? `${compactScore.totalScore.toLocaleString()} pts`
+                  : `${compactScore.ivPercent}% IV`}
               </span>
             </div>
             <p className="text-xs font-mono text-slate-300 tabular-nums truncate">
@@ -474,6 +496,11 @@ export default function App() {
             score={compactScore}
             speciesCatalog={speciesCatalog}
             namingConfig={namingConfig}
+            ivKnown={isActiveIvKnown}
+            onSelectNicknameOverride={(nick, mode) => {
+              setCompactOverrideNick(nick);
+              setCompactOverrideMode(mode);
+            }}
             onUpdateInput={(next) => handleInputChange(next, 'manual')}
             variant="overlay"
           />
@@ -497,8 +524,8 @@ export default function App() {
             <button
               type="button"
               onClick={async () => {
-                if (!compactNick.text) return;
-                await copyText(compactNick.text);
+                if (!displayedCompactNick.text) return;
+                await copyText(displayedCompactNick.text);
                 setCopiedQuickId('compact-copy');
                 window.setTimeout(
                   () => setCopiedQuickId((prev) => (prev === 'compact-copy' ? null : prev)),
@@ -610,7 +637,7 @@ export default function App() {
       </header>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
+      <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
         {/* Contextual Page Heading + In-App PWA Install Prompt */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
@@ -647,18 +674,20 @@ export default function App() {
             <div className="lg:hidden bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-400">
-                  {liveScore.totalScore.toLocaleString()} pts · {liveNickname.length}/
-                  {liveNickname.maxLength} chars
+                  {showScannerScore
+                    ? `${liveScore.totalScore.toLocaleString()} pts`
+                    : `${scanInput.sizeClass} · ${liveScore.ivPercent}% IV`}{' '}
+                  · {activeScannerNick.length}/{activeScannerNick.maxLength} chars
                 </p>
                 <code className="block font-mono text-xl font-bold tracking-wider truncate mt-0.5">
-                  {liveNickname.text || '—'}
+                  {activeScannerNick.text || '—'}
                 </code>
               </div>
               <button
                 type="button"
                 onClick={async () => {
-                  if (!liveNickname.text) return;
-                  await copyText(liveNickname.text);
+                  if (!activeScannerNick.text) return;
+                  await copyText(activeScannerNick.text);
                   setCopiedQuickId('mobile-live');
                   window.setTimeout(
                     () => setCopiedQuickId((prev) => (prev === 'mobile-live' ? null : prev)),
@@ -714,6 +743,13 @@ export default function App() {
                   namingConfig={namingConfig}
                   speciesCatalog={speciesCatalog}
                   isValid={validation.valid}
+                  ivKnown={isActiveIvKnown}
+                  selectedOverride={scannerOverrideNick}
+                  selectedMode={scannerOverrideMode}
+                  onSelectOverride={(nick, mode) => {
+                    setScannerOverrideNick(nick);
+                    setScannerOverrideMode(mode);
+                  }}
                   onUpdateInput={(next) => handleInputChange(next, 'manual')}
                   onSaveToBox={handleSaveToBox}
                   onOpenFormatConfig={() => setActiveTab('format')}

@@ -288,30 +288,110 @@ export function normalizeSpeciesForNickname(
   return cleaned.length > 0 ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : '';
 }
 
+export interface NicknameFormatOptions {
+  /** When true on an XL Pokémon, prepends size symbol/score even though XL omits sizing by default. Ignored for Normal and XS. */
+  forceIncludeSize?: boolean;
+  /** When true, strips all sizing symbol and showcase score segments even for XXL/XXS. */
+  ivsOnly?: boolean;
+}
+
+/**
+ * Returns true ONLY when sizing information (symbol + showcase score) should be prepended:
+ * - Always true for XXL and XXS (unless ivsOnly is requested)
+ * - Optionally true for XL when forceIncludeXlSize is true
+ * - NEVER true for Normal or XS
+ */
+export function shouldPrependSizeInfo(
+  sizeClass: SizeClass | string,
+  forceIncludeXlSize = false
+): boolean {
+  if (sizeClass === 'XXL' || sizeClass === 'XXS') return true;
+  if (sizeClass === 'XL' && forceIncludeXlSize) return true;
+  return false;
+}
+
+/**
+ * Returns true when a Showcase score (pts) may be displayed in the UI:
+ * - NEVER show showcase score for Normal or XS
+ * - Show by default for XXL and XXS
+ * - Show for XL only when includeXlScore is enabled/selected
+ */
+export function shouldShowShowcaseScore(
+  sizeClass: SizeClass | string,
+  includeXlScore = false
+): boolean {
+  if (sizeClass === 'Normal' || sizeClass === 'XS') return false;
+  if (sizeClass === 'XXL' || sizeClass === 'XXS') return true;
+  if (sizeClass === 'XL') return Boolean(includeXlScore);
+  return false;
+}
+
+/**
+ * Wraps an arbitrary pre-formatted rename string (such as a PvP rank string) into a FormattedNickname
+ * so the 12-character slot ruler and copy controls render it seamlessly.
+ */
+export function buildCustomFormattedNickname(
+  rawText: string,
+  maxLength: number = POKEMON_GO_MAX_NAME_LENGTH
+): FormattedNickname {
+  const safeMax = Math.max(4, Math.min(20, Math.round(maxLength || POKEMON_GO_MAX_NAME_LENGTH)));
+  const text = rawText.slice(0, safeMax);
+  const slots: FormattedNickname['slots'] = Array.from(text).map((char, idx) => {
+    const isDigit = char >= '0' && char <= '9';
+    const isPlus = char === '+' || char === '*';
+    const kind: FormattedNickname['slots'][number]['kind'] =
+      idx === 0 && (char === 'G' || char === 'U' || char === 'X')
+        ? 'symbol'
+        : isPlus
+        ? 'iv'
+        : isDigit
+        ? 'score'
+        : 'name';
+    return { char, kind };
+  });
+  return {
+    text,
+    symbolPart: '',
+    scorePart: '',
+    namePart: text,
+    ivPart: '',
+    length: text.length,
+    maxLength: safeMax,
+    isTruncated: rawText.length > safeMax,
+    slots,
+  };
+}
+
 /**
  * Generates a pasteable Pokémon GO rename string adhering strictly to maxLength (default 12).
- * Default format: X####NameHEX when linked IVs are supplied (e.g. X1077Pidg9EC), or X####Name otherwise.
+ * Only prepends sizing info (X#### / ####) when sizeClass is XXL or XXS (or XL with options.forceIncludeSize).
+ * For Normal, XS, default XL, or options.ivsOnly, outputs Name + Hex IVs / 4* with no sizing prefix.
  */
 export function formatShowcaseNickname(
   speciesName: string,
   sizeClass: SizeClass,
   totalScore: number,
   config: NamingConfig = DEFAULT_NAMING_CONFIG,
-  ivs?: { ivAttack: number; ivDefense: number; ivHp: number } | null
+  ivs?: { ivAttack: number; ivDefense: number; ivHp: number } | null,
+  options?: NicknameFormatOptions
 ): FormattedNickname {
   const maxLength = Math.max(
     4,
     Math.min(20, Math.round(config.maxLength || POKEMON_GO_MAX_NAME_LENGTH))
   );
-  const symbolPart = (config.symbols[sizeClass] ?? '').slice(0, maxLength);
+  const includeSize =
+    !options?.ivsOnly && shouldPrependSizeInfo(sizeClass, Boolean(options?.forceIncludeSize));
+
+  const symbolPart = includeSize ? (config.symbols[sizeClass] ?? '').slice(0, maxLength) : '';
   const clampedScore = Math.max(
     0,
     Math.min(99999, Math.round(Number.isFinite(totalScore) ? totalScore : 0))
   );
-  const scorePart =
-    config.scoreDigits > 0
+  const scorePart = includeSize
+    ? config.scoreDigits > 0
       ? String(clampedScore).padStart(config.scoreDigits, '0')
-      : String(clampedScore);
+      : String(clampedScore)
+    : '';
 
   const ivPart =
     config.appendHexIvs !== false && ivs
@@ -436,12 +516,12 @@ export function buildShowcaseCsv(scans: SavedScan[], config: NamingConfig): stri
       nick.text,
       scan.speciesName,
       scan.sizeClass,
-      scan.score.totalScore,
+      shouldShowShowcaseScore(scan.sizeClass, scan.sizeClass === 'XL') ? scan.score.totalScore : '—',
       scan.height.toFixed(2),
       scan.weight.toFixed(2),
       `${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}`,
       `${scan.score.ivPercent}%`,
-      scan.score.tier,
+      shouldShowShowcaseScore(scan.sizeClass, scan.sizeClass === 'XL') ? scan.score.tier : '—',
     ]
       .map(escapeCsv)
       .join(',');

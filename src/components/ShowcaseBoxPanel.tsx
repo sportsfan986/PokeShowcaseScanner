@@ -8,7 +8,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { NamingConfig, SavedScan } from '../types/showcase';
-import { buildShowcaseCsv, formatShowcaseNickname } from '../utils/showcase';
+import {
+  buildShowcaseCsv,
+  formatShowcaseNickname,
+  shouldShowShowcaseScore,
+} from '../utils/showcase';
 
 interface ShowcaseBoxPanelProps {
   scans: SavedScan[];
@@ -138,7 +142,13 @@ export function ShowcaseBoxPanel({
   }
 
   const xxlCount = scans.filter((s) => s.sizeClass === 'XXL').length;
-  const highestScore = scans.reduce((max, s) => Math.max(max, s.score.totalScore), 0);
+  const highestScore = scans.reduce(
+    (max, s) =>
+      shouldShowShowcaseScore(s.sizeClass, s.sizeClass === 'XL')
+        ? Math.max(max, s.score.totalScore)
+        : max,
+    0
+  );
 
   return (
     <section
@@ -353,13 +363,17 @@ export function ShowcaseBoxPanel({
                           ·{' '}
                           <span className={scan.sizeClass === 'XXL' ? 'font-semibold text-amber-700' : ''}>
                             {scan.sizeClass}
-                          </span>{' '}
-                          · {scan.score.tier}
+                          </span>
+                          {shouldShowShowcaseScore(scan.sizeClass, scan.sizeClass === 'XL')
+                            ? ` · ${scan.score.tier}`
+                            : ''}
                         </span>
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 tabular-nums">
-                        {scan.score.totalScore.toLocaleString()}
+                        {shouldShowShowcaseScore(scan.sizeClass, scan.sizeClass === 'XL')
+                          ? scan.score.totalScore.toLocaleString()
+                          : '—'}
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-600 tabular-nums">
@@ -428,7 +442,9 @@ export function ShowcaseBoxPanel({
                       </p>
                     </div>
                     <span className="font-mono text-lg font-bold text-slate-900 tabular-nums">
-                      {scan.score.totalScore.toLocaleString()}
+                      {shouldShowShowcaseScore(scan.sizeClass, scan.sizeClass === 'XL')
+                        ? scan.score.totalScore.toLocaleString()
+                        : '—'}
                     </span>
                   </div>
 

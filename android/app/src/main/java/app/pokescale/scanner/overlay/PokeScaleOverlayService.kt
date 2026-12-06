@@ -32,7 +32,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -98,9 +97,16 @@ class PokeScaleOverlayService : Service() {
             svc.mainHandler.post {
                 svc.forceNextScan = true
                 svc.includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(svc).pvpDefaultXxlCombo
-                svc.currentActiveScan?.let { svc.refreshPvpConceptBViews(it) }
+                svc.currentActiveScan?.let { svc.updateFloatingHudUi(it) }
             }
         }
+    }
+
+    private sealed class SelectedHudOption {
+        object DefaultSize : SelectedHudOption()
+        data class PvpStage(val stageSpeciesName: String, val league: String) : SelectedHudOption()
+        object IvsOnly : SelectedHudOption()
+        object XlSize : SelectedHudOption()
     }
 
     private data class VisionScanOutput(
@@ -121,8 +127,9 @@ class PokeScaleOverlayService : Service() {
     private var tvScore: TextView? = null
     private var tvMeta: TextView? = null
     private var btnFormOverride: TextView? = null
-    private var pvpStripScroll: HorizontalScrollView? = null
-    private var pvpStripRow: LinearLayout? = null
+    private var pvpTwoColumnRow: LinearLayout? = null
+    private var pvpLeftColumn: LinearLayout? = null
+    private var pvpRightColumn: LinearLayout? = null
     private var pvpDrawerContainer: LinearLayout? = null
     private var btnToggleDualMove: TextView? = null
     private var btnToggleLegacyMove: TextView? = null
@@ -136,6 +143,7 @@ class PokeScaleOverlayService : Service() {
     private var manualDualMovedOverride: Boolean? = null
     private var manualLegacyMoveOverride: Boolean? = null
     private var includeXxlComboInPvp: Boolean = false
+    private var selectedHudOption: SelectedHudOption = SelectedHudOption.DefaultSize
 
     private val readerLock = Any()
     private var mediaProjection: MediaProjection? = null
@@ -157,7 +165,8 @@ class PokeScaleOverlayService : Service() {
     private val scanLinker = TwoStepScanLinker()
     private lateinit var speciesCatalog: List<PokemonSpeciesEntry>
 
-    private var lastCopiedNickname: String = ""
+    private var activeDisplayedNickname: String = ""
+    private var lastAutoCopiedDefaultNickname: String = ""
     private var lastAnalyzedSignature: IntArray? = null
     private var lastAnalyzedAtMs: Long = 0L
     private var wasIvBarsVisibleLastFrame: Boolean = false
@@ -360,7 +369,9 @@ class PokeScaleOverlayService : Service() {
                 }
 
                 if (resetForNewWeight) {
-                    lastCopiedNickname = ""
+                    selectedHudOption = SelectedHudOption.DefaultSize
+                    activeDisplayedNickname = ""
+                    lastAutoCopiedDefaultNickname = ""
                     manualDualMovedOverride = null
                     manualLegacyMoveOverride = null
                     includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService).pvpDefaultXxlCombo
@@ -371,10 +382,10 @@ class PokeScaleOverlayService : Service() {
                         forceNextScan = true
                         tvHeaderBadge?.text = "PokeScale · Fresh Scan…"
                         tvNickname?.text = "Scanning…"
-                        tvScore?.text = "— pts"
+                        tvScore?.text = "—"
                         tvMeta?.text = "New weight detected · Reading fresh stats…"
                         btnFormOverride?.visibility = View.GONE
-                        pvpStripScroll?.visibility = View.GONE
+                        pvpTwoColumnRow?.visibility = View.GONE
                         pvpDrawerContainer?.visibility = View.GONE
                     }
                 }
@@ -453,24 +464,123 @@ class PokeScaleOverlayService : Service() {
                 }
         }
 
+    private fun resolveActiveNicknameForScan(scan: ActivePokemonScan): String {
+        if (scan.heightM <= 0.0) return ""
+        val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
+        if (selectedHudOption is SelectedHudOption.XlSize && !scan.sizeClass.equals("XL", ignoreCase = true)) {
+            selectedHudOption = SelectedHudOption.DefaultSize
+        }
+
+        return when (val opt = selectedHudOption) {
+            is SelectedHudOption.DefaultSize -> scan.nickname
+            is SelectedHudOption.IvsOnly -> ShowcaseEngine.formatShowcaseNickname(
+                speciesName = scan.speciesName,
+                sizeClass = scan.sizeClass,
+                totalScore = scan.score.totalScore,
+                config = namingPrefs,
+                ivAttack = scan.ivAttack,
+                ivDefense = scan.ivDefense,
+                ivHp = scan.ivHp,
+                includeHexIvs = scan.ivLinked,
+                ivsOnly = true
+            )
+            is SelectedHudOption.XlSize -> ShowcaseEngine.formatShowcaseNickname(
+                speciesName = scan.speciesName,
+                sizeClass = "XL",
+                totalScore = scan.score.totalScore,
+                config = namingPrefs,
+                ivAttack = scan.ivAttack,
+                ivDefense = scan.ivDefense,
+                ivHp = scan.ivHp,
+                includeHexIvs = scan.ivLinked,
+                forceIncludeSize = true
+            )
+            is SelectedHudOption.PvpStage -> {
+                val matchedSp = speciesCatalog.firstOrNull { it.name.equals(scan.speciesName, ignoreCase = true) }
+                    ?: speciesCatalog.firstOrNull {
+                        it.baseSpeciesName.equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true)
+                    }
+                if (matchedSp == null) {
+                    scan.nickname
+                } else {
+                    val eval = PvpRankingEngine.evaluatePvpStages(
+                        species = matchedSp,
+                        ivAttack = scan.ivAttack,
+                        ivDefense = scan.ivDefense,
+                        ivHp = scan.ivHp,
+                        catalog = speciesCatalog,
+                        observedCp = scan.cp
+                    )
+                    val targetStage = eval.stages.firstOrNull {
+                        it.species.name.equals(opt.stageSpeciesName, ignoreCase = true)
+                    }
+                    val targetEntry = targetStage?.leagues?.firstOrNull {
+                        it.league.equals(opt.league, ignoreCase = true)
+                    }
+                    if (targetStage != null && targetEntry != null) {
+                        val isXxl = scan.sizeClass == "XXL" && scan.score.totalScore > 0
+                        PvpRankingEngine.formatPvpNickname(
+                            speciesName = targetStage.species.name,
+                            league = targetEntry.league,
+                            rank = targetEntry.rank,
+                            dualMoved = effectiveDualMoved(scan),
+                            legacyMove = effectiveLegacyMove(scan),
+                            xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
+                            xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
+                            scoreDigits = namingPrefs.scoreDigits,
+                            maxLength = namingPrefs.maxLength,
+                            greatPrefix = namingPrefs.pvpGreatPrefix,
+                            ultraPrefix = namingPrefs.pvpUltraPrefix,
+                            dualMoveSymbol = namingPrefs.pvpDualMoveSymbol,
+                            legacyMoveSymbol = namingPrefs.pvpLegacyMoveSymbol,
+                            rankDigits = namingPrefs.pvpRankDigits
+                        )
+                    } else {
+                        activeDisplayedNickname.ifBlank { scan.nickname }
+                    }
+                }
+            }
+        }
+    }
+
     private fun onPokemonScanned(scan: ActivePokemonScan) {
         currentActiveScan = scan
         updateFloatingHudUi(scan)
 
-        // Automatically copy newly scanned nickname to the system clipboard (read-only, zero UI injection)
-        if (scan.nickname.isNotBlank() && scan.nickname != lastCopiedNickname) {
-            lastCopiedNickname = scan.nickname
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", scan.nickname))
+        val resolvedNick = resolveActiveNicknameForScan(scan)
+        if (selectedHudOption is SelectedHudOption.DefaultSize) {
+            // Only auto-copy default nickname when NO manual option is locked
+            if (resolvedNick.isNotBlank() && resolvedNick != lastAutoCopiedDefaultNickname) {
+                lastAutoCopiedDefaultNickname = resolvedNick
+                activeDisplayedNickname = resolvedNick
+                writeClipboardPlainText(resolvedNick)
+            }
+        } else {
+            // Manual option (PvP / IVs Only / XL Size) is locked: NEVER revert to default size nickname!
+            // Only update clipboard if the locked option's own string refined (e.g. Appraisal IVs just linked).
+            if (resolvedNick.isNotBlank() && resolvedNick != activeDisplayedNickname) {
+                activeDisplayedNickname = resolvedNick
+                writeClipboardPlainText(resolvedNick)
+            }
         }
     }
 
-    private fun copyTextToClipboard(text: String) {
+    private fun writeClipboardPlainText(text: String) {
         if (text.isBlank()) return
-        lastCopiedNickname = text
-        tvNickname?.text = text
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", text))
+    }
+
+    private fun selectManualOptionAndCopy(option: SelectedHudOption, formatted: String) {
+        if (formatted.isBlank()) return
+        selectedHudOption = option
+        if (option is SelectedHudOption.DefaultSize) {
+            lastAutoCopiedDefaultNickname = formatted
+        }
+        activeDisplayedNickname = formatted
+        tvNickname?.text = formatted
+        writeClipboardPlainText(formatted)
+        currentActiveScan?.let { updateFloatingHudUi(it) }
     }
 
     private fun ensureFloatingHudAttached() {
@@ -600,21 +710,30 @@ class PokeScaleOverlayService : Service() {
             }
         }
 
-        // Concept B Compact 1-Tap Great & Ultra League Copy Strip (horizontal scrollable pills)
-        val stripRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // Two-Column Options Grid: Left = Great & Ultra League | Right = IVs Only + Conditional XL/XXL/XXS Size
+        val leftCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(4)
+            }
         }
-        val stripScroll = HorizontalScrollView(this).apply {
+        val rightCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(4)
+            }
+        }
+        val twoColRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
-            isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 bottomMargin = dp(6)
             }
-            addView(stripRow)
+            addView(leftCol)
+            addView(rightCol)
         }
 
         // Concept B Expandable Semi-Transparent Stats & Move Flags Drawer
@@ -658,7 +777,7 @@ class PokeScaleOverlayService : Service() {
             setOnClickListener {
                 val cur = effectiveDualMoved(currentActiveScan)
                 manualDualMovedOverride = !cur
-                currentActiveScan?.let { refreshPvpConceptBViews(it) }
+                currentActiveScan?.let { onPokemonScanned(it) }
             }
         }
         val legacyBtn = TextView(this).apply {
@@ -673,7 +792,7 @@ class PokeScaleOverlayService : Service() {
             setOnClickListener {
                 val cur = effectiveLegacyMove(currentActiveScan)
                 manualLegacyMoveOverride = !cur
-                currentActiveScan?.let { refreshPvpConceptBViews(it) }
+                currentActiveScan?.let { onPokemonScanned(it) }
             }
         }
         val xxlComboBtn = TextView(this).apply {
@@ -684,7 +803,7 @@ class PokeScaleOverlayService : Service() {
             setPadding(dp(7), dp(4), dp(7), dp(4))
             setOnClickListener {
                 includeXxlComboInPvp = !includeXxlComboInPvp
-                currentActiveScan?.let { refreshPvpConceptBViews(it) }
+                currentActiveScan?.let { onPokemonScanned(it) }
             }
         }
         flagsRow.addView(dualBtn)
@@ -711,7 +830,7 @@ class PokeScaleOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val copyNowBtn = TextView(this).apply {
-            text = "Copy Nickname"
+            text = "Copy Active Nickname"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
@@ -726,14 +845,14 @@ class PokeScaleOverlayService : Service() {
                 setColor(Color.parseColor("#CC2563EB"))
             }
             setOnClickListener {
-                val nick = lastCopiedNickname
+                val nick = activeDisplayedNickname.ifBlank { currentActiveScan?.nickname.orEmpty() }
                 if (nick.isNotBlank()) {
-                    copyTextToClipboard(nick)
-                    this@apply.text = "Copied ✓"
+                    writeClipboardPlainText(nick)
+                    this@apply.text = "Copied $nick ✓"
                 } else {
                     this@apply.text = "Scan Summary First"
                 }
-                mainHandler.postDelayed({ this@apply.text = "Copy Nickname" }, 1200L)
+                mainHandler.postDelayed({ this@apply.text = "Copy Active Nickname" }, 1200L)
             }
         }
         actionRow.addView(copyNowBtn)
@@ -742,7 +861,7 @@ class PokeScaleOverlayService : Service() {
         root.addView(mainRow)
         root.addView(metaView)
         root.addView(formOverrideBtn)
-        root.addView(stripScroll)
+        root.addView(twoColRow)
         root.addView(drawerContainer)
         root.addView(actionRow)
 
@@ -767,8 +886,9 @@ class PokeScaleOverlayService : Service() {
         tvScore = scoreView
         tvMeta = metaView
         btnFormOverride = formOverrideBtn
-        pvpStripScroll = stripScroll
-        pvpStripRow = stripRow
+        pvpTwoColumnRow = twoColRow
+        pvpLeftColumn = leftCol
+        pvpRightColumn = rightCol
         pvpDrawerContainer = drawerContainer
         btnToggleDualMove = dualBtn
         btnToggleLegacyMove = legacyBtn
@@ -798,27 +918,59 @@ class PokeScaleOverlayService : Service() {
         }
     }
 
+    private fun buildHudOptionButton(
+        label: String,
+        isSelected: Boolean,
+        bgHex: String,
+        strokeHex: String,
+        textHex: String,
+        bottomMarginDp: Int = 4,
+        onClick: () -> Unit
+    ): TextView =
+        TextView(this).apply {
+            text = if (isSelected) "$label ✓" else label
+            setTextColor(Color.parseColor(if (isSelected) "#ECFDF5" else textHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.MONOSPACE
+            maxLines = 1
+            setPadding(dp(7), dp(6), dp(7), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (isSelected) "#B3059669" else bgHex))
+                setStroke(dp(1), Color.parseColor(if (isSelected) "#EE34D399" else strokeHex))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(bottomMarginDp)
+            }
+            setOnClickListener { onClick() }
+        }
+
     private fun refreshPvpConceptBViews(scan: ActivePokemonScan) {
-        val stripRow = pvpStripRow ?: return
-        val stripScroll = pvpStripScroll ?: return
+        val twoColRow = pvpTwoColumnRow ?: return
+        val leftCol = pvpLeftColumn ?: return
+        val rightCol = pvpRightColumn ?: return
         val statsRows = pvpStatsRowsContainer ?: return
         val skippedNoteView = tvPvpSkippedNote ?: return
 
-        stripRow.removeAllViews()
+        leftCol.removeAllViews()
+        rightCol.removeAllViews()
         statsRows.removeAllViews()
 
-        val matchedSp = speciesCatalog.firstOrNull { it.name.equals(scan.speciesName, ignoreCase = true) }
-            ?: speciesCatalog.firstOrNull { it.baseSpeciesName.equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true) }
-        if (matchedSp == null) {
-            stripScroll.visibility = View.GONE
+        if (scan.heightM <= 0.0) {
+            twoColRow.visibility = View.GONE
             pvpDrawerContainer?.visibility = View.GONE
             return
         }
 
+        val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
         val dualMoved = effectiveDualMoved(scan)
         val legacyMove = effectiveLegacyMove(scan)
-        val isXxl = scan.sizeClass == "XXL" && scan.score.totalScore > 0
-        val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
+        val isXxl = scan.sizeClass.equals("XXL", ignoreCase = true) && scan.score.totalScore > 0
+        val isXxs = scan.sizeClass.equals("XXS", ignoreCase = true)
+        val isXl = scan.sizeClass.equals("XL", ignoreCase = true)
 
         val dualSym = namingPrefs.pvpDualMoveSymbol.ifEmpty { "2" }
         val legacySym = namingPrefs.pvpLegacyMoveSymbol.ifEmpty { "+" }
@@ -833,100 +985,176 @@ class PokeScaleOverlayService : Service() {
         btnToggleXxlCombo?.text = "XXL+PvP: ${if (includeXxlComboInPvp) "ON" else "OFF"}"
         styleFlagChip(btnToggleXxlCombo, includeXxlComboInPvp, "#CCD97706", "#EEFBBF24")
 
-        val eval = PvpRankingEngine.evaluatePvpStages(
-            species = matchedSp,
+        // Right Column Option 1: IVs Only (no sizing)
+        val ivsOnlyString = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = scan.speciesName,
+            sizeClass = scan.sizeClass,
+            totalScore = scan.score.totalScore,
+            config = namingPrefs,
             ivAttack = scan.ivAttack,
             ivDefense = scan.ivDefense,
             ivHp = scan.ivHp,
-            catalog = speciesCatalog,
-            observedCp = scan.cp
+            includeHexIvs = scan.ivLinked,
+            ivsOnly = true
+        )
+        rightCol.addView(
+            buildHudOptionButton(
+                label = "IVs: $ivsOnlyString",
+                isSelected = selectedHudOption is SelectedHudOption.IvsOnly,
+                bgHex = "#991E293B",
+                strokeHex = "#7764748B",
+                textHex = "#F1F5F9"
+            ) {
+                selectManualOptionAndCopy(SelectedHudOption.IvsOnly, ivsOnlyString)
+            }
         )
 
-        val skippedMessages = ArrayList<String>()
-        var pillCount = 0
+        // Right Column Option 2 (Conditional):
+        // - If XL (not XXL): optional "XL Size" button below IVs Only to show & include XL size score
+        // - If XXL or XXS: 1-tap button to return to default XXL/XXS Showcase + IV format
+        // - NEVER show showcase/size score option for Normal or XS
+        if (isXl) {
+            val xlSizeString = ShowcaseEngine.formatShowcaseNickname(
+                speciesName = scan.speciesName,
+                sizeClass = "XL",
+                totalScore = scan.score.totalScore,
+                config = namingPrefs,
+                ivAttack = scan.ivAttack,
+                ivDefense = scan.ivDefense,
+                ivHp = scan.ivHp,
+                includeHexIvs = scan.ivLinked,
+                forceIncludeSize = true
+            )
+            rightCol.addView(
+                buildHudOptionButton(
+                    label = "XL: $xlSizeString",
+                    isSelected = selectedHudOption is SelectedHudOption.XlSize,
+                    bgHex = "#88B45309",
+                    strokeHex = "#AAFBBF24",
+                    textHex = "#FEF3C7",
+                    bottomMarginDp = 0
+                ) {
+                    selectManualOptionAndCopy(SelectedHudOption.XlSize, xlSizeString)
+                }
+            )
+        } else if ((isXxl || isXxs) && scan.nickname.isNotBlank()) {
+            rightCol.addView(
+                buildHudOptionButton(
+                    label = "${scan.sizeClass}: ${scan.nickname}",
+                    isSelected = selectedHudOption is SelectedHudOption.DefaultSize,
+                    bgHex = "#880F172A",
+                    strokeHex = "#8838BDF8",
+                    textHex = "#BAE6FD",
+                    bottomMarginDp = 0
+                ) {
+                    selectManualOptionAndCopy(SelectedHudOption.DefaultSize, scan.nickname)
+                }
+            )
+        }
 
-        for (stage in eval.stages) {
-            skippedMessages.addAll(stage.skippedNotes)
-            val shortName = stage.species.baseSpeciesName.let {
-                if (it.length > 6) it.take(5) else it
+        // Left Column: Great & Ultra League Reachable Stages (stacked vertically, no horizontal scroll)
+        val matchedSp = speciesCatalog.firstOrNull { it.name.equals(scan.speciesName, ignoreCase = true) }
+            ?: speciesCatalog.firstOrNull {
+                it.baseSpeciesName.equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true)
             }
 
-            for (entry in stage.leagues) {
-                val formatted = PvpRankingEngine.formatPvpNickname(
-                    speciesName = stage.species.name,
-                    league = entry.league,
-                    rank = entry.rank,
-                    dualMoved = dualMoved,
-                    legacyMove = legacyMove,
-                    xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
-                    xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
-                    scoreDigits = namingPrefs.scoreDigits,
-                    maxLength = namingPrefs.maxLength,
-                    greatPrefix = namingPrefs.pvpGreatPrefix,
-                    ultraPrefix = namingPrefs.pvpUltraPrefix,
-                    dualMoveSymbol = namingPrefs.pvpDualMoveSymbol,
-                    legacyMoveSymbol = namingPrefs.pvpLegacyMoveSymbol,
-                    rankDigits = namingPrefs.pvpRankDigits
-                )
-                val isGreat = entry.league == "G"
-                val leagueTag = if (isGreat) namingPrefs.pvpGreatPrefix else namingPrefs.pvpUltraPrefix
-                val baseLabel = "$leagueTag#${entry.rank} $shortName"
+        val skippedMessages = ArrayList<String>()
+        var pvpCount = 0
 
-                val pill = TextView(this).apply {
-                    text = baseLabel
-                    setTextColor(Color.parseColor(if (isGreat) "#E0F2FE" else "#FEF3C7"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    typeface = Typeface.MONOSPACE
-                    setPadding(dp(8), dp(5), dp(8), dp(5))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(8).toFloat()
-                        setColor(Color.parseColor(if (isGreat) "#882563EB" else "#88B45309"))
-                        setStroke(dp(1), Color.parseColor(if (isGreat) "#AA38BDF8" else "#AAFBBF24"))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginEnd = dp(5)
-                    }
-                    setOnClickListener {
-                        copyTextToClipboard(formatted)
-                        this@apply.text = "$baseLabel ✓"
-                        mainHandler.postDelayed({ this@apply.text = baseLabel }, 1200L)
-                    }
+        if (matchedSp != null) {
+            val eval = PvpRankingEngine.evaluatePvpStages(
+                species = matchedSp,
+                ivAttack = scan.ivAttack,
+                ivDefense = scan.ivDefense,
+                ivHp = scan.ivHp,
+                catalog = speciesCatalog,
+                observedCp = scan.cp
+            )
+
+            for (stage in eval.stages) {
+                skippedMessages.addAll(stage.skippedNotes)
+                val shortName = stage.species.baseSpeciesName.let {
+                    if (it.length > 6) it.take(5) else it
                 }
-                stripRow.addView(pill)
-                pillCount++
 
-                val statRow = TextView(this).apply {
-                    text = String.format(
-                        Locale.US,
-                        "%s · %s #%d (%.1f%%) · L%.1f %dCP · %d/%d/%d → %s",
-                        stage.species.baseSpeciesName,
-                        entry.league,
-                        entry.rank,
-                        entry.statProductPct,
-                        entry.targetLevel,
-                        entry.targetCp,
-                        entry.effectiveAttack.toInt(),
-                        entry.effectiveDefense.toInt(),
-                        entry.effectiveHp,
-                        formatted
+                for (entry in stage.leagues) {
+                    val formatted = PvpRankingEngine.formatPvpNickname(
+                        speciesName = stage.species.name,
+                        league = entry.league,
+                        rank = entry.rank,
+                        dualMoved = dualMoved,
+                        legacyMove = legacyMove,
+                        xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
+                        xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
+                        scoreDigits = namingPrefs.scoreDigits,
+                        maxLength = namingPrefs.maxLength,
+                        greatPrefix = namingPrefs.pvpGreatPrefix,
+                        ultraPrefix = namingPrefs.pvpUltraPrefix,
+                        dualMoveSymbol = namingPrefs.pvpDualMoveSymbol,
+                        legacyMoveSymbol = namingPrefs.pvpLegacyMoveSymbol,
+                        rankDigits = namingPrefs.pvpRankDigits
                     )
-                    setTextColor(Color.parseColor("#E2E8F0"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                    typeface = Typeface.MONOSPACE
-                    setPadding(dp(4), dp(4), dp(4), dp(4))
-                    setOnClickListener {
-                        copyTextToClipboard(formatted)
-                        tvHeaderBadge?.text = "Copied $formatted ✓"
+                    val isGreat = entry.league == "G"
+                    val leagueTag = if (isGreat) namingPrefs.pvpGreatPrefix else namingPrefs.pvpUltraPrefix
+                    val baseLabel = "$leagueTag#${entry.rank} $shortName"
+                    val opt = SelectedHudOption.PvpStage(stage.species.name, entry.league)
+                    val isSelected = selectedHudOption == opt
+
+                    leftCol.addView(
+                        buildHudOptionButton(
+                            label = baseLabel,
+                            isSelected = isSelected,
+                            bgHex = if (isGreat) "#882563EB" else "#88B45309",
+                            strokeHex = if (isGreat) "#AA38BDF8" else "#AAFBBF24",
+                            textHex = if (isGreat) "#E0F2FE" else "#FEF3C7"
+                        ) {
+                            selectManualOptionAndCopy(opt, formatted)
+                        }
+                    )
+                    pvpCount++
+
+                    val statRow = TextView(this).apply {
+                        text = String.format(
+                            Locale.US,
+                            "%s · %s #%d (%.1f%%) · L%.1f %dCP · %d/%d/%d → %s",
+                            stage.species.baseSpeciesName,
+                            entry.league,
+                            entry.rank,
+                            entry.statProductPct,
+                            entry.targetLevel,
+                            entry.targetCp,
+                            entry.effectiveAttack.toInt(),
+                            entry.effectiveDefense.toInt(),
+                            entry.effectiveHp,
+                            formatted
+                        )
+                        setTextColor(Color.parseColor(if (isSelected) "#6EE7B7" else "#E2E8F0"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        typeface = Typeface.MONOSPACE
+                        setPadding(dp(4), dp(4), dp(4), dp(4))
+                        setOnClickListener {
+                            selectManualOptionAndCopy(opt, formatted)
+                            tvHeaderBadge?.text = "Locked $formatted ✓"
+                        }
                     }
+                    statsRows.addView(statRow)
                 }
-                statsRows.addView(statRow)
             }
         }
 
-        stripScroll.visibility = if (pillCount > 0) View.VISIBLE else View.GONE
+        if (pvpCount == 0) {
+            leftCol.addView(
+                TextView(this).apply {
+                    text = if (scan.cp != null) "CP ${scan.cp} > 2500" else "No Great/Ultra"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                }
+            )
+        }
+
+        twoColRow.visibility = View.VISIBLE
         if (skippedMessages.isNotEmpty()) {
             skippedNoteView.text = skippedMessages.joinToString(" · ")
             skippedNoteView.visibility = View.VISIBLE
@@ -969,8 +1197,22 @@ class PokeScaleOverlayService : Service() {
             return
         }
 
-        tvNickname?.text = scan.nickname
-        tvScore?.text = "${scan.score.totalScore} pts"
+        val resolvedNick = resolveActiveNicknameForScan(scan)
+        activeDisplayedNickname = resolvedNick
+        tvNickname?.text = resolvedNick
+
+        val showScore = ShowcaseEngine.shouldShowShowcaseScore(
+            scan.sizeClass,
+            selectedHudOption is SelectedHudOption.XlSize
+        )
+        tvScore?.text = if (showScore) {
+            "${scan.score.totalScore} pts"
+        } else if (scan.ivLinked) {
+            "IVs ${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}"
+        } else {
+            scan.sizeClass
+        }
+
         val ivTag = if (scan.ivLinked) {
             "IVs ${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}"
         } else {

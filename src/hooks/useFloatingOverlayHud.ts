@@ -5,6 +5,7 @@ export interface HudDisplayData {
   speciesName: string;
   sizeClass: string;
   totalScore: number;
+  showScore: boolean;
   heightM: number;
   weightKg: number;
   ivLabel: string;
@@ -65,11 +66,13 @@ function drawHudCanvas(canvas: HTMLCanvasElement, data: HudDisplayData) {
   ctx.font = '700 46px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText(data.nickname || '—', 24, 122);
 
-  // Score badge on right
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = '700 36px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(`${data.totalScore.toLocaleString()} pts`, w - 24, 120);
+  // Score badge on right (only when showcase score is eligible)
+  if (data.showScore) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '700 36px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(`${data.totalScore.toLocaleString()} pts`, w - 24, 120);
+  }
 
   // Species + Measurements line
   ctx.textAlign = 'left';
@@ -139,7 +142,9 @@ export function useFloatingOverlayHud({
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator && overlayType === 'video-pip') {
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: `${hudData.nickname} (${hudData.totalScore} pts)`,
+          title: hudData.showScore
+            ? `${hudData.nickname} (${hudData.totalScore} pts)`
+            : hudData.nickname,
           artist: `${hudData.speciesName} · ${hudData.heightM.toFixed(2)}m · ${hudData.ivLabel}`,
           album: `PokeScale ${hudData.queuePositionLabel}`,
         });

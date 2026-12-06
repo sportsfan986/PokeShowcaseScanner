@@ -17,7 +17,7 @@ import {
   formatFormVariantLabel,
   getFormVariantsForSpecies,
 } from '../data/pokemonSpecies';
-import type { NamingConfig, ScanInput } from '../types/showcase';
+import type { FormattedNickname, NamingConfig, ScanInput } from '../types/showcase';
 import {
   type GithubReleaseCheckResult,
   buildDirectLatestApkUrl,
@@ -25,9 +25,13 @@ import {
   checkGithubLatestRelease,
   normalizeGithubRepoSlug,
 } from '../utils/githubReleaseUpdater';
-import { calculateShowcaseScore, formatShowcaseNickname } from '../utils/showcase';
+import {
+  calculateShowcaseScore,
+  formatShowcaseNickname,
+  shouldShowShowcaseScore,
+} from '../utils/showcase';
 import { FormulaGuidePanel } from './FormulaGuidePanel';
-import { PvpLeagueCard } from './PvpLeagueCard';
+import { PvpLeagueCard, type SelectedNamingOptionMode } from './PvpLeagueCard';
 
 interface AndroidApkPanelProps {
   namingConfig: NamingConfig;
@@ -167,6 +171,9 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   const [renameFieldValue, setRenameFieldValue] = useState('');
   const [simEventBanner, setSimEventBanner] = useState<string | null>(null);
   const [hudCopyFlash, setHudCopyFlash] = useState(false);
+  const [simOverrideNick, setSimOverrideNick] = useState<FormattedNickname | null>(null);
+  const [simOverrideMode, setSimOverrideMode] =
+    useState<SelectedNamingOptionMode>('default');
 
   // Native Source Inspector State
   const [sourceFiles, setSourceFiles] = useState<SourceFileEntry[]>([]);
@@ -264,6 +271,12 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
     ]
   );
 
+  const displayedSimNickname = simOverrideNick ?? simNickname;
+  const showSimShowcaseScore = shouldShowShowcaseScore(
+    effectiveSimInput.sizeClass,
+    simOverrideMode === 'xl-size'
+  );
+
   const simFormVariants = useMemo(
     () => getFormVariantsForSpecies(currentMon.input.speciesName, POKEMON_SPECIES),
     [currentMon.input.speciesName]
@@ -298,6 +311,8 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
   function handleSelectPokemonIndex(nextIdx: number) {
     setSimIndex(nextIdx);
+    setSimOverrideNick(null);
+    setSimOverrideMode('default');
     setIsShowingAppraisal(false);
     setIsRenameModalOpen(false);
     setSimEventBanner(null);
@@ -314,10 +329,10 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   async function handleOpenRenameModal() {
     setIsRenameModalOpen(true);
     setRenameFieldValue(currentMon.renamedTo ?? currentMon.input.speciesName);
-    if (simNickname.text) {
-      await copyToClipboardSafe(simNickname.text);
+    if (displayedSimNickname.text) {
+      await copyToClipboardSafe(displayedSimNickname.text);
       setSimEventBanner(
-        `"${simNickname.text}" is ready on your clipboard — paste manually into Pokémon GO's rename field`
+        `"${displayedSimNickname.text}" is ready on your clipboard — paste manually into Pokémon GO's rename field`
       );
     } else {
       setSimEventBanner(null);
@@ -325,9 +340,11 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
   }
 
   async function handleCopyHudNickname() {
-    if (!simNickname.text) return;
-    await copyToClipboardSafe(simNickname.text);
-    setSimEventBanner(`Copied "${simNickname.text}" to system clipboard (read-only, ToS safe)`);
+    if (!displayedSimNickname.text) return;
+    await copyToClipboardSafe(displayedSimNickname.text);
+    setSimEventBanner(
+      `Copied "${displayedSimNickname.text}" to system clipboard (read-only, ToS safe)`
+    );
     setHudCopyFlash(true);
     window.setTimeout(() => setHudCopyFlash(false), 1200);
   }
@@ -371,7 +388,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.13');
+      const res = await checkGithubLatestRelease(normalized, '1.2.14');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -499,7 +516,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                   engineered like CalcyIV and PokéGenie: floats over Pokémon GO, scans height,
                   weight, XXL status, gender icon, and IV bars live as you swipe, and copies{' '}
                   <code className="font-mono text-xs font-semibold text-slate-900">
-                    {simNickname.text}
+                    {displayedSimNickname.text}
                   </code>{' '}
                   to your Android clipboard with zero input injection or extra permissions.
                 </p>
@@ -556,7 +573,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.13)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.14)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -574,7 +591,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.13</code>, preserving Floating Overlay
+                      <code className="font-mono">v1.2.14</code>, preserving Floating Overlay
                       permission across every update.
                     </li>
                     <li>
@@ -673,7 +690,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.13`
+                        ? `Newer than v1.2.14`
                         : 'Matches latest Release'}
                     </span>
                   </div>
@@ -723,13 +740,15 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       data-testid="sim-hud-nickname"
                       className="font-mono text-xl font-bold tracking-wider text-white truncate"
                     >
-                      {simNickname.text}
+                      {displayedSimNickname.text}
                     </code>
                     <span
                       data-testid="sim-hud-score"
                       className="font-mono text-base font-bold text-amber-400 tabular-nums shrink-0"
                     >
-                      {simScore.totalScore.toLocaleString()} pts
+                      {showSimShowcaseScore
+                        ? `${simScore.totalScore.toLocaleString()} pts`
+                        : `IVs ${effectiveSimInput.ivAttack}/${effectiveSimInput.ivDefense}/${effectiveSimInput.ivHp}`}
                     </span>
                   </div>
 
@@ -757,6 +776,11 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                     score={simScore}
                     speciesCatalog={POKEMON_SPECIES}
                     namingConfig={namingConfig}
+                    ivKnown={isCurrentLinked}
+                    onSelectNicknameOverride={(nick, mode) => {
+                      setSimOverrideNick(nick);
+                      setSimOverrideMode(mode);
+                    }}
                     onUpdateInput={handleUpdateSimInput}
                     variant="overlay"
                   />
@@ -775,7 +799,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          Copy Showcase Nickname
+                          Copy Active Nickname
                         </>
                       )}
                     </button>
@@ -895,7 +919,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                         </label>
                         <button
                           type="button"
-                          onClick={() => setRenameFieldValue(simNickname.text)}
+                          onClick={() => setRenameFieldValue(displayedSimNickname.text)}
                           className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-sky-300 transition-colors"
                         >
                           Paste from Clipboard

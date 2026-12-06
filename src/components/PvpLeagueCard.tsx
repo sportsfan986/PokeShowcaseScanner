@@ -1,9 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, Swords } from 'lucide-react';
 import { findSpeciesByName } from '../data/pokemonSpecies';
-import type { NamingConfig, PokemonSpecies, ScanInput, ScoreBreakdown } from '../types/showcase';
+import type {
+  FormattedNickname,
+  NamingConfig,
+  PokemonSpecies,
+  ScanInput,
+  ScoreBreakdown,
+} from '../types/showcase';
 import { evaluatePvpStages, formatPvpNickname } from '../utils/pvpRanking';
-import { DEFAULT_PVP_NAMING_CONFIG } from '../utils/showcase';
+import {
+  DEFAULT_PVP_NAMING_CONFIG,
+  buildCustomFormattedNickname,
+  formatShowcaseNickname,
+} from '../utils/showcase';
+
+export type SelectedNamingOptionMode = 'default' | 'pvp' | 'ivs-only' | 'xl-size';
 
 interface PvpLeagueCardProps {
   input: ScanInput;
@@ -11,6 +23,11 @@ interface PvpLeagueCardProps {
   speciesCatalog: PokemonSpecies[];
   namingConfig: NamingConfig;
   onUpdateInput: (next: ScanInput) => void;
+  ivKnown?: boolean;
+  onSelectNicknameOverride?: (
+    override: FormattedNickname | null,
+    mode: SelectedNamingOptionMode
+  ) => void;
   variant?: 'panel' | 'overlay';
 }
 
@@ -19,12 +36,30 @@ function shortStageLabel(name: string): string {
   return base.length > 7 ? base.slice(0, 6) : base;
 }
 
+async function copyStringSafe(text: string): Promise<void> {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+  }
+}
+
 export function PvpLeagueCard({
   input,
   score,
   speciesCatalog,
   namingConfig,
   onUpdateInput,
+  ivKnown = true,
+  onSelectNicknameOverride,
   variant = 'panel',
 }: PvpLeagueCardProps) {
   const pvpNaming = useMemo(
@@ -37,12 +72,37 @@ export function PvpLeagueCard({
 
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [includeXxlCombo, setIncludeXxlCombo] = useState<boolean>(pvpNaming.defaultXxlCombo);
+  const [selectedOptionKey, setSelectedOptionKey] = useState<string>('default');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [lastCopiedString, setLastCopiedString] = useState<string | null>(null);
+
+  const onSelectRef = useRef(onSelectNicknameOverride);
+  onSelectRef.current = onSelectNicknameOverride;
 
   useEffect(() => {
     setIncludeXxlCombo(pvpNaming.defaultXxlCombo);
   }, [pvpNaming.defaultXxlCombo]);
+
+  // Reset manual option lock ONLY when a different Pokémon (species/height/weight) is loaded or scanned
+  const pokemonIdentity = `${input.speciesName.split(' (')[0].trim().toLowerCase()}|${input.height}|${input.weight}`;
+  const prevIdentityRef = useRef(pokemonIdentity);
+  useEffect(() => {
+    if (prevIdentityRef.current !== pokemonIdentity) {
+      prevIdentityRef.current = pokemonIdentity;
+      setSelectedOptionKey('default');
+      setLastCopiedString(null);
+      setCopiedKey(null);
+      onSelectRef.current?.(null, 'default');
+    }
+  }, [pokemonIdentity]);
+
+  // If XL-size override was active and sizeClass is no longer XL, return to default mode
+  useEffect(() => {
+    if (selectedOptionKey === 'xl-size' && input.sizeClass !== 'XL') {
+      setSelectedOptionKey('default');
+      onSelectRef.current?.(null, 'default');
+    }
+  }, [input.sizeClass, selectedOptionKey]);
 
   const matchedSpecies = useMemo(
     () => findSpeciesByName(input.speciesName, speciesCatalog),
@@ -71,7 +131,63 @@ export function PvpLeagueCard({
   const dualMoved = Boolean(input.dualMoved);
   const legacyMove = Boolean(input.legacyMove);
   const isXxl = input.sizeClass === 'XXL';
+  const isXxs = input.sizeClass === 'XXS';
+  const isXl = input.sizeClass === 'XL';
   const xxlSymbol = namingConfig.symbols.XXL || 'X';
+
+  const ivPayload = useMemo(
+    () =>
+      ivKnown
+        ? {
+            ivAttack: input.ivAttack,
+            ivDefense: input.ivDefense,
+            ivHp: input.ivHp,
+          }
+        : null,
+    [ivKnown, input.ivAttack, input.ivDefense, input.ivHp]
+  );
+
+  const ivsOnlyNick = useMemo(
+    () =>
+      formatShowcaseNickname(
+        input.speciesName,
+        input.sizeClass,
+        score.totalScore,
+        namingConfig,
+        ivPayload,
+        { ivsOnly: true }
+      ),
+    [input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload]
+  );
+
+  const xlSizeNick = useMemo(
+    () =>
+      isXl
+        ? formatShowcaseNickname(
+            input.speciesName,
+            'XL',
+            score.totalScore,
+            namingConfig,
+            ivPayload,
+            { forceIncludeSize: true }
+          )
+        : null,
+    [isXl, input.speciesName, score.totalScore, namingConfig, ivPayload]
+  );
+
+  const defaultSizeNick = useMemo(
+    () =>
+      isXxl || isXxs
+        ? formatShowcaseNickname(
+            input.speciesName,
+            input.sizeClass,
+            score.totalScore,
+            namingConfig,
+            ivPayload
+          )
+        : null,
+    [isXxl, isXxs, input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload]
+  );
 
   const copyItems = useMemo(() => {
     if (!evaluation) return [];
@@ -94,7 +210,8 @@ export function PvpLeagueCard({
           rankDigits: pvpNaming.rankDigits,
         });
         return {
-          key: `${stage.species.id}-${entry.league}`,
+          key: `pvp:${stage.species.id}-${entry.league}`,
+          rawKey: `${stage.species.id}-${entry.league}`,
           stage,
           entry,
           text,
@@ -114,40 +231,62 @@ export function PvpLeagueCard({
     pvpNaming,
   ]);
 
+  // Keep parent readout synchronized whenever flags/IVs/config update while a non-default option is locked
+  useEffect(() => {
+    if (!onSelectRef.current) return;
+    if (selectedOptionKey === 'default') {
+      onSelectRef.current(null, 'default');
+      return;
+    }
+    if (selectedOptionKey === 'ivs-only') {
+      onSelectRef.current(ivsOnlyNick, 'ivs-only');
+      return;
+    }
+    if (selectedOptionKey === 'xl-size' && xlSizeNick) {
+      onSelectRef.current(xlSizeNick, 'xl-size');
+      return;
+    }
+    if (selectedOptionKey.startsWith('pvp:')) {
+      const found = copyItems.find((item) => item.key === selectedOptionKey);
+      if (found) {
+        onSelectRef.current(
+          buildCustomFormattedNickname(found.text, namingConfig.maxLength),
+          'pvp'
+        );
+      }
+    }
+  }, [selectedOptionKey, ivsOnlyNick, xlSizeNick, copyItems, namingConfig.maxLength]);
+
   const skippedSummary = useMemo(() => {
     if (!evaluation) return [];
     const notes: string[] = [];
     for (const stage of evaluation.stages) {
       for (const skipped of stage.skippedLeagues) {
         if (skipped.reason.includes('>1500') || skipped.reason.includes('>2500')) {
-          notes.push(`${stage.species.name} ${skipped.league === 'G' ? 'Great' : 'Ultra'}: ${skipped.reason}`);
+          notes.push(
+            `${stage.species.name} ${skipped.league === 'G' ? 'Great' : 'Ultra'}: ${skipped.reason}`
+          );
         }
       }
     }
     return notes;
   }, [evaluation]);
 
-  async function handleCopyItem(key: string, text: string) {
-    setCopiedKey(key);
-    setLastCopiedString(text);
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
+  async function selectAndCopyOption(
+    optionKey: string,
+    mode: SelectedNamingOptionMode,
+    formatted: FormattedNickname | null,
+    copyTextValue: string
+  ) {
+    setSelectedOptionKey(optionKey);
+    setCopiedKey(optionKey);
+    setLastCopiedString(copyTextValue);
+    onSelectRef.current?.(formatted, mode);
+    await copyStringSafe(copyTextValue);
     window.setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? null : prev));
+      setCopiedKey((prev) => (prev === optionKey ? null : prev));
     }, 1500);
   }
-
-  if (!matchedSpecies || !evaluation) return null;
 
   const isOverlay = variant === 'overlay';
 
@@ -172,9 +311,9 @@ export function PvpLeagueCard({
               isOverlay ? 'text-slate-100' : 'text-slate-900'
             }`}
           >
-            PvP Great &amp; Ultra Copy
+            PvP Leagues &amp; IV Options
           </h3>
-          {evaluation.inferredLevel !== null && (
+          {evaluation?.inferredLevel !== null && evaluation?.inferredLevel !== undefined && (
             <span
               className={`text-[11px] font-mono tabular-nums shrink-0 ${
                 isOverlay ? 'text-slate-400' : 'text-slate-500'
@@ -185,76 +324,265 @@ export function PvpLeagueCard({
           )}
         </div>
 
-        <button
-          type="button"
-          data-testid="pvp-stats-drawer-toggle"
-          onClick={() => setDrawerOpen((v) => !v)}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors shrink-0 ${
-            isOverlay
-              ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700/80'
-              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          Stats
-          {drawerOpen ? (
-            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-        </button>
+        {matchedSpecies && evaluation && (
+          <button
+            type="button"
+            data-testid="pvp-stats-drawer-toggle"
+            onClick={() => setDrawerOpen((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors shrink-0 ${
+              isOverlay
+                ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700/80'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Stats
+            {drawerOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+        )}
       </div>
 
-      {/* Compact 1-Tap Copy Strip (Concept B) */}
-      {copyItems.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5" data-testid="pvp-copy-strip">
-          {copyItems.map((item) => {
-            const isCopied = copiedKey === item.key;
-            const isGreat = item.entry.league === 'G';
-            const btnClass = isCopied
-              ? isOverlay
-                ? 'bg-emerald-600/40 border-emerald-400 text-emerald-100'
-                : 'bg-emerald-600 border-emerald-600 text-white'
-              : isGreat
-                ? isOverlay
-                  ? 'bg-blue-600/25 border-blue-400/50 text-sky-100 hover:bg-blue-600/40'
-                  : 'bg-blue-50 border-blue-200 text-blue-900 hover:bg-blue-100'
-                : isOverlay
+      {/* Two-Column Options Grid: Left = Great & Ultra League | Right = IVs Only + Conditional Size Option */}
+      <div
+        data-testid="pvp-two-col-options"
+        className="grid grid-cols-2 gap-2 items-start"
+      >
+        {/* Left Column: Reachable Great & Ultra League Copy Buttons */}
+        <div data-testid="pvp-left-column" className="flex flex-col gap-1.5 min-w-0">
+          <span
+            className={`text-[11px] font-semibold ${
+              isOverlay ? 'text-slate-400' : 'text-slate-500'
+            }`}
+          >
+            Great &amp; Ultra
+          </span>
+
+          {copyItems.length > 0 ? (
+            copyItems.map((item) => {
+              const isSelected = selectedOptionKey === item.key;
+              const isCopied = copiedKey === item.key;
+              const isGreat = item.entry.league === 'G';
+              const btnClass =
+                isCopied || isSelected
+                  ? isOverlay
+                    ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
+                    : 'bg-emerald-600 border-emerald-600 text-white'
+                  : isGreat
+                  ? isOverlay
+                    ? 'bg-blue-600/25 border-blue-400/50 text-sky-100 hover:bg-blue-600/40'
+                    : 'bg-blue-50 border-blue-200 text-blue-900 hover:bg-blue-100'
+                  : isOverlay
                   ? 'bg-amber-500/20 border-amber-400/50 text-amber-100 hover:bg-amber-500/35'
                   : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100';
 
-            return (
-              <button
-                key={item.key}
-                type="button"
-                data-testid={`pvp-copy-btn-${item.stage.species.id}-${item.entry.league}`}
-                onClick={() => handleCopyItem(item.key, item.text)}
-                title={`Copy ${item.text} (${item.stage.species.name} ${item.entry.leagueName} #${item.entry.rank})`}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${btnClass}`}
-              >
-                <span className="font-mono tabular-nums">
-                  {item.entry.league === 'G' ? pvpNaming.greatPrefix : pvpNaming.ultraPrefix}#
-                  {item.entry.rank}
-                </span>
-                <span>{shortStageLabel(item.stage.species.name)}</span>
-                <span className="font-mono text-[10px] opacity-75 hidden sm:inline">
-                  ({item.text})
-                </span>
-                {isCopied ? (
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid={`pvp-copy-btn-${item.stage.species.id}-${item.entry.league}`}
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    void selectAndCopyOption(
+                      item.key,
+                      'pvp',
+                      buildCustomFormattedNickname(item.text, namingConfig.maxLength),
+                      item.text
+                    )
+                  }
+                  title={`Select & copy ${item.text} (${item.stage.species.name} ${item.entry.leagueName} #${item.entry.rank})`}
+                  className={`w-full min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-1.5 text-left transition-colors ${btnClass}`}
+                >
+                  <span className="flex items-center justify-between sm:justify-start gap-1 min-w-0 w-full sm:w-auto">
+                    <span className="truncate flex items-center gap-1 min-w-0">
+                      <span className="font-mono tabular-nums shrink-0">
+                        {item.entry.league === 'G' ? pvpNaming.greatPrefix : pvpNaming.ultraPrefix}#
+                        {item.entry.rank}
+                      </span>
+                      <span className="truncate">{shortStageLabel(item.stage.species.name)}</span>
+                    </span>
+                    <span className="sm:hidden shrink-0">
+                      {isCopied || isSelected ? (
+                        <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                      )}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center justify-between sm:justify-end gap-1 min-w-0 sm:shrink-0">
+                    <span className="font-mono text-[10px] opacity-80 truncate">
+                      {item.text}
+                    </span>
+                    <span className="hidden sm:inline-flex shrink-0">
+                      {isCopied || isSelected ? (
+                        <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                      )}
+                    </span>
+                  </span>
+                </button>
+              );
+            })
+          ) : (
+            <p
+              className={`text-[11px] leading-snug py-1.5 ${
+                isOverlay ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
+              {input.cp ? `CP ${input.cp} > 2500 cap` : 'Select species for PvP'}
+            </p>
+          )}
+        </div>
+
+        {/* Right Column: IVs Only (no sizing) + Conditional XL Size / XXL-XXS Default Option */}
+        <div data-testid="pvp-right-column" className="flex flex-col gap-1.5 min-w-0">
+          <span
+            className={`text-[11px] font-semibold ${
+              isOverlay ? 'text-slate-400' : 'text-slate-500'
+            }`}
+          >
+            IVs &amp; Size
+          </span>
+
+          {/* Top Option: IVs Only (zero sizing prefix even on XXL/XXS) */}
+          <button
+            type="button"
+            data-testid="option-ivs-only-btn"
+            aria-pressed={selectedOptionKey === 'ivs-only'}
+            onClick={() =>
+              void selectAndCopyOption('ivs-only', 'ivs-only', ivsOnlyNick, ivsOnlyNick.text)
+            }
+            title={`Select & copy ${ivsOnlyNick.text} (IVs only, no sizing)`}
+            className={`w-full min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-1.5 text-left transition-colors ${
+              copiedKey === 'ivs-only' || selectedOptionKey === 'ivs-only'
+                ? isOverlay
+                  ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
+                  : 'bg-emerald-600 border-emerald-600 text-white'
+                : isOverlay
+                ? 'bg-slate-800/85 border-slate-600/80 text-slate-100 hover:bg-slate-700/85'
+                : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            <span className="flex items-center justify-between sm:justify-start gap-1 w-full sm:w-auto shrink-0">
+              <span>IVs Only</span>
+              <span className="sm:hidden shrink-0">
+                {copiedKey === 'ivs-only' || selectedOptionKey === 'ivs-only' ? (
                   <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
                 ) : (
                   <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
                 )}
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <p className={`text-xs ${isOverlay ? 'text-slate-400' : 'text-slate-500'}`}>
-          CP {input.cp} exceeds Great (1500) &amp; Ultra (2500) limits for all reachable stages.
-        </p>
-      )}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 min-w-0 sm:shrink-0">
+              <span className="font-mono text-[10px] opacity-85 truncate">
+                {ivsOnlyNick.text || '—'}
+              </span>
+              <span className="hidden sm:inline-flex shrink-0">
+                {copiedKey === 'ivs-only' || selectedOptionKey === 'ivs-only' ? (
+                  <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                )}
+              </span>
+            </span>
+          </button>
 
-      {/* Last Copied PvP String Feedback */}
+          {/* Below IVs Only: Optional "Include XL Size" ONLY when Pokémon is XL (never Normal or XS) */}
+          {isXl && xlSizeNick && (
+            <button
+              type="button"
+              data-testid="option-xl-size-btn"
+              aria-pressed={selectedOptionKey === 'xl-size'}
+              onClick={() =>
+                void selectAndCopyOption('xl-size', 'xl-size', xlSizeNick, xlSizeNick.text)
+              }
+              title={`Show & prepend XL size info: ${xlSizeNick.text}`}
+              className={`w-full min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-1.5 text-left transition-colors ${
+                copiedKey === 'xl-size' || selectedOptionKey === 'xl-size'
+                  ? isOverlay
+                    ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
+                    : 'bg-emerald-600 border-emerald-600 text-white'
+                  : isOverlay
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-100 hover:bg-amber-500/35'
+                  : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <span className="flex items-center justify-between sm:justify-start gap-1 w-full sm:w-auto shrink-0">
+                <span>XL Size</span>
+                <span className="sm:hidden shrink-0">
+                  {copiedKey === 'xl-size' || selectedOptionKey === 'xl-size' ? (
+                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                  )}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 min-w-0 sm:shrink-0">
+                <span className="font-mono text-[10px] opacity-85 truncate">
+                  {xlSizeNick.text}
+                </span>
+                <span className="hidden sm:inline-flex shrink-0">
+                  {copiedKey === 'xl-size' || selectedOptionKey === 'xl-size' ? (
+                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                  )}
+                </span>
+              </span>
+            </button>
+          )}
+
+          {/* Below IVs Only on XXL / XXS: 1-tap return to default XXL/XXS Size + IV format */}
+          {(isXxl || isXxs) && defaultSizeNick && (
+            <button
+              type="button"
+              data-testid="option-default-size-btn"
+              aria-pressed={selectedOptionKey === 'default'}
+              onClick={() =>
+                void selectAndCopyOption('default', 'default', null, defaultSizeNick.text)
+              }
+              title={`Select & copy ${defaultSizeNick.text} (${input.sizeClass} Showcase + IVs)`}
+              className={`w-full min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-1.5 text-left transition-colors ${
+                copiedKey === 'default' || selectedOptionKey === 'default'
+                  ? isOverlay
+                    ? 'bg-sky-600/35 border-sky-400 text-sky-50'
+                    : 'bg-slate-900 border-slate-900 text-white'
+                  : isOverlay
+                  ? 'bg-slate-800/85 border-slate-600/80 text-slate-200 hover:bg-slate-700/85'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <span className="flex items-center justify-between sm:justify-start gap-1 w-full sm:w-auto shrink-0">
+                <span>{input.sizeClass} Size</span>
+                <span className="sm:hidden shrink-0">
+                  {copiedKey === 'default' || selectedOptionKey === 'default' ? (
+                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                  )}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 min-w-0 sm:shrink-0">
+                <span className="font-mono text-[10px] opacity-85 truncate">
+                  {defaultSizeNick.text}
+                </span>
+                <span className="hidden sm:inline-flex shrink-0">
+                  {copiedKey === 'default' || selectedOptionKey === 'default' ? (
+                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                  )}
+                </span>
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Last Copied String Feedback */}
       {lastCopiedString && (
         <div
           data-testid="pvp-last-copied"
@@ -265,15 +593,15 @@ export function PvpLeagueCard({
           }`}
         >
           <span className="truncate">
-            Copied: <strong>{lastCopiedString}</strong> ({lastCopiedString.length}/
+            Active &amp; Copied: <strong>{lastCopiedString}</strong> ({lastCopiedString.length}/
             {namingConfig.maxLength})
           </span>
-          <span className="text-[10px] opacity-75 shrink-0">Ready to paste</span>
+          <span className="text-[10px] opacity-75 shrink-0">Locked</span>
         </div>
       )}
 
-      {/* Expandable Stats & Move Flags Drawer (Concept B) */}
-      {drawerOpen && (
+      {/* Expandable Stats & Move Flags Drawer */}
+      {drawerOpen && matchedSpecies && evaluation && (
         <div
           data-testid="pvp-stats-drawer"
           className={`pt-2.5 border-t flex flex-col gap-2.5 ${
@@ -292,8 +620,8 @@ export function PvpLeagueCard({
                     ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-200'
                     : 'bg-emerald-600 border-emerald-600 text-white'
                   : isOverlay
-                    ? 'bg-slate-800/80 border-slate-700 text-slate-300'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
             >
               2nd Move ({pvpNaming.dualMoveSymbol || '2'}): {dualMoved ? 'ON' : 'OFF'}
@@ -309,8 +637,8 @@ export function PvpLeagueCard({
                     ? 'bg-sky-500/25 border-sky-400/70 text-sky-200'
                     : 'bg-blue-600 border-blue-600 text-white'
                   : isOverlay
-                    ? 'bg-slate-800/80 border-slate-700 text-slate-300'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
             >
               Legacy ({pvpNaming.legacyMoveSymbol || '+'}): {legacyMove ? 'ON' : 'OFF'}
@@ -327,8 +655,8 @@ export function PvpLeagueCard({
                       ? 'bg-amber-500/30 border-amber-400 text-amber-100'
                       : 'bg-amber-500 border-amber-500 text-slate-950'
                     : isOverlay
-                      ? 'bg-slate-800/80 border-slate-700 text-slate-300'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                    ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 XXL Combo: {includeXxlCombo ? 'ON' : 'OFF'}
@@ -352,7 +680,10 @@ export function PvpLeagueCard({
                   const num = val === '' ? undefined : Number(val);
                   onUpdateInput({
                     ...input,
-                    cp: typeof num === 'number' && Number.isFinite(num) && num >= 10 ? num : undefined,
+                    cp:
+                      typeof num === 'number' && Number.isFinite(num) && num >= 10
+                        ? num
+                        : undefined,
                   });
                 }}
                 className={`w-16 px-1.5 py-0.5 rounded-md border font-mono text-[11px] tabular-nums ${
@@ -398,9 +729,22 @@ export function PvpLeagueCard({
                   {copyItems.map((item) => (
                     <tr
                       key={`row-${item.key}`}
-                      onClick={() => handleCopyItem(item.key, item.text)}
+                      onClick={() =>
+                        void selectAndCopyOption(
+                          item.key,
+                          'pvp',
+                          buildCustomFormattedNickname(item.text, namingConfig.maxLength),
+                          item.text
+                        )
+                      }
                       className={`cursor-pointer transition-colors ${
-                        isOverlay ? 'hover:bg-slate-800/60' : 'hover:bg-blue-50/60'
+                        selectedOptionKey === item.key
+                          ? isOverlay
+                            ? 'bg-emerald-950/40'
+                            : 'bg-emerald-50/70'
+                          : isOverlay
+                          ? 'hover:bg-slate-800/60'
+                          : 'hover:bg-blue-50/60'
                       }`}
                     >
                       <td
@@ -417,8 +761,8 @@ export function PvpLeagueCard({
                               ? 'text-sky-400'
                               : 'text-blue-600'
                             : isOverlay
-                              ? 'text-amber-400'
-                              : 'text-amber-700'
+                            ? 'text-amber-400'
+                            : 'text-amber-700'
                         }`}
                       >
                         {item.entry.league}
@@ -441,8 +785,8 @@ export function PvpLeagueCard({
                         {Math.round(item.entry.effectiveDefense)}/{item.entry.effectiveHp}
                       </td>
                       <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap">
-                        {copiedKey === item.key ? (
-                          <span className="text-emerald-500">Copied ✓</span>
+                        {copiedKey === item.key || selectedOptionKey === item.key ? (
+                          <span className="text-emerald-500">{item.text} ✓</span>
                         ) : (
                           <span>{item.text}</span>
                         )}

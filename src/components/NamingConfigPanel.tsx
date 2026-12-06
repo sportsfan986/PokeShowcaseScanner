@@ -66,11 +66,18 @@ const PREVIEW_SAMPLES: Array<{
     note: 'Punctuation handling (12/15/15 → CFF)',
   },
   {
+    species: 'Pidgey',
+    size: 'XXS',
+    score: 312,
+    ivs: { ivAttack: 9, ivDefense: 14, ivHp: 12 },
+    note: 'XXS prepends size score (9/14/12 → 9EC)',
+  },
+  {
     species: 'Eevee',
     size: 'Normal',
     score: 512,
     ivs: { ivAttack: 15, ivDefense: 15, ivHp: 15 },
-    note: 'Hundo 100% IVs (15/15/15 → 4*)',
+    note: 'Normal omits sizing — IVs only (15/15/15 → 4*)',
   },
 ];
 

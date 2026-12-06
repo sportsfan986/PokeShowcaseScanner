@@ -21,10 +21,14 @@ import {
 } from './scanLinker';
 import {
   DEFAULT_NAMING_CONFIG,
+  buildCustomFormattedNickname,
+  buildShowcaseCsv,
   calculateShowcaseScore,
   formatIvHexSuffix,
   formatShowcaseNickname,
   inferSizeClassFromRatio,
+  shouldPrependSizeInfo,
+  shouldShowShowcaseScore,
   validateScanInput,
 } from './showcase';
 import {
@@ -686,7 +690,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(overlayKt.includes('registerCallback'));
   assert.ok(overlayKt.includes('TYPE_APPLICATION_OVERLAY'));
   assert.ok(overlayKt.includes('ClipboardManager'));
-  assert.ok(overlayKt.includes('Copy Nickname'));
+  assert.ok(overlayKt.includes('Copy Active Nickname'));
   assert.ok(!overlayKt.includes('PokeScalePasteAccessibilityService'));
   assert.ok(!overlayKt.includes('AutoPaste'));
 
@@ -729,7 +733,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.13"'));
+  assert.ok(appGradle.includes('versionName = "1.2.14"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -777,6 +781,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'ivDefense',
     'ivHp',
     'includeHexIvs',
+    'forceIncludeSize',
+    'ivsOnly',
   ]);
   for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, githubUpdaterKt]) {
     for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
@@ -803,7 +809,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.13'));
+  assert.ok(workflow.includes('v1.2.14'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -844,10 +850,21 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('pvpDefaultXxlCombo'));
   assert.ok(mainActivityKt.includes('buildPvpNamingCard'));
   assert.ok(mainActivityKt.includes('tvPvpNamingPreview'));
-  assert.ok(mainActivityKt.includes('manualPvpStripRow'));
+  assert.ok(mainActivityKt.includes('manualTwoColRow'));
+  assert.ok(mainActivityKt.includes('manualLeftPvpCol'));
+  assert.ok(mainActivityKt.includes('manualRightIvCol'));
   assert.ok(overlayKt.includes('#B80D1321'));
   assert.ok(overlayKt.includes('btnStatsToggle'));
   assert.ok(overlayKt.includes('pvpDrawerContainer'));
+  assert.ok(overlayKt.includes('pvpTwoColumnRow'));
+  assert.ok(overlayKt.includes('pvpLeftColumn'));
+  assert.ok(overlayKt.includes('pvpRightColumn'));
+  assert.ok(overlayKt.includes('SelectedHudOption'));
+  assert.ok(overlayKt.includes('selectManualOptionAndCopy'));
+  assert.ok(overlayKt.includes('lastAutoCopiedDefaultNickname'));
+  assert.ok(!overlayKt.includes('pvpStripScroll'));
+  assert.ok(showcaseKt.includes('fun shouldPrependSizeInfo'));
+  assert.ok(showcaseKt.includes('fun shouldShowShowcaseScore'));
   assert.ok(overlayKt.includes('refreshPvpConceptBViews'));
   assert.ok(overlayKt.includes('PvpRankingEngine'));
 });
@@ -1746,7 +1763,8 @@ test('15/15/15 (100%) IVs append 4* instead of FFF and re-scanning X1178Pidge4* 
     DEFAULT_NAMING_CONFIG,
     { ivAttack: 15, ivDefense: 15, ivHp: 15 }
   );
-  assert.equal(hundoEeveeNick.text, '0512Eevee4*');
+  // Normal size never prepends showcase score/sizing by default -> Eevee4*
+  assert.equal(hundoEeveeNick.text, 'Eevee4*');
 
   // Re-scanning a Pokémon already renamed with 4* at the end still strips 4* and resolves Pidgeot
   const rescannedHundoPidgeot = parsePokemonScreenshotText(
@@ -2526,6 +2544,174 @@ test('Offline PvP ranking computes Great & Ultra League ranks only, filters unre
   assert.equal(dualLegacyOcr.hasLegacyMove, true);
   assert.ok(dualLegacyOcr.detectedLegacyMoves.includes('Frenzy Plant'));
 });
+
+test('Sizing prepend & showcase score visibility rules: XXL/XXS prepend by default, IVs Only strips sizing, XL has optional forceIncludeSize, and Normal/XS never show showcase score', () => {
+  // 1. shouldPrependSizeInfo
+  assert.equal(shouldPrependSizeInfo('XXL'), true);
+  assert.equal(shouldPrependSizeInfo('XXS'), true);
+  assert.equal(shouldPrependSizeInfo('XL'), false);
+  assert.equal(shouldPrependSizeInfo('XL', true), true);
+  assert.equal(shouldPrependSizeInfo('Normal'), false);
+  assert.equal(shouldPrependSizeInfo('Normal', true), false);
+  assert.equal(shouldPrependSizeInfo('XS'), false);
+  assert.equal(shouldPrependSizeInfo('XS', true), false);
+
+  // 2. shouldShowShowcaseScore (NEVER true for Normal or XS, even if includeXlScore is true)
+  assert.equal(shouldShowShowcaseScore('XXL'), true);
+  assert.equal(shouldShowShowcaseScore('XXS'), true);
+  assert.equal(shouldShowShowcaseScore('XL'), false);
+  assert.equal(shouldShowShowcaseScore('XL', true), true);
+  assert.equal(shouldShowShowcaseScore('Normal'), false);
+  assert.equal(shouldShowShowcaseScore('Normal', true), false);
+  assert.equal(shouldShowShowcaseScore('XS'), false);
+  assert.equal(shouldShowShowcaseScore('XS', true), false);
+
+  // 3. XXL & XXS prepend sizing by default, while ivsOnly strips sizing completely
+  const xxlBulbDefault = formatShowcaseNickname(
+    'Bulbasaur',
+    'XXL',
+    1080,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 0, ivDefense: 14, ivHp: 11 }
+  );
+  assert.equal(xxlBulbDefault.text, 'X1080Bulb0EB');
+
+  const xxlBulbIvsOnly = formatShowcaseNickname(
+    'Bulbasaur',
+    'XXL',
+    1080,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 0, ivDefense: 14, ivHp: 11 },
+    { ivsOnly: true }
+  );
+  assert.equal(xxlBulbIvsOnly.symbolPart, '');
+  assert.equal(xxlBulbIvsOnly.scorePart, '');
+  assert.equal(xxlBulbIvsOnly.text, 'Bulbasaur0EB');
+
+  const xxsPidgeyDefault = formatShowcaseNickname(
+    'Pidgey',
+    'XXS',
+    312,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 9, ivDefense: 14, ivHp: 12 }
+  );
+  assert.equal(xxsPidgeyDefault.text, '0312Pidge9EC');
+
+  // 4. XL omits sizing by default, but prepends sizing when forceIncludeSize is enabled
+  const xlPidgeyDefault = formatShowcaseNickname(
+    'Pidgey',
+    'XL',
+    912,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 9, ivDefense: 14, ivHp: 12 }
+  );
+  assert.equal(xlPidgeyDefault.text, 'Pidgey9EC');
+
+  const xlPidgeyWithSize = formatShowcaseNickname(
+    'Pidgey',
+    'XL',
+    912,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 9, ivDefense: 14, ivHp: 12 },
+    { forceIncludeSize: true }
+  );
+  assert.equal(xlPidgeyWithSize.text, '0912Pidge9EC');
+
+  // 5. Normal & XS never prepend sizing even if forceIncludeSize is passed
+  const normalBulb = formatShowcaseNickname(
+    'Bulbasaur',
+    'Normal',
+    640,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 0, ivDefense: 14, ivHp: 11 },
+    { forceIncludeSize: true }
+  );
+  assert.equal(normalBulb.text, 'Bulbasaur0EB');
+
+  const xsBulb = formatShowcaseNickname(
+    'Bulbasaur',
+    'XS',
+    410,
+    DEFAULT_NAMING_CONFIG,
+    { ivAttack: 0, ivDefense: 14, ivHp: 11 },
+    { forceIncludeSize: true }
+  );
+  assert.equal(xsBulb.text, 'Bulbasaur0EB');
+
+  // 6. Custom override nickname helper formats 12-char ruler cleanly
+  const customOverride = buildCustomFormattedNickname('G10Bulbasa2+', 12);
+  assert.equal(customOverride.text, 'G10Bulbasa2+');
+  assert.equal(customOverride.length, 12);
+  assert.equal(customOverride.maxLength, 12);
+
+  // 7. CSV export hides score & tier for Normal and XS while preserving XXL/XL/XXS
+  const csv = buildShowcaseCsv(
+    [
+      {
+        id: '1',
+        createdAt: '2026-12-05T00:00:00Z',
+        source: 'manual',
+        speciesName: 'Bulbasaur',
+        baseHeight: 0.7,
+        baseWeight: 6.9,
+        xxlMaxRatio: 1.75,
+        height: 1.18,
+        weight: 13.8,
+        sizeClass: 'XXL',
+        ivAttack: 0,
+        ivDefense: 14,
+        ivHp: 11,
+        score: calculateShowcaseScore({
+          speciesName: 'Bulbasaur',
+          baseHeight: 0.7,
+          baseWeight: 6.9,
+          xxlMaxRatio: 1.75,
+          height: 1.18,
+          weight: 13.8,
+          sizeClass: 'XXL',
+          ivAttack: 0,
+          ivDefense: 14,
+          ivHp: 11,
+        }),
+      },
+      {
+        id: '2',
+        createdAt: '2026-12-05T00:00:01Z',
+        source: 'manual',
+        speciesName: 'Bulbasaur',
+        baseHeight: 0.7,
+        baseWeight: 6.9,
+        xxlMaxRatio: 1.75,
+        height: 0.7,
+        weight: 6.9,
+        sizeClass: 'Normal',
+        ivAttack: 0,
+        ivDefense: 14,
+        ivHp: 11,
+        score: calculateShowcaseScore({
+          speciesName: 'Bulbasaur',
+          baseHeight: 0.7,
+          baseWeight: 6.9,
+          xxlMaxRatio: 1.75,
+          height: 0.7,
+          weight: 6.9,
+          sizeClass: 'Normal',
+          ivAttack: 0,
+          ivDefense: 14,
+          ivHp: 11,
+        }),
+      },
+    ],
+    DEFAULT_NAMING_CONFIG
+  );
+  const csvLines = csv.trim().split('\n');
+  assert.equal(csvLines.length, 3);
+  assert.match(csvLines[1], /^X\d{4}Bulb0EB,Bulbasaur,XXL,\d+,/);
+  assert.ok(!csvLines[1].includes(',—,'));
+  assert.ok(csvLines[2].startsWith('Bulbasaur0EB,Bulbasaur,Normal,—,'));
+  assert.ok(csvLines[2].endsWith(',—'));
+});
+
 
 
 

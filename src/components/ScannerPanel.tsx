@@ -46,6 +46,7 @@ import {
   calculateShowcaseScore,
   formatShowcaseNickname,
   inferSizeClassFromRatio,
+  shouldShowShowcaseScore,
 } from '../utils/showcase';
 import { OverlayScannerDeck } from './OverlayScannerDeck';
 
@@ -276,12 +277,15 @@ export function ScannerPanel({
         : null
     ).text;
 
+    const showScore = shouldShowShowcaseScore(targetInput.sizeClass, false);
     const ivLabel = activeEntry
       ? activeEntry.ivStatus === 'linked'
         ? `IVs ${targetInput.ivAttack}/${targetInput.ivDefense}/${targetInput.ivHp} (Linked)`
-        : `Est. IVs (${targetScore.totalScore - targetScore.ivPoints}–${
+        : showScore
+        ? `Est. IVs (${targetScore.totalScore - targetScore.ivPoints}–${
             targetScore.totalScore - targetScore.ivPoints + 50
           } pts)`
+        : 'Est. IVs'
       : `IVs ${targetInput.ivAttack}/${targetInput.ivDefense}/${targetInput.ivHp}`;
 
     const linkBadge = isLiveStreaming
@@ -304,6 +308,7 @@ export function ScannerPanel({
       speciesName: targetInput.speciesName,
       sizeClass: targetInput.sizeClass,
       totalScore: targetScore.totalScore,
+      showScore,
       heightM: targetInput.height,
       weightKg: targetInput.weight,
       ivLabel,

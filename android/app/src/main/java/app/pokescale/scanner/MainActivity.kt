@@ -91,13 +91,15 @@ class MainActivity : AppCompatActivity() {
     private var manualComparisonMode: String = "species"
     private var manualSizeClass: String = "XXL"
     private var manualCurrentNickname: String = ""
+    private var manualSelectedOptionKey: String = "default"
     private var suppressManualWatchers: Boolean = false
     private var manualInitialized: Boolean = false
     private lateinit var tvManualNickname: TextView
     private lateinit var tvManualScore: TextView
     private lateinit var tvManualBreakdown: TextView
-    private lateinit var manualPvpStripScroll: HorizontalScrollView
-    private lateinit var manualPvpStripRow: LinearLayout
+    private lateinit var manualTwoColRow: LinearLayout
+    private lateinit var manualLeftPvpCol: LinearLayout
+    private lateinit var manualRightIvCol: LinearLayout
     private lateinit var tvManualSpeciesMeta: TextView
     private lateinit var acManualSpeciesView: AutoCompleteTextView
     private lateinit var manualFormOverrideContainer: HorizontalScrollView
@@ -909,21 +911,30 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(6), 0, dp(10))
         }
-        manualPvpStripRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        manualLeftPvpCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(5)
+            }
         }
-        manualPvpStripScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
+        manualRightIvCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(5)
+            }
+        }
+        manualTwoColRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 bottomMargin = dp(10)
             }
-            addView(manualPvpStripRow)
+            addView(manualLeftPvpCol)
+            addView(manualRightIvCol)
         }
-        val btnCopyManual = createActionButton("Copy What-If Nickname", "#2563EB") {
+        val btnCopyManual = createActionButton("Copy Active Nickname", "#2563EB") {
             if (manualCurrentNickname.isNotEmpty()) {
                 val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cb.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", manualCurrentNickname))
@@ -932,7 +943,7 @@ class MainActivity : AppCompatActivity() {
         }
         resultCard.addView(resultTopRow)
         resultCard.addView(tvManualBreakdown)
-        resultCard.addView(manualPvpStripScroll)
+        resultCard.addView(manualTwoColRow)
         resultCard.addView(btnCopyManual)
         wrapper.addView(resultCard)
 
@@ -1527,8 +1538,12 @@ class MainActivity : AppCompatActivity() {
             ivDefense = def,
             ivHp = hp
         )
+        if (manualSizeClass != "XL" && manualSelectedOptionKey == "xl-size") {
+            manualSelectedOptionKey = "default"
+        }
+
         val prefs = ShowcaseEngine.loadNamingPreferences(this)
-        val nick = ShowcaseEngine.formatShowcaseNickname(
+        val defaultNick = ShowcaseEngine.formatShowcaseNickname(
             speciesName = spName,
             sizeClass = manualSizeClass,
             totalScore = score.totalScore,
@@ -1538,14 +1553,108 @@ class MainActivity : AppCompatActivity() {
             ivHp = hp,
             includeHexIvs = true
         )
-        manualCurrentNickname = nick
-        tvManualNickname.text = nick
-        tvManualScore.text = String.format(Locale.US, "%,d pts", score.totalScore)
-        tvManualBreakdown.text =
-            "H ${score.heightPoints} · W ${score.weightPoints} · IV ${score.ivPoints} · XXL +${score.xxlBonus} (Range ${score.minScore}–${score.maxScore})"
+        val ivsOnlyNick = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = spName,
+            sizeClass = manualSizeClass,
+            totalScore = score.totalScore,
+            config = prefs,
+            ivAttack = atk,
+            ivDefense = def,
+            ivHp = hp,
+            includeHexIvs = true,
+            ivsOnly = true
+        )
+        val xlSizeNick = if (manualSizeClass == "XL") {
+            ShowcaseEngine.formatShowcaseNickname(
+                speciesName = spName,
+                sizeClass = "XL",
+                totalScore = score.totalScore,
+                config = prefs,
+                ivAttack = atk,
+                ivDefense = def,
+                ivHp = hp,
+                includeHexIvs = true,
+                forceIncludeSize = true
+            )
+        } else {
+            ""
+        }
 
-        // Populate live Great & Ultra League 1-tap copy pills for every reachable evolutionary stage
-        manualPvpStripRow.removeAllViews()
+        fun buildManualOptionBtn(
+            label: String,
+            optKey: String,
+            targetNick: String,
+            bgHex: String,
+            strokeHex: String,
+            textHex: String
+        ): TextView {
+            val isSelected = manualSelectedOptionKey == optKey
+            return TextView(this).apply {
+                text = if (isSelected) "$label ✓" else label
+                setTextColor(Color.parseColor(if (isSelected) "#ECFDF5" else textHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.MONOSPACE
+                maxLines = 1
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor(if (isSelected) "#059669" else bgHex))
+                    setStroke(dp(1), Color.parseColor(if (isSelected) "#34D399" else strokeHex))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(5) }
+                setOnClickListener {
+                    manualSelectedOptionKey = optKey
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", targetNick))
+                    Toast.makeText(this@MainActivity, "Copied $targetNick", Toast.LENGTH_SHORT).show()
+                    recalculateManualWhatIf()
+                }
+            }
+        }
+
+        // Populate Two-Column Layout: Left = Great & Ultra League | Right = IVs Only + Conditional XL/XXL/XXS Size
+        manualLeftPvpCol.removeAllViews()
+        manualRightIvCol.removeAllViews()
+
+        manualRightIvCol.addView(
+            buildManualOptionBtn(
+                label = "IVs: $ivsOnlyNick",
+                optKey = "ivs-only",
+                targetNick = ivsOnlyNick,
+                bgHex = "#1E293B",
+                strokeHex = "#64748B",
+                textHex = "#F1F5F9"
+            )
+        )
+        if (manualSizeClass == "XL" && xlSizeNick.isNotEmpty()) {
+            manualRightIvCol.addView(
+                buildManualOptionBtn(
+                    label = "XL: $xlSizeNick",
+                    optKey = "xl-size",
+                    targetNick = xlSizeNick,
+                    bgHex = "#78350F",
+                    strokeHex = "#FBBF24",
+                    textHex = "#FEF3C7"
+                )
+            )
+        } else if (manualSizeClass == "XXL" || manualSizeClass == "XXS") {
+            manualRightIvCol.addView(
+                buildManualOptionBtn(
+                    label = "$manualSizeClass: $defaultNick",
+                    optKey = "default",
+                    targetNick = defaultNick,
+                    bgHex = "#0F172A",
+                    strokeHex = "#38BDF8",
+                    textHex = "#BAE6FD"
+                )
+            )
+        }
+
+        var resolvedPvpNick: String? = null
+        var pillCount = 0
         if (sp != null) {
             val eval = PvpRankingEngine.evaluatePvpStages(
                 species = sp,
@@ -1555,7 +1664,6 @@ class MainActivity : AppCompatActivity() {
                 catalog = manualSpeciesCatalog,
                 observedCp = null
             )
-            var pillCount = 0
             for (stage in eval.stages) {
                 for (entry in stage.leagues) {
                     val formatted = PvpRankingEngine.formatPvpNickname(
@@ -1574,35 +1682,60 @@ class MainActivity : AppCompatActivity() {
                         legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
                         rankDigits = prefs.pvpRankDigits
                     )
-                    val isGreat = entry.league == "G"
-                    val pill = TextView(this).apply {
-                        text = "$formatted (#${entry.rank})"
-                        setTextColor(Color.parseColor(if (isGreat) "#E0F2FE" else "#FEF3C7"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        typeface = Typeface.MONOSPACE
-                        setPadding(dp(9), dp(6), dp(9), dp(6))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(Color.parseColor(if (isGreat) "#1E3A8A" else "#78350F"))
-                            setStroke(dp(1), Color.parseColor(if (isGreat) "#38BDF8" else "#FBBF24"))
-                        }
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = dp(6) }
-                        setOnClickListener {
-                            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("PokeScale PvP Nickname", formatted))
-                            Toast.makeText(this@MainActivity, "Copied $formatted", Toast.LENGTH_SHORT).show()
-                        }
+                    val optKey = "pvp:${stage.species.name}:${entry.league}"
+                    if (manualSelectedOptionKey == optKey) {
+                        resolvedPvpNick = formatted
                     }
-                    manualPvpStripRow.addView(pill)
+                    val isGreat = entry.league == "G"
+                    manualLeftPvpCol.addView(
+                        buildManualOptionBtn(
+                            label = "$formatted (#${entry.rank})",
+                            optKey = optKey,
+                            targetNick = formatted,
+                            bgHex = if (isGreat) "#1E3A8A" else "#78350F",
+                            strokeHex = if (isGreat) "#38BDF8" else "#FBBF24",
+                            textHex = if (isGreat) "#E0F2FE" else "#FEF3C7"
+                        )
+                    )
                     pillCount++
                 }
             }
-            manualPvpStripScroll.visibility = if (pillCount > 0) View.VISIBLE else View.GONE
+        }
+        if (pillCount == 0) {
+            manualLeftPvpCol.addView(
+                TextView(this).apply {
+                    text = "No Great/Ultra"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                }
+            )
+        }
+
+        val activeNick = when (manualSelectedOptionKey) {
+            "ivs-only" -> ivsOnlyNick
+            "xl-size" -> xlSizeNick.ifEmpty { defaultNick }
+            else -> resolvedPvpNick ?: defaultNick
+        }
+        manualCurrentNickname = activeNick
+        tvManualNickname.text = activeNick
+
+        val showScore = ShowcaseEngine.shouldShowShowcaseScore(
+            manualSizeClass,
+            manualSelectedOptionKey == "xl-size"
+        )
+        if (showScore) {
+            tvManualScore.text = String.format(Locale.US, "%,d pts", score.totalScore)
+            tvManualBreakdown.text =
+                "H ${score.heightPoints} · W ${score.weightPoints} · IV ${score.ivPoints} · XXL +${score.xxlBonus} (Range ${score.minScore}–${score.maxScore})"
         } else {
-            manualPvpStripScroll.visibility = View.GONE
+            tvManualScore.text = "IVs $atk/$def/$hp"
+            tvManualBreakdown.text = if (manualSizeClass == "XL") {
+                "XL omits sizing by default · Tap 'XL: $xlSizeNick' on right to show & include XL score"
+            } else {
+                "$manualSizeClass · Sizing & Showcase score omitted"
+            }
         }
     }
 
@@ -1739,7 +1872,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.13"
+            val vName = pkgInfo.versionName ?: "1.2.14"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1747,7 +1880,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.13" to 0L
+            "1.2.14" to 0L
         }
     }
 
@@ -1760,7 +1893,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.13"
+            val vName = pkgInfo.versionName ?: "1.2.14"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1781,7 +1914,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.13"
+            "v1.2.14"
         }
     }
 

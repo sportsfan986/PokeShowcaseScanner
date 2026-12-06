@@ -417,6 +417,29 @@ object ShowcaseEngine {
         }
     }
 
+    fun shouldPrependSizeInfo(sizeClass: String, forceIncludeXlSize: Boolean = false): Boolean {
+        if (sizeClass.equals("XXL", ignoreCase = true) || sizeClass.equals("XXS", ignoreCase = true)) {
+            return true
+        }
+        if (sizeClass.equals("XL", ignoreCase = true) && forceIncludeXlSize) {
+            return true
+        }
+        return false
+    }
+
+    fun shouldShowShowcaseScore(sizeClass: String, includeXlScore: Boolean = false): Boolean {
+        if (sizeClass.equals("Normal", ignoreCase = true) || sizeClass.equals("XS", ignoreCase = true)) {
+            return false
+        }
+        if (sizeClass.equals("XXL", ignoreCase = true) || sizeClass.equals("XXS", ignoreCase = true)) {
+            return true
+        }
+        if (sizeClass.equals("XL", ignoreCase = true)) {
+            return includeXlScore
+        }
+        return false
+    }
+
     fun formatShowcaseNickname(
         speciesName: String,
         sizeClass: String,
@@ -425,15 +448,22 @@ object ShowcaseEngine {
         ivAttack: Int = 10,
         ivDefense: Int = 10,
         ivHp: Int = 10,
-        includeHexIvs: Boolean = false
+        includeHexIvs: Boolean = false,
+        forceIncludeSize: Boolean = false,
+        ivsOnly: Boolean = false
     ): String {
         val maxLen = config.maxLength.coerceIn(4, 20)
-        val symbolPart = config.symbolFor(sizeClass).take(maxLen)
+        val includeSize = !ivsOnly && shouldPrependSizeInfo(sizeClass, forceIncludeSize)
+        val symbolPart = if (includeSize) config.symbolFor(sizeClass).take(maxLen) else ""
         val clamped = totalScore.coerceIn(0, 99999)
-        val scorePart = if (config.scoreDigits > 0) {
-            clamped.toString().padStart(config.scoreDigits, '0')
+        val scorePart = if (includeSize) {
+            if (config.scoreDigits > 0) {
+                clamped.toString().padStart(config.scoreDigits, '0')
+            } else {
+                clamped.toString()
+            }
         } else {
-            clamped.toString()
+            ""
         }
         val sep = config.separator
         val ivPart = if (includeHexIvs && config.appendHexIvs) {

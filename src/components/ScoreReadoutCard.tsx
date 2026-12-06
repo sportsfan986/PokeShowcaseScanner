@@ -7,7 +7,8 @@ import type {
   ScanInput,
   ScoreBreakdown,
 } from '../types/showcase';
-import { PvpLeagueCard } from './PvpLeagueCard';
+import { shouldShowShowcaseScore } from '../utils/showcase';
+import { PvpLeagueCard, type SelectedNamingOptionMode } from './PvpLeagueCard';
 
 interface ScoreReadoutCardProps {
   input: ScanInput;
@@ -16,6 +17,13 @@ interface ScoreReadoutCardProps {
   namingConfig: NamingConfig;
   speciesCatalog: PokemonSpecies[];
   isValid: boolean;
+  ivKnown?: boolean;
+  selectedOverride?: FormattedNickname | null;
+  selectedMode?: SelectedNamingOptionMode;
+  onSelectOverride?: (
+    override: FormattedNickname | null,
+    mode: SelectedNamingOptionMode
+  ) => void;
   onUpdateInput: (next: ScanInput) => void;
   onSaveToBox: () => void;
   onOpenFormatConfig: () => void;
@@ -28,6 +36,10 @@ export function ScoreReadoutCard({
   namingConfig,
   speciesCatalog,
   isValid,
+  ivKnown = true,
+  selectedOverride = null,
+  selectedMode = 'default',
+  onSelectOverride,
   onUpdateInput,
   onSaveToBox,
   onOpenFormatConfig,
@@ -35,18 +47,24 @@ export function ScoreReadoutCard({
   const [copied, setCopied] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
+  const displayedNickname = selectedOverride ?? nickname;
+  const showShowcaseScore = shouldShowShowcaseScore(
+    input.sizeClass,
+    selectedMode === 'xl-size'
+  );
+
   useEffect(() => {
     setCopied(false);
     setJustSaved(false);
-  }, [nickname.text, score.totalScore]);
+  }, [displayedNickname.text, score.totalScore, input.sizeClass]);
 
   async function handleCopy() {
-    if (!nickname.text) return;
+    if (!displayedNickname.text) return;
     try {
-      await navigator.clipboard.writeText(nickname.text);
+      await navigator.clipboard.writeText(displayedNickname.text);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = nickname.text;
+      textarea.value = displayedNickname.text;
       textarea.style.position = 'fixed';
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
@@ -72,7 +90,10 @@ export function ScoreReadoutCard({
   const ivPct = (score.ivPoints / totalForBar) * 100;
   const xxlPct = (score.xxlBonus / totalForBar) * 100;
 
-  const emptySlotsCount = Math.max(0, nickname.maxLength - nickname.slots.length);
+  const emptySlotsCount = Math.max(
+    0,
+    displayedNickname.maxLength - displayedNickname.slots.length
+  );
 
   const tierTone =
     score.tier === 'Outlier Giant'
@@ -106,151 +127,197 @@ export function ScoreReadoutCard({
       aria-label="Showcase Score and Pasteable Nickname"
       className="flex-1 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between gap-6"
     >
-      {/* Top: Focal Showcase Score */}
+      {/* Top: Focal Showcase Score (shown ONLY for XXL, XXS, or XL when XL Size is selected; NEVER for Normal or XS) */}
       <div className="flex flex-col gap-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold text-slate-500">
-              Estimated Showcase Score
-            </p>
-            <div className="flex items-baseline gap-3 mt-1">
-              <span
-                data-testid="showcase-total-score"
-                className="text-5xl font-mono font-bold tracking-tight text-slate-900 tabular-nums"
-              >
-                {score.totalScore.toLocaleString()}
-              </span>
-              <span className="text-sm font-medium text-slate-500">pts</span>
+        {showShowcaseScore ? (
+          <>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-500">
+                  Estimated Showcase Score
+                </p>
+                <div className="flex items-baseline gap-3 mt-1">
+                  <span
+                    data-testid="showcase-total-score"
+                    className="text-5xl font-mono font-bold tracking-tight text-slate-900 tabular-nums"
+                  >
+                    {score.totalScore.toLocaleString()}
+                  </span>
+                  <span className="text-sm font-medium text-slate-500">pts</span>
+                </div>
+                {score.minScore !== score.maxScore && (
+                  <p
+                    data-testid="showcase-score-range"
+                    className="text-xs font-mono text-slate-500 tabular-nums mt-1.5"
+                  >
+                    Rounding range: {score.minScore.toLocaleString()}–
+                    {score.maxScore.toLocaleString()} pts · XXL cap{' '}
+                    {score.effectiveXxlMaxRatio.toFixed(2)}×
+                  </p>
+                )}
+              </div>
+
+              <div className={`flex items-center gap-1.5 text-xs font-semibold ${tierTone} pt-1`}>
+                {score.totalScore >= 1075 ? (
+                  <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{score.tier}</span>
+              </div>
             </div>
-            {score.minScore !== score.maxScore && (
-              <p
-                data-testid="showcase-score-range"
-                className="text-xs font-mono text-slate-500 tabular-nums mt-1.5"
-              >
-                Rounding range: {score.minScore.toLocaleString()}–{score.maxScore.toLocaleString()}{' '}
-                pts · XXL cap {score.effectiveXxlMaxRatio.toFixed(2)}×
-              </p>
-            )}
-          </div>
 
-          <div className={`flex items-center gap-1.5 text-xs font-semibold ${tierTone} pt-1`}>
-            {score.totalScore >= 1075 ? (
-              <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
-            )}
-            <span>{score.tier}</span>
-          </div>
-        </div>
+            {/* Clean metadata line (zero pills) */}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+              <span className="font-semibold text-slate-900">
+                {input.speciesName.trim() || 'Unnamed Pokémon'}
+              </span>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <span className={input.sizeClass === 'XXL' ? 'font-semibold text-amber-700' : ''}>
+                {input.sizeClass}
+              </span>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <span className="font-mono tabular-nums">{score.heightRatio.toFixed(2)}× height</span>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <span className="font-mono tabular-nums">
+                {score.ivPercent}% IV ({score.ivTotal}/45)
+              </span>
+            </div>
 
-        {/* Clean metadata line (zero pills) */}
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
-          <span className="font-semibold text-slate-900">
-            {input.speciesName.trim() || 'Unnamed Pokémon'}
-          </span>
-          <span aria-hidden="true" className="text-slate-300">·</span>
-          <span className={input.sizeClass === 'XXL' ? 'font-semibold text-amber-700' : ''}>
-            {input.sizeClass}
-          </span>
-          <span aria-hidden="true" className="text-slate-300">·</span>
-          <span className="font-mono tabular-nums">{score.heightRatio.toFixed(2)}× height</span>
-          <span aria-hidden="true" className="text-slate-300">·</span>
-          <span className="font-mono tabular-nums">
-            {score.ivPercent}% IV ({score.ivTotal}/45)
-          </span>
-        </div>
-
-        {/* Stacked Contribution Bar */}
-        <div className="flex flex-col gap-2.5">
-          <div
-            aria-label="Score contribution breakdown bar"
-            className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden flex"
-          >
-            <div
-              className="h-full bg-blue-600 transition-all duration-200"
-              style={{ width: `${heightPct}%` }}
-            />
-            <div
-              className="h-full bg-sky-400 transition-all duration-200"
-              style={{ width: `${weightPct}%` }}
-            />
-            <div
-              className="h-full bg-emerald-500 transition-all duration-200"
-              style={{ width: `${ivPct}%` }}
-            />
-            {score.xxlBonus > 0 && (
+            {/* Stacked Contribution Bar */}
+            <div className="flex flex-col gap-2.5">
               <div
-                className="h-full bg-amber-500 transition-all duration-200"
-                style={{ width: `${xxlPct}%` }}
-              />
-            )}
-          </div>
-
-          <div className="grid grid-cols-4 gap-2 pt-1">
-            <div>
-              <span className="block text-[11px] font-medium text-slate-500">Height</span>
-              <span className="block text-sm font-mono font-semibold text-slate-900 tabular-nums">
-                {score.heightPoints}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[11px] font-medium text-slate-500">Weight</span>
-              <span className="block text-sm font-mono font-semibold text-slate-900 tabular-nums">
-                {score.weightPoints}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[11px] font-medium text-slate-500">IVs</span>
-              <span className="block text-sm font-mono font-semibold text-slate-900 tabular-nums">
-                {score.ivPoints}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[11px] font-medium text-slate-500">XXL Bonus</span>
-              <span
-                className={`block text-sm font-mono font-semibold tabular-nums ${
-                  score.xxlBonus > 0 ? 'text-amber-700' : 'text-slate-400'
-                }`}
+                aria-label="Score contribution breakdown bar"
+                className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden flex"
               >
-                +{score.xxlBonus}
+                <div
+                  className="h-full bg-blue-600 transition-all duration-200"
+                  style={{ width: `${heightPct}%` }}
+                />
+                <div
+                  className="h-full bg-sky-400 transition-all duration-200"
+                  style={{ width: `${weightPct}%` }}
+                />
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-200"
+                  style={{ width: `${ivPct}%` }}
+                />
+                {score.xxlBonus > 0 && (
+                  <div
+                    className="h-full bg-amber-500 transition-all duration-200"
+                    style={{ width: `${xxlPct}%` }}
+                  />
+                )}
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 pt-1">
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500">Height</span>
+                  <span className="block text-sm font-mono font-semibold text-slate-900 tabular-nums">
+                    {score.heightPoints}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500">Weight</span>
+                  <span className="block text-sm font-mono font-semibold text-slate-900 tabular-nums">
+                    {score.weightPoints}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500">IVs</span>
+                  <span className="block text-sm font-mono font-semibold text-slate-900 tabular-nums">
+                    {score.ivPoints}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500">XXL Bonus</span>
+                  <span
+                    className={`block text-sm font-mono font-semibold tabular-nums ${
+                      score.xxlBonus > 0 ? 'text-amber-700' : 'text-slate-400'
+                    }`}
+                  >
+                    +{score.xxlBonus}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Showcase Benchmark Spectrum */}
+            <div className="pt-2 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Showcase Benchmark</span>
+                <span className="font-mono tabular-nums">
+                  Typical XXL: 900–1,100 · Std Cap: 1,178
+                </span>
+              </div>
+              <div className="relative h-2 rounded-full bg-slate-100">
+                <div
+                  aria-hidden="true"
+                  className="absolute top-0 bottom-0 bg-amber-200/80 rounded-full"
+                  style={{ left: `${typicalStartPct}%`, width: `${typicalWidthPct}%` }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-slate-400"
+                  style={{ left: `${maxStdPct}%` }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-white shadow-xs transition-all duration-150"
+                  style={{ left: `${spectrumPct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
+                <span>0</span>
+                <span>500</span>
+                <span>1,000</span>
+                <span>1,400+</span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div data-testid="non-showcase-iv-summary" className="flex flex-col gap-2">
+            <p className="text-xs font-semibold text-slate-500">
+              {input.sizeClass === 'XL'
+                ? 'XL Size · Sizing Omitted by Default'
+                : `${input.sizeClass} Size · IV & League Appraisal`}
+            </p>
+            <div className="flex items-baseline gap-3">
+              <span className="text-4xl font-mono font-bold tracking-tight text-slate-900 tabular-nums">
+                {score.ivPercent}% IV
+              </span>
+              <span className="text-sm font-mono font-semibold text-slate-500 tabular-nums">
+                ({input.ivAttack}/{input.ivDefense}/{input.ivHp})
               </span>
             </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+              <span className="font-semibold text-slate-900">
+                {input.speciesName.trim() || 'Unnamed Pokémon'}
+              </span>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <span>{input.sizeClass}</span>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <span className="font-mono tabular-nums">
+                {input.height.toFixed(2)} m · {input.weight.toFixed(2)} kg
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              {input.sizeClass === 'XL'
+                ? 'Sizing is only prepended automatically for XXL & XXS. Select "XL Size" below IVs Only if you want to show and include XL size score.'
+                : `Showcase score and size prefixes are hidden for ${input.sizeClass} Pokémon.`}
+            </p>
           </div>
-        </div>
-
-        {/* Showcase Benchmark Spectrum */}
-        <div className="pt-2 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>Showcase Benchmark</span>
-            <span className="font-mono tabular-nums">Typical XXL: 900–1,100 · Std Cap: 1,178</span>
-          </div>
-          <div className="relative h-2 rounded-full bg-slate-100">
-            {/* Highlighted Typical XXL Band (900 - 1100) */}
-            <div
-              aria-hidden="true"
-              className="absolute top-0 bottom-0 bg-amber-200/80 rounded-full"
-              style={{ left: `${typicalStartPct}%`, width: `${typicalWidthPct}%` }}
-            />
-            {/* Standard XXL Max tick (1178) */}
-            <span
-              aria-hidden="true"
-              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-slate-400"
-              style={{ left: `${maxStdPct}%` }}
-            />
-            {/* Current score needle */}
-            <span
-              aria-hidden="true"
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-white shadow-xs transition-all duration-150"
-              style={{ left: `${spectrumPct}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
-            <span>0</span>
-            <span>500</span>
-            <span>1,000</span>
-            <span>1,400+</span>
-          </div>
-        </div>
+        )}
       </div>
 
       <hr className="border-slate-200/80" />
@@ -263,7 +330,7 @@ export function ScoreReadoutCard({
             data-testid="nickname-length-indicator"
             className="text-xs font-mono text-slate-500 tabular-nums"
           >
-            {nickname.length} / {nickname.maxLength} chars
+            {displayedNickname.length} / {displayedNickname.maxLength} chars
           </span>
         </div>
 
@@ -272,12 +339,12 @@ export function ScoreReadoutCard({
             data-testid="pasteable-nickname"
             className="text-2xl sm:text-[26px] font-mono font-bold tracking-wider select-all truncate"
           >
-            {nickname.text || '—'}
+            {displayedNickname.text || '—'}
           </code>
           <button
             type="button"
             onClick={handleCopy}
-            aria-label={`Copy ${nickname.text}`}
+            aria-label={`Copy ${displayedNickname.text}`}
             className="p-2 min-h-[40px] min-w-[40px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 transition-colors flex items-center justify-center shrink-0"
           >
             {copied ? (
@@ -294,10 +361,10 @@ export function ScoreReadoutCard({
             aria-label="Character slot breakdown"
             className="grid gap-1"
             style={{
-              gridTemplateColumns: `repeat(${nickname.maxLength}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${displayedNickname.maxLength}, minmax(0, 1fr))`,
             }}
           >
-            {nickname.slots.map((slot, idx) => {
+            {displayedNickname.slots.map((slot, idx) => {
               const slotStyle =
                 slot.kind === 'symbol'
                   ? 'bg-amber-50 border-amber-300 text-amber-900'
@@ -327,15 +394,17 @@ export function ScoreReadoutCard({
 
           <div className="flex items-center justify-between text-[11px] text-slate-500">
             <span>
-              Symbol ({nickname.symbolPart.length}) · Score ({nickname.scorePart.length}) · Name (
-              {nickname.namePart.length})
-              {nickname.ivPart.length > 0
-                ? ` · ${nickname.ivPart === '4*' ? '4* IVs' : 'Hex IVs'} (${nickname.ivPart.length})`
-                : ''}
+              {selectedMode === 'pvp'
+                ? `PvP League Format (${displayedNickname.length} chars)`
+                : `Symbol (${displayedNickname.symbolPart.length}) · Score (${displayedNickname.scorePart.length}) · Name (${displayedNickname.namePart.length})${
+                    displayedNickname.ivPart.length > 0
+                      ? ` · ${displayedNickname.ivPart === '4*' ? '4* IVs' : 'Hex IVs'} (${displayedNickname.ivPart.length})`
+                      : ''
+                  }`}
             </span>
-            {nickname.isTruncated && (
+            {displayedNickname.isTruncated && (
               <span className="text-slate-600 font-medium">
-                Abbreviated to fit {nickname.maxLength}-char limit
+                Abbreviated to fit {displayedNickname.maxLength}-char limit
               </span>
             )}
           </div>
@@ -387,12 +456,15 @@ export function ScoreReadoutCard({
             )}
           </button>
         </div>
-        {/* Concept B: Per-Evolution Great & Ultra League 1-Tap Copy Strip + Expandable Stats Drawer */}
+
+        {/* Two-Column Great & Ultra League + IVs Only / Conditional XL Size Options */}
         <PvpLeagueCard
           input={input}
           score={score}
           speciesCatalog={speciesCatalog}
           namingConfig={namingConfig}
+          ivKnown={ivKnown}
+          onSelectNicknameOverride={onSelectOverride}
           onUpdateInput={onUpdateInput}
           variant="panel"
         />
@@ -404,7 +476,7 @@ export function ScoreReadoutCard({
           Convention:{' '}
           <strong className="font-mono text-slate-700">{patternSummary}</strong> · PvP{' '}
           <strong className="font-mono text-blue-700">
-            {(namingConfig.pvpNaming?.greatPrefix || 'G')}#Name
+            {namingConfig.pvpNaming?.greatPrefix || 'G'}#Name
             {namingConfig.pvpNaming?.dualMoveSymbol ?? '2'}
             {namingConfig.pvpNaming?.legacyMoveSymbol ?? '+'}
           </strong>{' '}

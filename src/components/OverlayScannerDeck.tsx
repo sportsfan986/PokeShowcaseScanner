@@ -19,7 +19,7 @@ import {
 import { useFloatingOverlayHud, type HudDisplayData } from '../hooks/useFloatingOverlayHud';
 import type { NamingConfig } from '../types/showcase';
 import type { ScrollQueueEntry } from '../utils/scanLinker';
-import { formatShowcaseNickname } from '../utils/showcase';
+import { formatShowcaseNickname, shouldShowShowcaseScore } from '../utils/showcase';
 
 interface OverlayScannerDeckProps {
   scrollQueue: ScrollQueueEntry[];
@@ -178,9 +178,11 @@ export function OverlayScannerDeck({
         <code className="font-mono text-2xl font-bold tracking-wider text-white truncate">
           {currentHudData.nickname || '—'}
         </code>
-        <span className="font-mono text-lg font-bold text-amber-400 tabular-nums shrink-0">
-          {currentHudData.totalScore.toLocaleString()} pts
-        </span>
+        {currentHudData.showScore && (
+          <span className="font-mono text-lg font-bold text-amber-400 tabular-nums shrink-0">
+            {currentHudData.totalScore.toLocaleString()} pts
+          </span>
+        )}
       </div>
 
       <div className="text-xs text-slate-300 font-mono tabular-nums truncate">
@@ -477,18 +479,22 @@ export function OverlayScannerDeck({
                         <code className="font-mono text-sm font-bold text-slate-900 truncate">
                           {formatted.text}
                         </code>
-                        <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums shrink-0">
-                          {entry.score.totalScore.toLocaleString()} pts
-                        </span>
+                        {shouldShowShowcaseScore(entry.input.sizeClass, false) && (
+                          <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums shrink-0">
+                            {entry.score.totalScore.toLocaleString()} pts
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
-                        {entry.input.speciesName} · {entry.input.height.toFixed(2)}m ·{' '}
+                        {entry.input.speciesName} ({entry.input.sizeClass}) · {entry.input.height.toFixed(2)}m ·{' '}
                         {entry.input.weight.toFixed(2)}kg ·{' '}
                         {entry.ivStatus === 'linked'
                           ? `IVs ${entry.input.ivAttack}/${entry.input.ivDefense}/${entry.input.ivHp} (Linked)`
-                          : `Est. IVs (${entry.score.totalScore - entry.score.ivPoints}–${
+                          : shouldShowShowcaseScore(entry.input.sizeClass, false)
+                          ? `Est. IVs (${entry.score.totalScore - entry.score.ivPoints}–${
                               entry.score.totalScore - entry.score.ivPoints + 50
-                            })`}
+                            })`
+                          : 'Est. IVs'}
                       </p>
                     </div>
                   </button>
