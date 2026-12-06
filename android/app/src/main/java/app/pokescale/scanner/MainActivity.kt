@@ -97,9 +97,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvManualNickname: TextView
     private lateinit var tvManualScore: TextView
     private lateinit var tvManualBreakdown: TextView
-    private lateinit var manualTwoColRow: LinearLayout
-    private lateinit var manualLeftPvpCol: LinearLayout
-    private lateinit var manualRightIvCol: LinearLayout
+    private lateinit var manualThreeColRow: LinearLayout
+    private lateinit var manualGreatCol: LinearLayout
+    private lateinit var manualUltraCol: LinearLayout
+    private lateinit var manualIvCol: LinearLayout
     private lateinit var tvManualSpeciesMeta: TextView
     private lateinit var acManualSpeciesView: AutoCompleteTextView
     private lateinit var manualFormOverrideContainer: HorizontalScrollView
@@ -911,19 +912,26 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(6), 0, dp(10))
         }
-        manualLeftPvpCol = LinearLayout(this).apply {
+        manualGreatCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(5)
+                marginEnd = dp(3)
             }
         }
-        manualRightIvCol = LinearLayout(this).apply {
+        manualUltraCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(5)
+                marginStart = dp(3)
+                marginEnd = dp(3)
             }
         }
-        manualTwoColRow = LinearLayout(this).apply {
+        manualIvCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(3)
+            }
+        }
+        manualThreeColRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -931,8 +939,9 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 bottomMargin = dp(10)
             }
-            addView(manualLeftPvpCol)
-            addView(manualRightIvCol)
+            addView(manualGreatCol)
+            addView(manualUltraCol)
+            addView(manualIvCol)
         }
         val btnCopyManual = createActionButton("Copy Active Nickname", "#2563EB") {
             if (manualCurrentNickname.isNotEmpty()) {
@@ -943,7 +952,7 @@ class MainActivity : AppCompatActivity() {
         }
         resultCard.addView(resultTopRow)
         resultCard.addView(tvManualBreakdown)
-        resultCard.addView(manualTwoColRow)
+        resultCard.addView(manualThreeColRow)
         resultCard.addView(btnCopyManual)
         wrapper.addView(resultCard)
 
@@ -1580,8 +1589,19 @@ class MainActivity : AppCompatActivity() {
             ""
         }
 
+        fun buildManualColHeader(title: String, colorHex: String): TextView =
+            TextView(this).apply {
+                text = title
+                setTextColor(Color.parseColor(colorHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                setPadding(dp(2), 0, dp(2), dp(3))
+            }
+
         fun buildManualOptionBtn(
-            label: String,
+            topLabel: String,
+            subLabel: String,
             optKey: String,
             targetNick: String,
             bgHex: String,
@@ -1590,12 +1610,15 @@ class MainActivity : AppCompatActivity() {
         ): TextView {
             val isSelected = manualSelectedOptionKey == optKey
             return TextView(this).apply {
-                text = if (isSelected) "$label ✓" else label
+                val header = if (isSelected) "$topLabel ✓" else topLabel
+                text = "$header\n$subLabel"
                 setTextColor(Color.parseColor(if (isSelected) "#ECFDF5" else textHex))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 typeface = Typeface.MONOSPACE
-                maxLines = 1
-                setPadding(dp(8), dp(7), dp(8), dp(7))
+                maxLines = 2
+                minHeight = dp(40)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6), dp(5), dp(6), dp(5))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(8).toFloat()
                     setColor(Color.parseColor(if (isSelected) "#059669" else bgHex))
@@ -1615,13 +1638,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Populate Two-Column Layout: Left = Great & Ultra League | Right = IVs Only + Conditional XL/XXL/XXS Size
-        manualLeftPvpCol.removeAllViews()
-        manualRightIvCol.removeAllViews()
+        // Populate Three-Column Layout: Col 1 = Great | Col 2 = Ultra | Col 3 = IVs (+ Conditional Size)
+        manualGreatCol.removeAllViews()
+        manualUltraCol.removeAllViews()
+        manualIvCol.removeAllViews()
 
-        manualRightIvCol.addView(
+        manualGreatCol.addView(buildManualColHeader("Great", "#7DD3FC"))
+        manualUltraCol.addView(buildManualColHeader("Ultra", "#FCD34D"))
+        manualIvCol.addView(buildManualColHeader("IVs", "#CBD5E1"))
+
+        manualIvCol.addView(
             buildManualOptionBtn(
-                label = "IVs: $ivsOnlyNick",
+                topLabel = "IVs Only",
+                subLabel = ivsOnlyNick,
                 optKey = "ivs-only",
                 targetNick = ivsOnlyNick,
                 bgHex = "#1E293B",
@@ -1630,9 +1659,10 @@ class MainActivity : AppCompatActivity() {
             )
         )
         if (manualSizeClass == "XL" && xlSizeNick.isNotEmpty()) {
-            manualRightIvCol.addView(
+            manualIvCol.addView(
                 buildManualOptionBtn(
-                    label = "XL: $xlSizeNick",
+                    topLabel = "XL Size",
+                    subLabel = xlSizeNick,
                     optKey = "xl-size",
                     targetNick = xlSizeNick,
                     bgHex = "#78350F",
@@ -1641,9 +1671,10 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         } else if (manualSizeClass == "XXL" || manualSizeClass == "XXS") {
-            manualRightIvCol.addView(
+            manualIvCol.addView(
                 buildManualOptionBtn(
-                    label = "$manualSizeClass: $defaultNick",
+                    topLabel = "$manualSizeClass Size",
+                    subLabel = defaultNick,
                     optKey = "default",
                     targetNick = defaultNick,
                     bgHex = "#0F172A",
@@ -1654,7 +1685,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         var resolvedPvpNick: String? = null
-        var pillCount = 0
+        var greatCount = 0
+        var ultraCount = 0
         if (sp != null) {
             val eval = PvpRankingEngine.evaluatePvpStages(
                 species = sp,
@@ -1665,6 +1697,9 @@ class MainActivity : AppCompatActivity() {
                 observedCp = null
             )
             for (stage in eval.stages) {
+                val shortName = stage.species.baseSpeciesName.let {
+                    if (it.length > 5) it.take(4) else it
+                }
                 for (entry in stage.leagues) {
                     val formatted = PvpRankingEngine.formatPvpNickname(
                         speciesName = stage.species.name,
@@ -1687,9 +1722,12 @@ class MainActivity : AppCompatActivity() {
                         resolvedPvpNick = formatted
                     }
                     val isGreat = entry.league == "G"
-                    manualLeftPvpCol.addView(
+                    val leagueTag = if (isGreat) prefs.pvpGreatPrefix else prefs.pvpUltraPrefix
+                    val targetCol = if (isGreat) manualGreatCol else manualUltraCol
+                    targetCol.addView(
                         buildManualOptionBtn(
-                            label = "$formatted (#${entry.rank})",
+                            topLabel = "$leagueTag#${entry.rank} $shortName",
+                            subLabel = formatted,
                             optKey = optKey,
                             targetNick = formatted,
                             bgHex = if (isGreat) "#1E3A8A" else "#78350F",
@@ -1697,16 +1735,27 @@ class MainActivity : AppCompatActivity() {
                             textHex = if (isGreat) "#E0F2FE" else "#FEF3C7"
                         )
                     )
-                    pillCount++
+                    if (isGreat) greatCount++ else ultraCount++
                 }
             }
         }
-        if (pillCount == 0) {
-            manualLeftPvpCol.addView(
+        if (greatCount == 0) {
+            manualGreatCol.addView(
                 TextView(this).apply {
-                    text = "No Great/Ultra"
+                    text = "—"
                     setTextColor(Color.parseColor("#94A3B8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                }
+            )
+        }
+        if (ultraCount == 0) {
+            manualUltraCol.addView(
+                TextView(this).apply {
+                    text = "Max ≤1500"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                     typeface = Typeface.MONOSPACE
                     setPadding(dp(4), dp(6), dp(4), dp(6))
                 }
@@ -1732,7 +1781,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvManualScore.text = "IVs $atk/$def/$hp"
             tvManualBreakdown.text = if (manualSizeClass == "XL") {
-                "XL omits sizing by default · Tap 'XL: $xlSizeNick' on right to show & include XL score"
+                "XL omits sizing by default · Tap 'XL Size' in IVs column to show & include XL score"
             } else {
                 "$manualSizeClass · Sizing & Showcase score omitted"
             }
@@ -1872,7 +1921,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.14"
+            val vName = pkgInfo.versionName ?: "1.2.15"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1880,7 +1929,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.14" to 0L
+            "1.2.15" to 0L
         }
     }
 
@@ -1893,7 +1942,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.14"
+            val vName = pkgInfo.versionName ?: "1.2.15"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -1914,7 +1963,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.14"
+            "v1.2.15"
         }
     }
 

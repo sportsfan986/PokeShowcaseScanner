@@ -733,7 +733,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.14"'));
+  assert.ok(appGradle.includes('versionName = "1.2.15"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
@@ -809,7 +809,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.14'));
+  assert.ok(workflow.includes('v1.2.15'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -850,15 +850,19 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('pvpDefaultXxlCombo'));
   assert.ok(mainActivityKt.includes('buildPvpNamingCard'));
   assert.ok(mainActivityKt.includes('tvPvpNamingPreview'));
-  assert.ok(mainActivityKt.includes('manualTwoColRow'));
-  assert.ok(mainActivityKt.includes('manualLeftPvpCol'));
-  assert.ok(mainActivityKt.includes('manualRightIvCol'));
+  assert.ok(mainActivityKt.includes('manualThreeColRow'));
+  assert.ok(mainActivityKt.includes('manualGreatCol'));
+  assert.ok(mainActivityKt.includes('manualUltraCol'));
+  assert.ok(mainActivityKt.includes('manualIvCol'));
+  assert.ok(!mainActivityKt.includes('manualTwoColRow'));
   assert.ok(overlayKt.includes('#B80D1321'));
   assert.ok(overlayKt.includes('btnStatsToggle'));
   assert.ok(overlayKt.includes('pvpDrawerContainer'));
-  assert.ok(overlayKt.includes('pvpTwoColumnRow'));
-  assert.ok(overlayKt.includes('pvpLeftColumn'));
-  assert.ok(overlayKt.includes('pvpRightColumn'));
+  assert.ok(overlayKt.includes('pvpThreeColumnRow'));
+  assert.ok(overlayKt.includes('pvpGreatColumn'));
+  assert.ok(overlayKt.includes('pvpUltraColumn'));
+  assert.ok(overlayKt.includes('pvpIvColumn'));
+  assert.ok(!overlayKt.includes('pvpTwoColumnRow'));
   assert.ok(overlayKt.includes('SelectedHudOption'));
   assert.ok(overlayKt.includes('selectManualOptionAndCopy'));
   assert.ok(overlayKt.includes('lastAutoCopiedDefaultNickname'));

@@ -125,7 +125,7 @@ export function ScoreReadoutCard({
   return (
     <aside
       aria-label="Showcase Score and Pasteable Nickname"
-      className="flex-1 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col justify-between gap-6"
+      className="flex-1 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-5 sm:gap-6"
     >
       {/* Top: Focal Showcase Score (shown ONLY for XXL, XXS, or XL when XL Size is selected; NEVER for Normal or XS) */}
       <div className="flex flex-col gap-5">

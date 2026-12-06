@@ -127,9 +127,10 @@ class PokeScaleOverlayService : Service() {
     private var tvScore: TextView? = null
     private var tvMeta: TextView? = null
     private var btnFormOverride: TextView? = null
-    private var pvpTwoColumnRow: LinearLayout? = null
-    private var pvpLeftColumn: LinearLayout? = null
-    private var pvpRightColumn: LinearLayout? = null
+    private var pvpThreeColumnRow: LinearLayout? = null
+    private var pvpGreatColumn: LinearLayout? = null
+    private var pvpUltraColumn: LinearLayout? = null
+    private var pvpIvColumn: LinearLayout? = null
     private var pvpDrawerContainer: LinearLayout? = null
     private var btnToggleDualMove: TextView? = null
     private var btnToggleLegacyMove: TextView? = null
@@ -385,7 +386,7 @@ class PokeScaleOverlayService : Service() {
                         tvScore?.text = "—"
                         tvMeta?.text = "New weight detected · Reading fresh stats…"
                         btnFormOverride?.visibility = View.GONE
-                        pvpTwoColumnRow?.visibility = View.GONE
+                        pvpThreeColumnRow?.visibility = View.GONE
                         pvpDrawerContainer?.visibility = View.GONE
                     }
                 }
@@ -591,7 +592,7 @@ class PokeScaleOverlayService : Service() {
         // Semi-transparent Concept B floating glass HUD (~72% opacity so Pokémon GO stays visible underneath)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(9), dp(10), dp(9), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(18).toFloat()
@@ -710,20 +711,27 @@ class PokeScaleOverlayService : Service() {
             }
         }
 
-        // Two-Column Options Grid: Left = Great & Ultra League | Right = IVs Only + Conditional XL/XXL/XXS Size
-        val leftCol = LinearLayout(this).apply {
+        // Three-Column Options Grid: Col 1 = Great League | Col 2 = Ultra League | Col 3 = IVs (+ Conditional Size)
+        val greatCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(4)
+                marginEnd = dp(3)
             }
         }
-        val rightCol = LinearLayout(this).apply {
+        val ultraCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(4)
+                marginStart = dp(3)
+                marginEnd = dp(3)
             }
         }
-        val twoColRow = LinearLayout(this).apply {
+        val ivCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(3)
+            }
+        }
+        val threeColRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -732,8 +740,9 @@ class PokeScaleOverlayService : Service() {
             ).apply {
                 bottomMargin = dp(6)
             }
-            addView(leftCol)
-            addView(rightCol)
+            addView(greatCol)
+            addView(ultraCol)
+            addView(ivCol)
         }
 
         // Concept B Expandable Semi-Transparent Stats & Move Flags Drawer
@@ -861,12 +870,16 @@ class PokeScaleOverlayService : Service() {
         root.addView(mainRow)
         root.addView(metaView)
         root.addView(formOverrideBtn)
-        root.addView(twoColRow)
+        root.addView(threeColRow)
         root.addView(drawerContainer)
         root.addView(actionRow)
 
+        val hudWidthPx = minOf(
+            dp(376),
+            (resources.displayMetrics.widthPixels - dp(8)).coerceAtLeast(dp(328))
+        )
         val params = WindowManager.LayoutParams(
-            dp(312),
+            hudWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -874,7 +887,7 @@ class PokeScaleOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
+            x = dp(4)
             y = dp(96)
         }
 
@@ -886,9 +899,10 @@ class PokeScaleOverlayService : Service() {
         tvScore = scoreView
         tvMeta = metaView
         btnFormOverride = formOverrideBtn
-        pvpTwoColumnRow = twoColRow
-        pvpLeftColumn = leftCol
-        pvpRightColumn = rightCol
+        pvpThreeColumnRow = threeColRow
+        pvpGreatColumn = greatCol
+        pvpUltraColumn = ultraCol
+        pvpIvColumn = ivCol
         pvpDrawerContainer = drawerContainer
         btnToggleDualMove = dualBtn
         btnToggleLegacyMove = legacyBtn
@@ -918,8 +932,19 @@ class PokeScaleOverlayService : Service() {
         }
     }
 
+    private fun buildHudColumnHeader(title: String, colorHex: String): TextView =
+        TextView(this).apply {
+            text = title
+            setTextColor(Color.parseColor(colorHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            setPadding(dp(2), 0, dp(2), dp(3))
+        }
+
     private fun buildHudOptionButton(
-        label: String,
+        topLabel: String,
+        subLabel: String,
         isSelected: Boolean,
         bgHex: String,
         strokeHex: String,
@@ -928,12 +953,15 @@ class PokeScaleOverlayService : Service() {
         onClick: () -> Unit
     ): TextView =
         TextView(this).apply {
-            text = if (isSelected) "$label ✓" else label
+            val header = if (isSelected) "$topLabel ✓" else topLabel
+            text = "$header\n$subLabel"
             setTextColor(Color.parseColor(if (isSelected) "#ECFDF5" else textHex))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             typeface = Typeface.MONOSPACE
-            maxLines = 1
-            setPadding(dp(7), dp(6), dp(7), dp(6))
+            maxLines = 2
+            minHeight = dp(38)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(4), dp(5), dp(4))
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(Color.parseColor(if (isSelected) "#B3059669" else bgHex))
@@ -949,18 +977,20 @@ class PokeScaleOverlayService : Service() {
         }
 
     private fun refreshPvpConceptBViews(scan: ActivePokemonScan) {
-        val twoColRow = pvpTwoColumnRow ?: return
-        val leftCol = pvpLeftColumn ?: return
-        val rightCol = pvpRightColumn ?: return
+        val threeColRow = pvpThreeColumnRow ?: return
+        val greatCol = pvpGreatColumn ?: return
+        val ultraCol = pvpUltraColumn ?: return
+        val ivCol = pvpIvColumn ?: return
         val statsRows = pvpStatsRowsContainer ?: return
         val skippedNoteView = tvPvpSkippedNote ?: return
 
-        leftCol.removeAllViews()
-        rightCol.removeAllViews()
+        greatCol.removeAllViews()
+        ultraCol.removeAllViews()
+        ivCol.removeAllViews()
         statsRows.removeAllViews()
 
         if (scan.heightM <= 0.0) {
-            twoColRow.visibility = View.GONE
+            threeColRow.visibility = View.GONE
             pvpDrawerContainer?.visibility = View.GONE
             return
         }
@@ -985,7 +1015,12 @@ class PokeScaleOverlayService : Service() {
         btnToggleXxlCombo?.text = "XXL+PvP: ${if (includeXxlComboInPvp) "ON" else "OFF"}"
         styleFlagChip(btnToggleXxlCombo, includeXxlComboInPvp, "#CCD97706", "#EEFBBF24")
 
-        // Right Column Option 1: IVs Only (no sizing)
+        // Column Headers: Great | Ultra | IVs
+        greatCol.addView(buildHudColumnHeader("Great", "#7DD3FC"))
+        ultraCol.addView(buildHudColumnHeader("Ultra", "#FCD34D"))
+        ivCol.addView(buildHudColumnHeader("IVs", "#CBD5E1"))
+
+        // Column 3 (IVs) Option 1: IVs Only (no sizing)
         val ivsOnlyString = ShowcaseEngine.formatShowcaseNickname(
             speciesName = scan.speciesName,
             sizeClass = scan.sizeClass,
@@ -997,9 +1032,10 @@ class PokeScaleOverlayService : Service() {
             includeHexIvs = scan.ivLinked,
             ivsOnly = true
         )
-        rightCol.addView(
+        ivCol.addView(
             buildHudOptionButton(
-                label = "IVs: $ivsOnlyString",
+                topLabel = "IVs Only",
+                subLabel = ivsOnlyString,
                 isSelected = selectedHudOption is SelectedHudOption.IvsOnly,
                 bgHex = "#991E293B",
                 strokeHex = "#7764748B",
@@ -1009,7 +1045,7 @@ class PokeScaleOverlayService : Service() {
             }
         )
 
-        // Right Column Option 2 (Conditional):
+        // Column 3 (IVs) Option 2 (Conditional):
         // - If XL (not XXL): optional "XL Size" button below IVs Only to show & include XL size score
         // - If XXL or XXS: 1-tap button to return to default XXL/XXS Showcase + IV format
         // - NEVER show showcase/size score option for Normal or XS
@@ -1025,9 +1061,10 @@ class PokeScaleOverlayService : Service() {
                 includeHexIvs = scan.ivLinked,
                 forceIncludeSize = true
             )
-            rightCol.addView(
+            ivCol.addView(
                 buildHudOptionButton(
-                    label = "XL: $xlSizeString",
+                    topLabel = "XL Size",
+                    subLabel = xlSizeString,
                     isSelected = selectedHudOption is SelectedHudOption.XlSize,
                     bgHex = "#88B45309",
                     strokeHex = "#AAFBBF24",
@@ -1038,9 +1075,10 @@ class PokeScaleOverlayService : Service() {
                 }
             )
         } else if ((isXxl || isXxs) && scan.nickname.isNotBlank()) {
-            rightCol.addView(
+            ivCol.addView(
                 buildHudOptionButton(
-                    label = "${scan.sizeClass}: ${scan.nickname}",
+                    topLabel = "${scan.sizeClass} Size",
+                    subLabel = scan.nickname,
                     isSelected = selectedHudOption is SelectedHudOption.DefaultSize,
                     bgHex = "#880F172A",
                     strokeHex = "#8838BDF8",
@@ -1052,14 +1090,15 @@ class PokeScaleOverlayService : Service() {
             )
         }
 
-        // Left Column: Great & Ultra League Reachable Stages (stacked vertically, no horizontal scroll)
+        // Columns 1 & 2: Reachable Great (Col 1) and Ultra (Col 2) Evolutionary Stages
         val matchedSp = speciesCatalog.firstOrNull { it.name.equals(scan.speciesName, ignoreCase = true) }
             ?: speciesCatalog.firstOrNull {
                 it.baseSpeciesName.equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true)
             }
 
         val skippedMessages = ArrayList<String>()
-        var pvpCount = 0
+        var greatCount = 0
+        var ultraCount = 0
 
         if (matchedSp != null) {
             val eval = PvpRankingEngine.evaluatePvpStages(
@@ -1074,7 +1113,7 @@ class PokeScaleOverlayService : Service() {
             for (stage in eval.stages) {
                 skippedMessages.addAll(stage.skippedNotes)
                 val shortName = stage.species.baseSpeciesName.let {
-                    if (it.length > 6) it.take(5) else it
+                    if (it.length > 5) it.take(4) else it
                 }
 
                 for (entry in stage.leagues) {
@@ -1096,13 +1135,15 @@ class PokeScaleOverlayService : Service() {
                     )
                     val isGreat = entry.league == "G"
                     val leagueTag = if (isGreat) namingPrefs.pvpGreatPrefix else namingPrefs.pvpUltraPrefix
-                    val baseLabel = "$leagueTag#${entry.rank} $shortName"
+                    val topLabel = "$leagueTag#${entry.rank} $shortName"
                     val opt = SelectedHudOption.PvpStage(stage.species.name, entry.league)
                     val isSelected = selectedHudOption == opt
 
-                    leftCol.addView(
+                    val targetCol = if (isGreat) greatCol else ultraCol
+                    targetCol.addView(
                         buildHudOptionButton(
-                            label = baseLabel,
+                            topLabel = topLabel,
+                            subLabel = formatted,
                             isSelected = isSelected,
                             bgHex = if (isGreat) "#882563EB" else "#88B45309",
                             strokeHex = if (isGreat) "#AA38BDF8" else "#AAFBBF24",
@@ -1111,7 +1152,7 @@ class PokeScaleOverlayService : Service() {
                             selectManualOptionAndCopy(opt, formatted)
                         }
                     )
-                    pvpCount++
+                    if (isGreat) greatCount++ else ultraCount++
 
                     val statRow = TextView(this).apply {
                         text = String.format(
@@ -1142,19 +1183,31 @@ class PokeScaleOverlayService : Service() {
             }
         }
 
-        if (pvpCount == 0) {
-            leftCol.addView(
+        if (greatCount == 0) {
+            greatCol.addView(
                 TextView(this).apply {
-                    text = if (scan.cp != null) "CP ${scan.cp} > 2500" else "No Great/Ultra"
+                    text = if (scan.cp != null && scan.cp > 1500) ">1500 CP" else "—"
                     setTextColor(Color.parseColor("#94A3B8"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                     typeface = Typeface.MONOSPACE
-                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                    setPadding(dp(3), dp(6), dp(3), dp(6))
                 }
             )
         }
 
-        twoColRow.visibility = View.VISIBLE
+        if (ultraCount == 0) {
+            ultraCol.addView(
+                TextView(this).apply {
+                    text = if (scan.cp != null && scan.cp > 2500) ">2500 CP" else "Max ≤1500"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(3), dp(6), dp(3), dp(6))
+                }
+            )
+        }
+
+        threeColRow.visibility = View.VISIBLE
         if (skippedMessages.isNotEmpty()) {
             skippedNoteView.text = skippedMessages.joinToString(" · ")
             skippedNoteView.visibility = View.VISIBLE

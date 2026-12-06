@@ -711,7 +711,7 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-7 flex flex-col">
+              <div className="lg:col-span-6 flex flex-col min-w-0">
                 <ScannerPanel
                   input={scanInput}
                   speciesCatalog={speciesCatalog}
@@ -735,7 +735,7 @@ export default function App() {
                 />
               </div>
 
-              <div className="lg:col-span-5 lg:sticky lg:top-20 flex flex-col">
+              <div className="lg:col-span-6 lg:sticky lg:top-20 flex flex-col min-w-0">
                 <ScoreReadoutCard
                   input={scanInput}
                   score={liveScore}

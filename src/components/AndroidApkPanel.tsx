@@ -388,7 +388,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.14');
+      const res = await checkGithubLatestRelease(normalized, '1.2.15');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -505,7 +505,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
             {/* Left Column: Download Native Kotlin Project + Build APK in 90s */}
             <section
               aria-label="Download and Build Native Android APK"
-              className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-6"
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-6 min-w-0"
             >
               <div className="flex flex-col gap-2">
                 <h2 className="text-lg font-bold text-slate-900">
@@ -573,7 +573,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.14)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.15)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -591,7 +591,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.14</code>, preserving Floating Overlay
+                      <code className="font-mono">v1.2.15</code>, preserving Floating Overlay
                       permission across every update.
                     </li>
                     <li>
@@ -690,7 +690,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.14`
+                        ? `Newer than v1.2.15`
                         : 'Matches latest Release'}
                     </span>
                   </div>
@@ -701,7 +701,7 @@ export function AndroidApkPanel({ namingConfig }: AndroidApkPanelProps) {
             {/* Right Column: Interactive Real-Time Floating Bubble + Clipboard Copy Simulator */}
             <section
               aria-label="Interactive Real-Time Android Overlay Simulator"
-              className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-4"
+              className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-4 min-w-0"
             >
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
