@@ -590,8 +590,11 @@ object PvpRankingEngine {
         val rankPad = rankDigits.coerceIn(0, 4)
         val rankStr = if (rankPad > 0) rankRaw.padStart(rankPad, '0') else rankRaw
         val prefix = "$xxlPrefix$leagueTag$rankStr"
-        val avail = max(0, maxLen - prefix.length - suffix.length)
-        return (prefix + cleanName.take(avail) + suffix).take(maxLen)
+        val avail = max(0, maxLen - ShowcaseEngine.codePointCountOf(prefix) - ShowcaseEngine.codePointCountOf(suffix))
+        return ShowcaseEngine.takeCodePoints(
+            prefix + ShowcaseEngine.takeCodePoints(cleanName, avail) + suffix,
+            maxLen
+        )
     }
 
     fun detectMovesFromOcrText(

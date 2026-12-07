@@ -26,7 +26,7 @@ jobs:
           fi
 
       - name: Set up JDK 17 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -64,10 +64,10 @@ jobs:
           # Monotonic UTC 10-second timestamp guarantees newVersionCode > oldVersionCode even across new repos
           export POKE_VERSION_CODE=$(( $(date +%s) / 10 ))
           echo "POKE_VERSION_CODE=${POKE_VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "Building PokeScale v1.2.20 (${POKE_GITHUB_REPO}) with monotonic versionCode=${POKE_VERSION_CODE}"
+          echo "Building PokeScale v1.2.21 (${POKE_GITHUB_REPO}) with monotonic versionCode=${POKE_VERSION_CODE}"
           gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk ../PokeScale.apk
-          cp app/build/outputs/apk/release/app-release.apk "../PokeScale-v1.2.20-b${POKE_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../PokeScale-v1.2.21-b${POKE_VERSION_CODE}.apk"
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
             APKSIGNER_BIN=$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
@@ -75,7 +75,7 @@ jobs:
               "$APKSIGNER_BIN" verify --print-certs ../PokeScale.apk
             fi
           fi
-          ls -lh ../PokeScale.apk "../PokeScale-v1.2.20-b${POKE_VERSION_CODE}.apk"
+          ls -lh ../PokeScale.apk "../PokeScale-v1.2.21-b${POKE_VERSION_CODE}.apk"
 
       - name: Upload PokeScale.apk to Actions Artifacts
         uses: actions/upload-artifact@v4
@@ -83,19 +83,19 @@ jobs:
           name: PokeScale-Release-APK
           path: |
             PokeScale.apk
-            PokeScale-v1.2.20-b*.apk
+            PokeScale-v1.2.21-b*.apk
           if-no-files-found: error
 
       - name: Publish PokeScale.apk to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          RELEASE_TAG="v1.2.20-b${POKE_VERSION_CODE}"
-          VERSIONED_APK="PokeScale-v1.2.20-b${POKE_VERSION_CODE}.apk"
+          RELEASE_TAG="v1.2.21-b${POKE_VERSION_CODE}"
+          VERSIONED_APK="PokeScale-v1.2.21-b${POKE_VERSION_CODE}.apk"
           gh release create "${RELEASE_TAG}" PokeScale.apk "${VERSIONED_APK}" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --latest \
-            --title "PokeScale v1.2.20 (Build #${POKE_VERSION_CODE}) — Circled IVs, Custom 100% Symbol, Arrow Presets & Auto-Hidden HUD Permission Card" \
-            --notes "Signed Android Release APK v1.2.20 (versionCode ${POKE_VERSION_CODE}): XXL/XXS double & paired arrow presets (⇑/⇈ and ⇓/⇊), optional single-char Circled IV encoding (⑬⑭⓯ with 15-black/all-black/all-white styles while keeping HEX default), customizable 100% Perfect IV symbol (4* default, 💯, 100, ★, or raw IVs), and automatic hiding of the Floating HUD Permission card once granted." || \
+            --title "PokeScale v1.2.21 (Build #${POKE_VERSION_CODE}) — Circled IVs, Custom 100% Symbol, Arrow Presets & Auto-Hidden HUD Permission Card" \
+            --notes "Signed Android Release APK v1.2.21 (versionCode ${POKE_VERSION_CODE}): Fixes PvpCandidateStore Kotlin import for ShowcaseEngine.takeCodePoints; adds XXL/XXS double & paired arrow presets (⇑/⇈ and ⇓/⇊), optional single-char Circled IV encoding (⑬⑭⓯ with 15-black/all-black/all-white styles while keeping HEX default), customizable 100% Perfect IV symbol (4* default, 💯, 100, ★, or raw IVs), and automatic hiding of the Floating HUD Permission card once granted." || \
             echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-Release-APK from Artifacts."

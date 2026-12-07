@@ -757,7 +757,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.20"'));
+  assert.ok(appGradle.includes('versionName = "1.2.21"'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
@@ -835,7 +835,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.20'));
+  assert.ok(workflow.includes('v1.2.21'));
+  assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -3319,6 +3320,179 @@ test('Android MainActivity hides Floating HUD Permission card once permission is
   assert.ok(engineKt.includes('whiteCircledIvs'));
   assert.ok(engineKt.includes('blackCircledIvs'));
   assert.ok(engineKt.includes('fun takeCodePoints'));
+});
+
+test('All Android Kotlin files have valid cross-package project imports and balanced delimiters', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const javaRoot = path.join(process.cwd(), 'android/app/src/main/java');
+
+  function collectKtFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        out.push(...collectKtFiles(full));
+      } else if (entry.isFile() && entry.name.endsWith('.kt')) {
+        out.push(full);
+      }
+    }
+    return out.sort();
+  }
+
+  // Lex Kotlin comments, char literals, and string literals (including nested ${...} string templates)
+  // so code inside ${...} is preserved for import & brace checks while string text is blanked out.
+  function stripKotlinStringsAndComments(src: string): string {
+    let out = '';
+    let i = 0;
+
+    function readCodeUntil(stopAtClosingBrace: boolean): void {
+      let braceDepth = 0;
+      while (i < src.length) {
+        if (src.startsWith('//', i)) {
+          while (i < src.length && src[i] !== '\n') i++;
+        } else if (src.startsWith('/*', i)) {
+          i += 2;
+          while (i < src.length && !src.startsWith('*/', i)) i++;
+          i += 2;
+        } else if (src.startsWith('"""', i)) {
+          out += '""';
+          i += 3;
+          readTripleQuotedString();
+        } else if (src[i] === '"') {
+          out += '""';
+          i++;
+          readSingleQuotedString();
+        } else if (src[i] === "'") {
+          out += "''";
+          i++;
+          while (i < src.length && src[i] !== "'") {
+            if (src[i] === '\\') i += 2;
+            else i++;
+          }
+          i++;
+        } else if (src[i] === '{') {
+          braceDepth++;
+          out += '{';
+          i++;
+        } else if (src[i] === '}') {
+          if (stopAtClosingBrace && braceDepth === 0) {
+            i++; // consume closing '}' of ${...}
+            return;
+          }
+          braceDepth--;
+          out += '}';
+          i++;
+        } else {
+          out += src[i];
+          i++;
+        }
+      }
+    }
+
+    function readSingleQuotedString(): void {
+      while (i < src.length) {
+        if (src[i] === '\\') {
+          i += 2;
+        } else if (src.startsWith('${', i)) {
+          out += '+(';
+          i += 2;
+          readCodeUntil(true);
+          out += ')+';
+        } else if (src[i] === '"') {
+          i++;
+          return;
+        } else {
+          i++;
+        }
+      }
+    }
+
+    function readTripleQuotedString(): void {
+      while (i < src.length) {
+        if (src.startsWith('"""', i)) {
+          i += 3;
+          // Consume any extra consecutive quotes beyond 3 (e.g. """" at end of raw string)
+          while (i < src.length && src[i] === '"') i++;
+          return;
+        } else if (src.startsWith('${', i)) {
+          out += '+(';
+          i += 2;
+          readCodeUntil(true);
+          out += ')+';
+        } else {
+          i++;
+        }
+      }
+    }
+
+    readCodeUntil(false);
+    return out;
+  }
+
+  const ktFiles = collectKtFiles(javaRoot);
+  assert.ok(ktFiles.length >= 8, 'Expected all Android Kotlin source files to be present');
+
+  const topLevelProjectSymbols = new Map<string, string>();
+  const parsedFiles = ktFiles.map((filePath) => {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const clean = stripKotlinStringsAndComments(raw);
+    const pkgMatch = /^package\s+([\w.]+)/m.exec(clean);
+    assert.ok(pkgMatch, `Missing package declaration in ${filePath}`);
+    const pkg = pkgMatch[1];
+
+    const imports = new Set<string>();
+    for (const imp of clean.matchAll(/^import\s+([\w.*]+)/gm)) {
+      imports.add(imp[1]);
+    }
+
+    for (const decl of clean.matchAll(
+      /^(?:data\s+class|sealed\s+class|enum\s+class|class|object|interface)\s+([A-Za-z0-9_]+)/gm
+    )) {
+      topLevelProjectSymbols.set(decl[1], pkg);
+    }
+
+    // Check balanced {}, (), [] in stripped Kotlin code
+    const pairs: Array<[string, string]> = [
+      ['{', '}'],
+      ['(', ')'],
+      ['[', ']'],
+    ];
+    for (const [openCh, closeCh] of pairs) {
+      let depth = 0;
+      for (const ch of clean) {
+        if (ch === openCh) depth++;
+        else if (ch === closeCh) depth--;
+        assert.ok(
+          depth >= 0,
+          `Unexpected closing "${closeCh}" in ${path.relative(process.cwd(), filePath)}`
+        );
+      }
+      assert.equal(
+        depth,
+        0,
+        `Unbalanced "${openCh}${closeCh}" in ${path.relative(process.cwd(), filePath)} (net ${depth})`
+      );
+    }
+
+    return { filePath, pkg, imports, clean };
+  });
+
+  // Verify every cross-package project symbol reference has an explicit or wildcard import
+  for (const { filePath, pkg, imports, clean } of parsedFiles) {
+    const rel = path.relative(process.cwd(), filePath);
+    for (const [sym, symPkg] of topLevelProjectSymbols.entries()) {
+      if (symPkg === pkg) continue;
+      const refRegex = new RegExp(`\\b${sym}\\b`);
+      if (refRegex.test(clean)) {
+        const hasImport = imports.has(`${symPkg}.${sym}`) || imports.has(`${symPkg}.*`);
+        assert.ok(
+          hasImport,
+          `Missing Kotlin import "${symPkg}.${sym}" in ${rel}`
+        );
+      }
+    }
+  }
 });
 
 

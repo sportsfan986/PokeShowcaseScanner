@@ -13,6 +13,7 @@ import app.pokescale.scanner.engine.NamingPreferences
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.PvpLeagueRank
 import app.pokescale.scanner.engine.PvpRankingEngine
+import app.pokescale.scanner.engine.ShowcaseEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -197,7 +198,7 @@ object PvpCandidateStore {
             legacyMove = legacyMove,
             detectedMoves = scan.detectedMoves.distinct(),
             evolveCandyCost = candyCost,
-            pvpNickname = pvpNickname.take(namingPrefs.maxLength),
+            pvpNickname = ShowcaseEngine.takeCodePoints(pvpNickname, namingPrefs.maxLength),
             sentToSilphScopeAtMs = null,
             sourceDevice = sourceDevice
         )
