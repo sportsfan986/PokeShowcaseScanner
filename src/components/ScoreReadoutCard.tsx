@@ -121,7 +121,12 @@ export function ScoreReadoutCard({
       ? namingConfig.xxsScoreDigits ?? 3
       : namingConfig.scoreDigits;
     const digits = padCount > 0 ? '#'.repeat(padCount) : '#';
-    const hexTag = namingConfig.appendHexIvs !== false ? 'HEX' : '';
+    const hexTag =
+      namingConfig.appendHexIvs !== false
+        ? namingConfig.ivFormat === 'circled'
+          ? '①②③'
+          : 'HEX'
+        : '';
     const parts =
       namingConfig.order === 'symbol-score-name'
         ? [sym, digits, 'Name', hexTag]
@@ -411,9 +416,18 @@ export function ScoreReadoutCard({
             <span>
               {selectedMode === 'pvp'
                 ? `PvP League Format (${displayedNickname.length} chars)`
-                : `Symbol (${displayedNickname.symbolPart.length}) · Score (${displayedNickname.scorePart.length}) · Name (${displayedNickname.namePart.length})${
+                : `Symbol (${Array.from(displayedNickname.symbolPart).length}) · Score (${Array.from(displayedNickname.scorePart).length}) · Name (${Array.from(displayedNickname.namePart).length})${
                     displayedNickname.ivPart.length > 0
-                      ? ` · ${displayedNickname.ivPart === '4*' ? '4* IVs' : 'Hex IVs'} (${displayedNickname.ivPart.length})`
+                      ? ` · ${
+                          input.ivAttack === 15 &&
+                          input.ivDefense === 15 &&
+                          input.ivHp === 15 &&
+                          (namingConfig.perfectIvSymbol ?? '4*').length > 0
+                            ? `${displayedNickname.ivPart} IVs`
+                            : namingConfig.ivFormat === 'circled'
+                            ? 'Circled IVs'
+                            : 'Hex IVs'
+                        } (${Array.from(displayedNickname.ivPart).length})`
                       : ''
                   }`}
             </span>

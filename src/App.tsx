@@ -118,6 +118,17 @@ function loadNamingConfig(): NamingConfig {
           ? parsed.xxsScoreDigits
           : DEFAULT_NAMING_CONFIG.xxsScoreDigits,
       appendHexIvs: parsed?.appendHexIvs ?? true,
+      ivFormat: parsed?.ivFormat === 'circled' ? 'circled' : 'hex',
+      circledIvStyle:
+        parsed?.circledIvStyle === 'all-black' ||
+        parsed?.circledIvStyle === 'all-white' ||
+        parsed?.circledIvStyle === '15-black-rest-white'
+          ? parsed.circledIvStyle
+          : '15-black-rest-white',
+      perfectIvSymbol:
+        typeof parsed?.perfectIvSymbol === 'string'
+          ? parsed.perfectIvSymbol
+          : DEFAULT_NAMING_CONFIG.perfectIvSymbol,
       symbols: {
         ...DEFAULT_NAMING_CONFIG.symbols,
         ...(parsed?.symbols ?? {}),

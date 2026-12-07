@@ -174,7 +174,7 @@ export function evaluateGithubReleaseJson(
 
 export async function checkGithubLatestRelease(
   rawRepoInput: string,
-  currentVersionName = '1.2.19',
+  currentVersionName = '1.2.20',
   currentVersionCode?: number | null
 ): Promise<GithubReleaseCheckResult> {
   const repoSlug = normalizeGithubRepoSlug(rawRepoInput);

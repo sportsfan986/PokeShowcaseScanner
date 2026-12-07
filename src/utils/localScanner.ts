@@ -831,12 +831,15 @@ function extractCustomNicknameHints(lines: string[]): string[] {
     if (/\b(?:CP|HP|WEIGHT|HEIGHT|STARDUST|CANDY|POWER|EVOLVE|SHOWCASE)\b/i.test(line)) {
       continue;
     }
-    const preCompact = line.replace(/[^A-Za-z0-9*★]/g, '');
-    if (preCompact.length < 4 || preCompact.length > 15) continue;
-    // Strip leading Showcase prefix like "X1055" or "x085" and trailing "4*" hundo mark or 3-char hex IVs like "327" / "9EC"
+    const withoutCircledOrEmoji = line
+      .replace(/💯/gu, '')
+      .replace(/[\u2460-\u246E\u24EA-\u24EF\u24FF\u2776-\u277F]{1,3}$/u, '');
+    const preCompact = withoutCircledOrEmoji.replace(/[^A-Za-z0-9*★✪⇑⇈▲⇓⇊▼▾]/g, '');
+    if (preCompact.length < 4 || preCompact.length > 16) continue;
+    // Strip leading Showcase prefix like "X1055", "⇑1077", or "⇓085" and trailing "4*" / "100" / 3-char hex IVs like "327" / "9EC"
     const stripped = preCompact
-      .replace(/^[A-Za-z]{0,3}\d{2,5}/, '')
-      .replace(/(?:4[*★xX]|[0-9A-Fa-f]{3})$/, '')
+      .replace(/^[^A-Za-z0-9]{0,3}[A-Za-z]{0,3}\d{2,5}/, '')
+      .replace(/(?:4[*★xX]|100|[★✪]|[0-9A-Fa-f]{3})$/, '')
       .replace(/[^A-Za-z0-9]/g, '')
       .replace(/\d+$/, '');
     const compact = preCompact.replace(/[^A-Za-z0-9]/g, '');

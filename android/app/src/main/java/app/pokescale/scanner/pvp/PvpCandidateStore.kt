@@ -281,7 +281,7 @@ object PvpCandidateStore {
             legacyMove = legacyMove,
             detectedMoves = scan.detectedMoves.distinct(),
             evolveCandyCost = candyCost,
-            pvpNickname = ivsOnlyNickname.take(namingPrefs.maxLength),
+            pvpNickname = ShowcaseEngine.takeCodePoints(ivsOnlyNickname, namingPrefs.maxLength),
             sentToSilphScopeAtMs = null,
             sourceDevice = sourceDevice
         )

@@ -20,11 +20,17 @@ import {
   type ScrollQueueEntry,
 } from './scanLinker';
 import {
+  BLACK_CIRCLED_IVS,
   DEFAULT_NAMING_CONFIG,
+  PERFECT_IV_SYMBOL_PRESETS,
+  WHITE_CIRCLED_IVS,
+  XXL_SYMBOL_PRESETS,
+  XXS_SYMBOL_PRESETS,
   buildCustomFormattedNickname,
   buildShowcaseCsv,
   calculateShowcaseScore,
   formatIvHexSuffix,
+  formatIvSuffix,
   formatShowcaseNickname,
   inferSizeClassFromRatio,
   shouldPrependSizeInfo,
@@ -751,7 +757,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.19"'));
+  assert.ok(appGradle.includes('versionName = "1.2.20"'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
@@ -829,7 +835,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.19'));
+  assert.ok(workflow.includes('v1.2.20'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -3139,6 +3145,182 @@ test('Shadow, Purified, and Lucky OCR detection ignores Shadow Claw/Ball moves a
   assert.equal(purifiedLuckySableye.isShadow, false);
   assert.equal(purifiedLuckySableye.isLucky, true);
 });
+
+test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shade modes respect 12-code-point budget', () => {
+  // 1. XXL presets replace crown/star/omega with U+21D1 (⇑) and U+21C8 (⇈), keeping ▲; XXS uses U+21D3 (⇓), U+21CA (⇊), ▼
+  assert.ok(XXL_SYMBOL_PRESETS.includes('\u21D1')); // ⇑
+  assert.ok(XXL_SYMBOL_PRESETS.includes('\u21C8')); // ⇈
+  assert.ok(XXL_SYMBOL_PRESETS.includes('▲'));
+  assert.ok(!(XXL_SYMBOL_PRESETS as readonly string[]).includes('♛'));
+  assert.ok(!(XXL_SYMBOL_PRESETS as readonly string[]).includes('★'));
+  assert.ok(!(XXL_SYMBOL_PRESETS as readonly string[]).includes('Ω'));
+
+  assert.ok(XXS_SYMBOL_PRESETS.includes('\u21D3')); // ⇓
+  assert.ok(XXS_SYMBOL_PRESETS.includes('\u21CA')); // ⇊
+  assert.ok(XXS_SYMBOL_PRESETS.includes('▼'));
+  assert.ok(!(XXS_SYMBOL_PRESETS as readonly string[]).includes('μ'));
+
+  assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('4*'));
+  assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('💯'));
+  assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('100'));
+
+  // 2. Default config keeps HEX + 4* intact
+  assert.equal(DEFAULT_NAMING_CONFIG.ivFormat, 'hex');
+  assert.equal(DEFAULT_NAMING_CONFIG.perfectIvSymbol, '4*');
+  assert.equal(formatIvSuffix(9, 14, 12), '9EC');
+  assert.equal(formatIvSuffix(15, 15, 15), '4*');
+
+  // 3. Circled IV encoding across all 3 shade modes (0..15)
+  assert.equal(WHITE_CIRCLED_IVS.length, 16);
+  assert.equal(BLACK_CIRCLED_IVS.length, 16);
+  assert.equal(
+    formatIvSuffix(13, 14, 15, {
+      ivFormat: 'circled',
+      circledIvStyle: '15-black-rest-white',
+    }),
+    '⑬⑭⓯'
+  );
+  assert.equal(
+    formatIvSuffix(0, 10, 15, {
+      ivFormat: 'circled',
+      circledIvStyle: '15-black-rest-white',
+    }),
+    '⓪⑩⓯'
+  );
+  assert.equal(
+    formatIvSuffix(0, 10, 15, {
+      ivFormat: 'circled',
+      circledIvStyle: 'all-black',
+    }),
+    '⓿❿⓯'
+  );
+  assert.equal(
+    formatIvSuffix(0, 10, 15, {
+      ivFormat: 'circled',
+      circledIvStyle: 'all-white',
+    }),
+    '⓪⑩⑮'
+  );
+
+  // 4. Custom Perfect (15/15/15) symbols: 💯 (surrogate pair = 1 code point), 100 (3 chars), and '' (Use IVs fallback)
+  const arrowCircledConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    ivFormat: 'circled',
+    circledIvStyle: '15-black-rest-white',
+    symbols: {
+      ...DEFAULT_NAMING_CONFIG.symbols,
+      XXL: '⇑',
+      XXS: '⇓',
+    },
+  };
+  const xxlCircled = formatShowcaseNickname('Snorlax', 'XXL', 1064, arrowCircledConfig, {
+    ivAttack: 14,
+    ivDefense: 12,
+    ivHp: 15,
+  });
+  assert.equal(xxlCircled.text, '⇑1064Snor⑭⑫⓯');
+  assert.equal(xxlCircled.length, 12);
+
+  const xxsCircled = formatShowcaseNickname('Pidgey', 'XXS', 85, arrowCircledConfig, {
+    ivAttack: 9,
+    ivDefense: 14,
+    ivHp: 12,
+  });
+  assert.equal(xxsCircled.text, '⇓085Pidge⑨⑭⑫');
+  assert.equal(xxsCircled.length, 12);
+
+  const perfectHundredEmoji = formatShowcaseNickname(
+    'Dragonite',
+    'XXL',
+    1178,
+    { ...arrowCircledConfig, perfectIvSymbol: '💯' },
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  // ⇑ (1) + 1178 (4) + Dragon (6) + 💯 (1) = 12 visual characters!
+  assert.equal(perfectHundredEmoji.text, '⇑1178Dragon💯');
+  assert.equal(perfectHundredEmoji.length, 12);
+
+  const perfect100Digits = formatShowcaseNickname(
+    'Dragonite',
+    'XXL',
+    1178,
+    { ...DEFAULT_NAMING_CONFIG, perfectIvSymbol: '100' },
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  // X (1) + 1178 (4) + Drag (4) + 100 (3) = 12 chars
+  assert.equal(perfect100Digits.text, 'X1178Drag100');
+  assert.equal(perfect100Digits.length, 12);
+
+  const perfectRawCircled = formatShowcaseNickname(
+    'Eevee',
+    'Normal',
+    512,
+    { ...arrowCircledConfig, perfectIvSymbol: '' },
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(perfectRawCircled.text, 'Eevee⓯⓯⓯');
+
+  const perfectRawAllWhite = formatShowcaseNickname(
+    'Eevee',
+    'Normal',
+    512,
+    { ...arrowCircledConfig, circledIvStyle: 'all-white', perfectIvSymbol: '' },
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(perfectRawAllWhite.text, 'Eevee⑮⑮⑮');
+
+  // 5. Re-scanning custom-named Pokémon with arrow prefixes & circled IVs or 💯 still identifies species via candy family
+  const rescanCircledPidgeot = parsePokemonScreenshotText(
+    `CP 2,134
+     ⇑1077Pidg⑨⑭⑫
+     148 / 148 HP
+     49.20 kg   2.42 m XXL
+     WEIGHT   NORMAL / FLYING   HEIGHT
+     2,500   264
+     STARDUST   PIDGEY CANDY
+     POWER UP   2,500   2`,
+    POKEMON_SPECIES
+  );
+  assert.equal(rescanCircledPidgeot.speciesName, 'Pidgeot');
+});
+
+test('Android MainActivity hides Floating HUD Permission card once permission is granted and syncs new naming settings', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const mainKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+  const engineKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+
+  // Floating HUD Permission card collapses to View.GONE once Settings.canDrawOverlays(this) is true
+  assert.ok(mainKt.includes('private lateinit var step1PermissionCard: LinearLayout'));
+  assert.ok(mainKt.includes('step1PermissionCard.visibility = if (overlayOk) View.GONE else View.VISIBLE'));
+
+  // Android XXL/XXS arrow presets, Circled IV styles, and custom Perfect 100% symbol parity
+  assert.ok(mainKt.includes('"⇑" to "⇑"'));
+  assert.ok(mainKt.includes('"⇈" to "⇈"'));
+  assert.ok(mainKt.includes('"⇓" to "⇓"'));
+  assert.ok(mainKt.includes('"⇊" to "⇊"'));
+  assert.ok(!mainKt.includes('"♛"'));
+  assert.ok(mainKt.includes('ivFormatChipViews'));
+  assert.ok(mainKt.includes('circledStyleChipViews'));
+  assert.ok(mainKt.includes('perfectSymbolChipViews'));
+  assert.ok(mainKt.includes('"ivFormat":'));
+  assert.ok(mainKt.includes('"circledIvStyle":'));
+  assert.ok(mainKt.includes('"perfectIvSymbol":'));
+
+  assert.ok(engineKt.includes('fun formatIvSuffix'));
+  assert.ok(engineKt.includes('whiteCircledIvs'));
+  assert.ok(engineKt.includes('blackCircledIvs'));
+  assert.ok(engineKt.includes('fun takeCodePoints'));
+});
+
 
 
 

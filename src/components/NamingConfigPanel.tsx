@@ -1,13 +1,24 @@
 import React from 'react';
 import { RotateCcw, Swords } from 'lucide-react';
-import type { NamingConfig, NamingOrder, PvpLeague, PvpNamingConfig, SizeClass } from '../types/showcase';
+import type {
+  CircledIvColorMode,
+  IvEncodingFormat,
+  NamingConfig,
+  NamingOrder,
+  PvpLeague,
+  PvpNamingConfig,
+  SizeClass,
+} from '../types/showcase';
 import {
   DEFAULT_NAMING_CONFIG,
   DEFAULT_PVP_NAMING_CONFIG,
+  PERFECT_IV_SYMBOL_PRESETS,
   POKEMON_GO_MAX_NAME_LENGTH,
   XXL_SYMBOL_PRESETS,
   XXS_SYMBOL_PRESETS,
+  formatIvSuffix,
   formatShowcaseNickname,
+  sliceCodePoints,
 } from '../utils/showcase';
 import { formatPvpNickname } from '../utils/pvpRanking';
 
@@ -161,15 +172,24 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
       ...config,
       symbols: {
         ...config.symbols,
-        [size]: value.slice(0, 3),
+        [size]: sliceCodePoints(value, 3),
       },
     });
   }
 
+  const activeIvFormat: IvEncodingFormat = config.ivFormat ?? 'hex';
+  const activeCircledStyle: CircledIvColorMode = config.circledIvStyle ?? '15-black-rest-white';
+  const activePerfectSymbol = config.perfectIvSymbol ?? '4*';
+  const ivSuffixOpts = {
+    ivFormat: activeIvFormat,
+    circledIvStyle: activeCircledStyle,
+    perfectIvSymbol: activePerfectSymbol,
+  };
+
   const xxlSymExample = config.symbols.XXL ?? 'X';
   const xxsSymExample = config.symbols.XXS ?? 'x';
   const xxsDigits = config.xxsScoreDigits ?? 3;
-  const hexExample = config.appendHexIvs !== false ? '9EC' : '';
+  const hexExample = config.appendHexIvs !== false ? formatIvSuffix(9, 14, 12, ivSuffixOpts) : '';
   const nameExample = config.appendHexIvs !== false ? 'Pidg' : 'Pidgey';
   const orderOptions: Array<{ value: NamingOrder; label: string; example: string }> = [
     {
@@ -552,7 +572,7 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 pt-1">
+        <div className="flex flex-col gap-3.5 pt-1">
           <label className="flex items-start gap-3 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -562,15 +582,193 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
             />
             <span className="text-sm text-slate-700">
               <strong className="font-semibold text-slate-900">
-                Append Hex IVs / 4* at end (0–F per stat, 4* if 15/15/15)
+                Append IVs / Perfect symbol at end
               </strong>{' '}
-              — adds uppercase hex digits or <span className="font-mono text-xs text-slate-600">4*</span> when IVs are linked (e.g.{' '}
+              — adds 3-stat IVs (<span className="font-mono text-xs text-slate-600">HEX 0–F</span>{' '}
+              or <span className="font-mono text-xs text-slate-600">Circled ⑬⑭⓯</span>) and your
+              100% Perfect mark when IVs are linked (e.g.{' '}
               <span className="font-mono text-xs text-slate-600">
-                9/14/12 → X1077Pidg9EC · 15/15/15 → X1178Pidge4*
+                9/14/12 → {formatShowcaseNickname('Pidgey', 'XXL', 1077, config, { ivAttack: 9, ivDefense: 14, ivHp: 12 }).text} · 15/15/15 →{' '}
+                {formatShowcaseNickname('Pidgey', 'XXL', 1178, config, { ivAttack: 15, ivDefense: 15, ivHp: 15 }).text}
               </span>
               )
             </span>
           </label>
+
+          {config.appendHexIvs !== false && (
+            <div
+              data-testid="iv-format-settings-card"
+              className="rounded-xl border border-slate-200 bg-slate-50/75 p-4 flex flex-col gap-4"
+            >
+              {/* IV Encoding Format: HEX (Default) vs Circled (⑬⑭⓯) */}
+              <div>
+                <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  IV Number Encoding (Default: HEX)
+                </span>
+                <div
+                  role="group"
+                  aria-label="IV number encoding format"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                >
+                  {(
+                    [
+                      {
+                        value: 'hex',
+                        title: 'HEX (0–F · Default)',
+                        sample: `9/14/12 → 9EC · 13/14/15 → DEF`,
+                      },
+                      {
+                        value: 'circled',
+                        title: 'Circled Numbers (⑬⑭⓯)',
+                        sample: `13/14/15 → ${formatIvSuffix(13, 14, 15, {
+                          ivFormat: 'circled',
+                          circledIvStyle: activeCircledStyle,
+                          perfectIvSymbol: activePerfectSymbol,
+                        })}`,
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = activeIvFormat === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        data-testid={`iv-format-${opt.value}`}
+                        aria-pressed={active}
+                        onClick={() => onChange({ ...config, ivFormat: opt.value })}
+                        className={`p-3 rounded-xl border text-left transition-colors ${
+                          active
+                            ? 'border-blue-600 bg-white text-slate-900 shadow-xs'
+                            : 'border-slate-200 bg-white/70 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        <span className="block text-xs font-semibold">{opt.title}</span>
+                        <span className="block text-xs font-mono text-slate-500 mt-1">
+                          {opt.sample}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Circled IV Shade Style: 15 Black vs All Black vs All White */}
+              {activeIvFormat === 'circled' && (
+                <div>
+                  <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Circled IV Style (15 Black vs 0–14 White, All Black, or All White)
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Circled IV shade style"
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                  >
+                    {(
+                      [
+                        {
+                          value: '15-black-rest-white',
+                          label: '15 Black · Others White',
+                          sample: '13/15/15 → ⑬⓯⓯',
+                        },
+                        {
+                          value: 'all-black',
+                          label: 'All Black',
+                          sample: '13/15/15 → ⓭⓯⓯',
+                        },
+                        {
+                          value: 'all-white',
+                          label: 'All White',
+                          sample: '13/15/15 → ⑬⑮⑮',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = activeCircledStyle === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          data-testid={`circled-style-${opt.value}`}
+                          aria-pressed={active}
+                          onClick={() => onChange({ ...config, circledIvStyle: opt.value })}
+                          className={`p-2.5 rounded-xl border text-left transition-colors ${
+                            active
+                              ? 'border-blue-600 bg-white text-slate-900 shadow-xs'
+                              : 'border-slate-200 bg-white/70 text-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className="block text-xs font-semibold">{opt.label}</span>
+                          <span className="block text-xs font-mono mt-0.5 text-slate-600">
+                            {opt.sample}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Custom Perfect 100% (15/15/15) Symbol */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex-1">
+                  <label
+                    htmlFor="perfect-iv-symbol-input"
+                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  >
+                    Perfect 100% (15/15/15) Symbol
+                  </label>
+                  <input
+                    id="perfect-iv-symbol-input"
+                    data-testid="perfect-iv-symbol-input"
+                    type="text"
+                    maxLength={6}
+                    value={activePerfectSymbol}
+                    onChange={(e) =>
+                      onChange({
+                        ...config,
+                        perfectIvSymbol: sliceCodePoints(e.target.value, 4),
+                      })
+                    }
+                    placeholder="None (use 3 IVs)"
+                    className="w-full sm:w-44 h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-slate-500 mr-1">100% presets:</span>
+                  {PERFECT_IV_SYMBOL_PRESETS.map((sym) => {
+                    const active = activePerfectSymbol === sym;
+                    return (
+                      <button
+                        key={sym}
+                        type="button"
+                        onClick={() => onChange({ ...config, perfectIvSymbol: sym })}
+                        aria-label={`Set Perfect IV symbol to ${sym}`}
+                        className={`min-w-[38px] h-9 px-2.5 rounded-lg font-mono text-sm font-semibold border transition-colors ${
+                          active
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {sym}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...config, perfectIvSymbol: '' })}
+                    aria-label="Encode 15/15/15 using regular 3-stat IVs"
+                    className={`h-9 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      activePerfectSymbol === ''
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Use IVs ({formatIvSuffix(15, 15, 15, { ...ivSuffixOpts, perfectIvSymbol: '' })})
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <label className="flex items-center gap-3 cursor-pointer select-none">
             <input
@@ -837,7 +1035,19 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                         · {sample.size} · {sample.score.toLocaleString()}
                       </span>
                     </p>
-                    <p className="text-xs text-slate-500">{sample.note}</p>
+                    <p className="text-xs text-slate-500">
+                      {sample.note.replace(
+                        /\((\d+\/\d+\/\d+)\s*→\s*[^)]+\)/,
+                        config.appendHexIvs !== false
+                          ? `($1 → ${formatIvSuffix(
+                              sample.ivs.ivAttack,
+                              sample.ivs.ivDefense,
+                              sample.ivs.ivHp,
+                              ivSuffixOpts
+                            )})`
+                          : '($1 · IV suffix off)'
+                      )}
+                    </p>
                   </div>
 
                   <div className="text-right shrink-0">

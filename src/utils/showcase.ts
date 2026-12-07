@@ -1,5 +1,7 @@
 import type {
+  CircledIvColorMode,
   FormattedNickname,
+  IvEncodingFormat,
   NamingConfig,
   PvpNamingConfig,
   SavedScan,
@@ -29,6 +31,9 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   lettersOnly: true,
   nameCase: 'title',
   appendHexIvs: true,
+  ivFormat: 'hex',
+  circledIvStyle: '15-black-rest-white',
+  perfectIvSymbol: '4*',
   symbols: {
     XXL: 'X',
     XL: '',
@@ -39,10 +44,104 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   pvpNaming: { ...DEFAULT_PVP_NAMING_CONFIG },
 };
 
-export const XXL_SYMBOL_PRESETS = ['X', '♛', '★', '▲', 'Ω', 'XXL'] as const;
-export const XXS_SYMBOL_PRESETS = ['x', 's', '▾', '·', 'μ', 'xxs'] as const;
+export const XXL_SYMBOL_PRESETS = ['X', '⇑', '⇈', '▲', 'XXL'] as const;
+export const XXS_SYMBOL_PRESETS = ['x', '⇓', '⇊', '▼', 's', 'xxs'] as const;
+export const PERFECT_IV_SYMBOL_PRESETS = ['4*', '💯', '100', '★', '✪'] as const;
+
+export const WHITE_CIRCLED_IVS = [
+  '⓪',
+  '①',
+  '②',
+  '③',
+  '④',
+  '⑤',
+  '⑥',
+  '⑦',
+  '⑧',
+  '⑨',
+  '⑩',
+  '⑪',
+  '⑫',
+  '⑬',
+  '⑭',
+  '⑮',
+] as const;
+
+export const BLACK_CIRCLED_IVS = [
+  '⓿',
+  '❶',
+  '❷',
+  '❸',
+  '❹',
+  '❺',
+  '❻',
+  '❼',
+  '❽',
+  '❾',
+  '❿',
+  '⓫',
+  '⓬',
+  '⓭',
+  '⓮',
+  '⓯',
+] as const;
 
 export const SIZE_CLASSES: SizeClass[] = ['XXS', 'XS', 'Normal', 'XL', 'XXL'];
+
+export function codePointLength(value: string): number {
+  return Array.from(value).length;
+}
+
+export function sliceCodePoints(value: string, maxCodePoints: number): string {
+  return Array.from(value)
+    .slice(0, Math.max(0, maxCodePoints))
+    .join('');
+}
+
+export interface IvSuffixOptions {
+  ivFormat?: IvEncodingFormat;
+  circledIvStyle?: CircledIvColorMode;
+  perfectIvSymbol?: string;
+}
+
+/**
+ * Formats 0–15 Attack/Defense/HP IVs into either uppercase hexadecimal (0–F) or single-char
+ * Unicode circled numbers (⓪–⑮ / ⓿–⓯), using a customizable Perfect (15/15/15) symbol
+ * (defaults to "4*"; pass "" to encode 15/15/15 as regular 3-stat IVs like FFF or ⓯⓯⓯).
+ */
+export function formatIvSuffix(
+  ivAttack: number,
+  ivDefense: number,
+  ivHp: number,
+  options?: IvSuffixOptions
+): string {
+  const clampIv = (val: number) =>
+    Math.min(15, Math.max(0, Math.round(Number.isFinite(val) ? val : 0)));
+  const atk = clampIv(ivAttack);
+  const def = clampIv(ivDefense);
+  const hp = clampIv(ivHp);
+
+  const perfectSymbol =
+    options?.perfectIvSymbol !== undefined
+      ? sliceCodePoints(options.perfectIvSymbol, 4)
+      : '4*';
+  if (atk === 15 && def === 15 && hp === 15 && perfectSymbol.length > 0) {
+    return perfectSymbol;
+  }
+
+  if (options?.ivFormat === 'circled') {
+    const style: CircledIvColorMode = options.circledIvStyle ?? '15-black-rest-white';
+    const encodeCircled = (val: number): string => {
+      if (style === 'all-black') return BLACK_CIRCLED_IVS[val];
+      if (style === 'all-white') return WHITE_CIRCLED_IVS[val];
+      return val === 15 ? BLACK_CIRCLED_IVS[15] : WHITE_CIRCLED_IVS[val];
+    };
+    return `${encodeCircled(atk)}${encodeCircled(def)}${encodeCircled(hp)}`;
+  }
+
+  const toHexDigit = (val: number) => val.toString(16).toUpperCase();
+  return `${toHexDigit(atk)}${toHexDigit(def)}${toHexDigit(hp)}`;
+}
 
 /**
  * Formats 0–15 Attack/Defense/HP IVs into a compact uppercase hexadecimal suffix
@@ -53,16 +152,7 @@ export function formatIvHexSuffix(
   ivDefense: number,
   ivHp: number
 ): string {
-  const clampIv = (val: number) =>
-    Math.min(15, Math.max(0, Math.round(Number.isFinite(val) ? val : 0)));
-  const atk = clampIv(ivAttack);
-  const def = clampIv(ivDefense);
-  const hp = clampIv(ivHp);
-  if (atk === 15 && def === 15 && hp === 15) {
-    return '4*';
-  }
-  const toHexDigit = (val: number) => val.toString(16).toUpperCase();
-  return `${toHexDigit(atk)}${toHexDigit(def)}${toHexDigit(hp)}`;
+  return formatIvSuffix(ivAttack, ivDefense, ivHp);
 }
 
 /**
@@ -337,7 +427,7 @@ export function buildCustomFormattedNickname(
   maxLength: number = POKEMON_GO_MAX_NAME_LENGTH
 ): FormattedNickname {
   const safeMax = Math.max(4, Math.min(20, Math.round(maxLength || POKEMON_GO_MAX_NAME_LENGTH)));
-  const text = rawText.slice(0, safeMax);
+  const text = sliceCodePoints(rawText, safeMax);
   const slots: FormattedNickname['slots'] = Array.from(text).map((char, idx) => {
     const isDigit = char >= '0' && char <= '9';
     const isPlus = char === '+' || char === '*';
@@ -357,9 +447,9 @@ export function buildCustomFormattedNickname(
     scorePart: '',
     namePart: text,
     ivPart: '',
-    length: text.length,
+    length: slots.length,
     maxLength: safeMax,
-    isTruncated: rawText.length > safeMax,
+    isTruncated: codePointLength(rawText) > safeMax,
     slots,
   };
 }
@@ -367,7 +457,7 @@ export function buildCustomFormattedNickname(
 /**
  * Generates a pasteable Pokémon GO rename string adhering strictly to maxLength (default 12).
  * Only prepends sizing info (X#### / ####) when sizeClass is XXL or XXS (or XL with options.forceIncludeSize).
- * For Normal, XS, default XL, or options.ivsOnly, outputs Name + Hex IVs / 4* with no sizing prefix.
+ * For Normal, XS, default XL, or options.ivsOnly, outputs Name + IV suffix (HEX/Circled or Perfect symbol) with no sizing prefix.
  */
 export function formatShowcaseNickname(
   speciesName: string,
@@ -384,7 +474,9 @@ export function formatShowcaseNickname(
   const includeSize =
     !options?.ivsOnly && shouldPrependSizeInfo(sizeClass, Boolean(options?.forceIncludeSize));
 
-  const symbolPart = includeSize ? (config.symbols[sizeClass] ?? '').slice(0, maxLength) : '';
+  const symbolPart = includeSize
+    ? sliceCodePoints(config.symbols[sizeClass] ?? '', maxLength)
+    : '';
   const clampedScore = Math.max(
     0,
     Math.min(99999, Math.round(Number.isFinite(totalScore) ? totalScore : 0))
@@ -401,7 +493,11 @@ export function formatShowcaseNickname(
 
   const ivPart =
     config.appendHexIvs !== false && ivs
-      ? formatIvHexSuffix(ivs.ivAttack, ivs.ivDefense, ivs.ivHp)
+      ? formatIvSuffix(ivs.ivAttack, ivs.ivDefense, ivs.ivHp, {
+          ivFormat: config.ivFormat,
+          circledIvStyle: config.circledIvStyle,
+          perfectIvSymbol: config.perfectIvSymbol,
+        })
       : '';
 
   const sep = config.separator ?? '';
@@ -437,16 +533,18 @@ export function formatShowcaseNickname(
   };
 
   const nonNameSegments = buildOrderedSegments('').length;
+  const sepCodeLen = codePointLength(sep);
+  const fullNameCodeLen = codePointLength(fullNormalizedName);
   const fixedNonNameLen =
-    symbolPart.length +
-    scorePart.length +
-    ivPart.length +
-    (nonNameSegments > 1 ? sep.length * (nonNameSegments - 1) : 0);
+    codePointLength(symbolPart) +
+    codePointLength(scorePart) +
+    codePointLength(ivPart) +
+    (nonNameSegments > 1 ? sepCodeLen * (nonNameSegments - 1) : 0);
 
-  const extraSepForName = nonNameSegments > 0 && fullNormalizedName.length > 0 ? sep.length : 0;
+  const extraSepForName = nonNameSegments > 0 && fullNameCodeLen > 0 ? sepCodeLen : 0;
   const availableForName = Math.max(0, maxLength - fixedNonNameLen - extraSepForName);
-  const namePart = fullNormalizedName.slice(0, availableForName);
-  const isTruncated = fullNormalizedName.length > namePart.length;
+  const namePart = sliceCodePoints(fullNormalizedName, availableForName);
+  const isTruncated = fullNameCodeLen > codePointLength(namePart);
 
   const finalSegments = buildOrderedSegments(namePart);
   const slots: FormattedNickname['slots'] = [];
@@ -475,7 +573,7 @@ export function formatShowcaseNickname(
     scorePart,
     namePart,
     ivPart,
-    length: text.length,
+    length: slots.length,
     maxLength,
     isTruncated,
     slots,

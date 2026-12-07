@@ -71,15 +71,22 @@ class MainActivity : AppCompatActivity() {
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private lateinit var step1PermissionCard: LinearLayout
     private lateinit var tvOverlayStatus: TextView
     private lateinit var switchAppendHexIvs: SwitchCompat
     private lateinit var btnStartStopOverlay: TextView
     private lateinit var tvNamingPreview: TextView
     private lateinit var etXxlPrefix: EditText
     private lateinit var etXxsPrefix: EditText
+    private lateinit var etPerfectIvSymbol: EditText
+    private lateinit var ivFormatOptionsContainer: LinearLayout
+    private lateinit var circledStyleContainer: LinearLayout
     private val xxlSymbolChipViews = LinkedHashMap<String, TextView>()
     private val xxsSymbolChipViews = LinkedHashMap<String, TextView>()
     private val xxsDigitsChipViews = LinkedHashMap<Int, TextView>()
+    private val ivFormatChipViews = LinkedHashMap<String, TextView>()
+    private val circledStyleChipViews = LinkedHashMap<String, TextView>()
+    private val perfectSymbolChipViews = LinkedHashMap<String, TextView>()
     private lateinit var tvPvpNamingPreview: TextView
     private lateinit var etPvpGreatPrefix: EditText
     private lateinit var etPvpUltraPrefix: EditText
@@ -418,8 +425,9 @@ class MainActivity : AppCompatActivity() {
         // Direct GitHub APK Download Card
         container.addView(buildGithubUpdateCard())
 
-        // Step 1 Card: Display Over Other Apps (Read-Only HUD + Clipboard Copy)
+        // Step 1 Card: Display Over Other Apps (Read-Only HUD + Clipboard Copy) — automatically hidden once permission is granted
         val step1Card = createCardLayout()
+        step1PermissionCard = step1Card
         tvOverlayStatus = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -452,19 +460,19 @@ class MainActivity : AppCompatActivity() {
         container.addView(pvpScansSection)
         refreshModeTabVisuals()
 
-        // Native Naming Convention Card (XXL & XXS Prefix Inputs + Presets + XXS 3-Digit Padding + Live Preview)
+        // Native Naming Convention Card (XXL & XXS Prefix Inputs + Presets + HEX/Circled IVs + Custom 100% Perfect Symbol)
         val namingCard = createCardLayout().apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
         }
         val namingTitle = TextView(this).apply {
-            text = "XXL & XXS Prefix Format + Hex IVs (12-char limit)"
+            text = "XXL & XXS Prefix + IV Format (12-char limit)"
             setTextColor(Color.parseColor("#0F172A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
         }
         tvNamingPreview = TextView(this).apply {
             setTextColor(Color.parseColor("#2563EB"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(6), 0, dp(10))
         }
@@ -472,10 +480,10 @@ class MainActivity : AppCompatActivity() {
         val hexIvRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(8))
         }
         val hexIvLabel = TextView(this).apply {
-            text = "Append Hex IVs / 4* at end (9/14/12 → 9EC, 100% → 4*)"
+            text = "Append IVs / 100% Perfect symbol at end"
             setTextColor(Color.parseColor("#334155"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -495,6 +503,178 @@ class MainActivity : AppCompatActivity() {
         }
         hexIvRow.addView(hexIvLabel)
         hexIvRow.addView(switchAppendHexIvs)
+
+        // IV Encoding Format (HEX vs Circled), Circled Style (15 Black / All Black / All White), & Perfect 100% Symbol
+        ivFormatOptionsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#F8FAFC"))
+                setStroke(dp(1), Color.parseColor("#E2E8F0"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+
+        val ivFormatLabel = TextView(this).apply {
+            text = "IV Number Encoding (Default: HEX)"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        }
+        val ivFormatRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        ivFormatChipViews.clear()
+        val ivFormatOptions = listOf("hex" to "HEX (9EC)", "circled" to "Circled (⑬⑭⓯)")
+        for ((idx, pair) in ivFormatOptions.withIndex()) {
+            val (fmtVal, fmtLbl) = pair
+            val chip = TextView(this).apply {
+                text = fmtLbl
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < ivFormatOptions.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(curPrefs.copy(ivFormat = fmtVal))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+            ivFormatChipViews[fmtVal] = chip
+            ivFormatRow.addView(chip)
+        }
+
+        circledStyleContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val circledStyleLabel = TextView(this).apply {
+            text = "Circled IV Style"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        }
+        val circledStyleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        circledStyleChipViews.clear()
+        val circledStyleOptions = listOf(
+            "15-black-rest-white" to "15 Black ⑬⓯",
+            "all-black" to "All Black ⓭⓯",
+            "all-white" to "All White ⑬⑮"
+        )
+        for ((idx, pair) in circledStyleOptions.withIndex()) {
+            val (styleVal, styleLbl) = pair
+            val chip = TextView(this).apply {
+                text = styleLbl
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < circledStyleOptions.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(curPrefs.copy(circledIvStyle = styleVal))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+            circledStyleChipViews[styleVal] = chip
+            circledStyleRow.addView(chip)
+        }
+        circledStyleContainer.addView(circledStyleLabel)
+        circledStyleContainer.addView(circledStyleRow)
+
+        val perfectLabel = TextView(this).apply {
+            text = "Perfect 100% (15/15/15) Symbol"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        }
+        val perfectRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        etPerfectIvSymbol = EditText(this).apply {
+            setText(initialNamingPrefs.perfectIvSymbol)
+            hint = "4*"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(dp(58), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
+        }
+        etPerfectIvSymbol.addTextChangedListener(simpleWatcher { raw ->
+            if (!suppressPrefixWatchers) {
+                val cur = ShowcaseEngine.loadNamingPreferences(this)
+                saveNamingPreferences(cur.copy(perfectIvSymbol = ShowcaseEngine.takeCodePoints(raw, 4)))
+                PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                refreshNamingPreview()
+            }
+        })
+        perfectRow.addView(etPerfectIvSymbol)
+        perfectSymbolChipViews.clear()
+        val perfectPresets = listOf(
+            "4*" to "4*",
+            "💯" to "💯",
+            "100" to "100",
+            "★" to "★",
+            "" to "IVs"
+        )
+        for ((idx, pair) in perfectPresets.withIndex()) {
+            val (pVal, pLbl) = pair
+            val chip = TextView(this).apply {
+                text = pLbl
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(7), dp(6), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < perfectPresets.lastIndex) marginEnd = dp(4)
+                }
+                setOnClickListener {
+                    val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(curPrefs.copy(perfectIvSymbol = pVal))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+            perfectSymbolChipViews[pVal] = chip
+            perfectRow.addView(chip)
+        }
+
+        ivFormatOptionsContainer.addView(ivFormatLabel)
+        ivFormatOptionsContainer.addView(ivFormatRow)
+        ivFormatOptionsContainer.addView(circledStyleContainer)
+        ivFormatOptionsContainer.addView(perfectLabel)
+        ivFormatOptionsContainer.addView(perfectRow)
 
         // Editable XXL & XXS Prefix Row
         val prefixInputsRow = LinearLayout(this).apply {
@@ -548,7 +728,7 @@ class MainActivity : AppCompatActivity() {
         etXxlPrefix.addTextChangedListener(simpleWatcher { raw ->
             if (!suppressPrefixWatchers) {
                 val cur = ShowcaseEngine.loadNamingPreferences(this)
-                saveNamingPreferences(cur.copy(xxlSymbol = raw.take(3)))
+                saveNamingPreferences(cur.copy(xxlSymbol = ShowcaseEngine.takeCodePoints(raw, 3)))
                 PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
                 refreshNamingPreview()
             }
@@ -556,7 +736,7 @@ class MainActivity : AppCompatActivity() {
         etXxsPrefix.addTextChangedListener(simpleWatcher { raw ->
             if (!suppressPrefixWatchers) {
                 val cur = ShowcaseEngine.loadNamingPreferences(this)
-                saveNamingPreferences(cur.copy(xxsSymbol = raw.take(3)))
+                saveNamingPreferences(cur.copy(xxsSymbol = ShowcaseEngine.takeCodePoints(raw, 3)))
                 PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
                 refreshNamingPreview()
             }
@@ -576,25 +756,26 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(8) }
         }
         xxlSymbolChipViews.clear()
-        val xxlSymbols = listOf("X", "♛", "★", "▲", "Ω")
-        for ((idx, sym) in xxlSymbols.withIndex()) {
+        val xxlSymbols = listOf("X" to "X", "⇑" to "⇑", "⇈" to "⇈", "▲" to "▲", "" to "None")
+        for ((idx, pair) in xxlSymbols.withIndex()) {
+            val (symVal, symLabel) = pair
             val chip = TextView(this).apply {
-                text = sym
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                text = symLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx < xxlSymbols.lastIndex) marginEnd = dp(5)
                 }
                 setOnClickListener {
                     val curPrefs = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
-                    saveNamingPreferences(curPrefs.copy(xxlSymbol = sym))
+                    saveNamingPreferences(curPrefs.copy(xxlSymbol = symVal))
                     PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
                     refreshNamingPreview()
                 }
             }
-            xxlSymbolChipViews[sym] = chip
+            xxlSymbolChipViews[symVal] = chip
             symbolRow.addView(chip)
         }
 
@@ -612,7 +793,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(8) }
         }
         xxsSymbolChipViews.clear()
-        val xxsSymbols = listOf("x" to "x", "s" to "s", "▾" to "▾", "μ" to "μ", "" to "None")
+        val xxsSymbols = listOf("x" to "x", "⇓" to "⇓", "⇊" to "⇊", "▼" to "▼", "" to "None")
         for ((idx, pair) in xxsSymbols.withIndex()) {
             val (symVal, symLabel) = pair
             val chip = TextView(this).apply {
@@ -672,6 +853,7 @@ class MainActivity : AppCompatActivity() {
         namingCard.addView(namingTitle)
         namingCard.addView(tvNamingPreview)
         namingCard.addView(hexIvRow)
+        namingCard.addView(ivFormatOptionsContainer)
         namingCard.addView(prefixInputsRow)
         namingCard.addView(xxlPresetsLabel)
         namingCard.addView(symbolRow)
@@ -1141,7 +1323,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveNamingPreferences(prefs: NamingPreferences) {
         fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
-        val json = """{"maxLength":${prefs.maxLength},"scoreDigits":${prefs.scoreDigits},"xxsScoreDigits":${prefs.xxsScoreDigits},"order":"${esc(prefs.order)}","separator":"${esc(prefs.separator)}","lettersOnly":${prefs.lettersOnly},"nameCase":"${esc(prefs.nameCase)}","appendHexIvs":${prefs.appendHexIvs},"symbols":{"XXL":"${esc(prefs.xxlSymbol)}","XL":"${esc(prefs.xlSymbol)}","Normal":"${esc(prefs.normalSymbol)}","XS":"${esc(prefs.xsSymbol)}","XXS":"${esc(prefs.xxsSymbol)}"},"pvpNaming":{"greatPrefix":"${esc(prefs.pvpGreatPrefix)}","ultraPrefix":"${esc(prefs.pvpUltraPrefix)}","dualMoveSymbol":"${esc(prefs.pvpDualMoveSymbol)}","legacyMoveSymbol":"${esc(prefs.pvpLegacyMoveSymbol)}","rankDigits":${prefs.pvpRankDigits},"defaultXxlCombo":${prefs.pvpDefaultXxlCombo}}}"""
+        val json = """{"maxLength":${prefs.maxLength},"scoreDigits":${prefs.scoreDigits},"xxsScoreDigits":${prefs.xxsScoreDigits},"order":"${esc(prefs.order)}","separator":"${esc(prefs.separator)}","lettersOnly":${prefs.lettersOnly},"nameCase":"${esc(prefs.nameCase)}","appendHexIvs":${prefs.appendHexIvs},"ivFormat":"${esc(prefs.ivFormat)}","circledIvStyle":"${esc(prefs.circledIvStyle)}","perfectIvSymbol":"${esc(prefs.perfectIvSymbol)}","symbols":{"XXL":"${esc(prefs.xxlSymbol)}","XL":"${esc(prefs.xlSymbol)}","Normal":"${esc(prefs.normalSymbol)}","XS":"${esc(prefs.xsSymbol)}","XXS":"${esc(prefs.xxsSymbol)}"},"pvpNaming":{"greatPrefix":"${esc(prefs.pvpGreatPrefix)}","ultraPrefix":"${esc(prefs.pvpUltraPrefix)}","dualMoveSymbol":"${esc(prefs.pvpDualMoveSymbol)}","legacyMoveSymbol":"${esc(prefs.pvpLegacyMoveSymbol)}","rankDigits":${prefs.pvpRankDigits},"defaultXxlCombo":${prefs.pvpDefaultXxlCombo}}}"""
         getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
             .edit()
             .putString("naming_config_json", json)
@@ -1157,6 +1339,14 @@ class MainActivity : AppCompatActivity() {
         }
         suppressSwitchCallback = false
 
+        if (::ivFormatOptionsContainer.isInitialized) {
+            ivFormatOptionsContainer.visibility = if (prefs.appendHexIvs) View.VISIBLE else View.GONE
+        }
+        if (::circledStyleContainer.isInitialized) {
+            circledStyleContainer.visibility =
+                if (prefs.appendHexIvs && prefs.ivFormat == "circled") View.VISIBLE else View.GONE
+        }
+
         suppressPrefixWatchers = true
         if (::etXxlPrefix.isInitialized && etXxlPrefix.text.toString() != prefs.xxlSymbol) {
             etXxlPrefix.setText(prefs.xxlSymbol)
@@ -1166,8 +1356,39 @@ class MainActivity : AppCompatActivity() {
             etXxsPrefix.setText(prefs.xxsSymbol)
             etXxsPrefix.setSelection(etXxsPrefix.text.length)
         }
+        if (::etPerfectIvSymbol.isInitialized && etPerfectIvSymbol.text.toString() != prefs.perfectIvSymbol) {
+            etPerfectIvSymbol.setText(prefs.perfectIvSymbol)
+            etPerfectIvSymbol.setSelection(etPerfectIvSymbol.text.length)
+        }
         suppressPrefixWatchers = false
 
+        for ((fmtVal, chip) in ivFormatChipViews) {
+            val active = prefs.ivFormat == fmtVal
+            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F172A"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (active) "#2563EB" else "#FFFFFF"))
+                setStroke(dp(1), Color.parseColor(if (active) "#2563EB" else "#CBD5E1"))
+            }
+        }
+        for ((styleVal, chip) in circledStyleChipViews) {
+            val active = prefs.circledIvStyle == styleVal
+            chip.setTextColor(Color.parseColor("#0F172A"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (active) "#DBEAFE" else "#FFFFFF"))
+                setStroke(dp(if (active) 2 else 1), Color.parseColor(if (active) "#2563EB" else "#CBD5E1"))
+            }
+        }
+        for ((perfVal, chip) in perfectSymbolChipViews) {
+            val active = prefs.perfectIvSymbol == perfVal
+            chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F172A"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (active) "#0F172A" else "#FFFFFF"))
+                setStroke(dp(1), Color.parseColor(if (active) "#0F172A" else "#CBD5E1"))
+            }
+        }
         for ((sym, chip) in xxlSymbolChipViews) {
             val active = prefs.xxlSymbol == sym
             chip.setTextColor(if (active) Color.WHITE else Color.parseColor("#0F172A"))
@@ -1216,7 +1437,17 @@ class MainActivity : AppCompatActivity() {
             ivHp = 12,
             includeHexIvs = true
         )
-        tvNamingPreview.text = "XXL: $xxlSample  ·  XXS: $xxsSample"
+        val perfectSample = ShowcaseEngine.formatShowcaseNickname(
+            speciesName = "Pidgey",
+            sizeClass = "XXL",
+            totalScore = 1178,
+            config = prefs,
+            ivAttack = 15,
+            ivDefense = 15,
+            ivHp = 15,
+            includeHexIvs = true
+        )
+        tvNamingPreview.text = "XXL: $xxlSample · XXS: $xxsSample · 100%: $perfectSample"
 
         if (::tvPvpNamingPreview.isInitialized) {
             val glSample = PvpRankingEngine.formatPvpNickname(
@@ -3183,6 +3414,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStatusLabels() {
         val overlayOk = Settings.canDrawOverlays(this)
+        if (::step1PermissionCard.isInitialized) {
+            step1PermissionCard.visibility = if (overlayOk) View.GONE else View.VISIBLE
+        }
         tvOverlayStatus.text = if (overlayOk) {
             "Floating HUD Permission: Granted ✓ (Clipboard Auto-Copy Active)"
         } else {
@@ -3250,7 +3484,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.19"
+            val vName = pkgInfo.versionName ?: "1.2.20"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -3258,7 +3492,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.19" to 0L
+            "1.2.20" to 0L
         }
     }
 
@@ -3271,7 +3505,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.19"
+            val vName = pkgInfo.versionName ?: "1.2.20"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -3292,7 +3526,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.19"
+            "v1.2.20"
         }
     }
 

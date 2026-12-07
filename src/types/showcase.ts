@@ -4,6 +4,10 @@ export type NamingOrder = 'symbol-score-name' | 'score-symbol-name' | 'name-symb
 
 export type NameCaseMode = 'title' | 'upper' | 'lower';
 
+export type IvEncodingFormat = 'hex' | 'circled';
+
+export type CircledIvColorMode = '15-black-rest-white' | 'all-black' | 'all-white';
+
 export type ShowcaseComparisonMode = 'species' | 'baseline';
 
 export interface PokemonSpecies {
@@ -195,7 +199,10 @@ export interface NamingConfig {
   separator: '' | ' ' | '·' | '-';
   lettersOnly: boolean; // strip spaces/punctuation from species name
   nameCase: NameCaseMode;
-  appendHexIvs?: boolean; // Append 3-char uppercase hex IVs at end (e.g. 9/14/12 -> 9EC => X1077Pidg9EC)
+  appendHexIvs?: boolean; // Append 3-stat IVs / perfect symbol at end (e.g. 9/14/12 -> 9EC or ⑨⑭⑫)
+  ivFormat?: IvEncodingFormat; // Default 'hex' (0-F) or 'circled' (⓪-⑮ / ⓿-⓯)
+  circledIvStyle?: CircledIvColorMode; // Default '15-black-rest-white' (15=⓯, 0-14=⓪-⑭), 'all-black', or 'all-white'
+  perfectIvSymbol?: string; // Default '4*'; '' falls back to 3-stat IV encoding (FFF / ⓯⓯⓯)
   symbols: Record<SizeClass, string>;
   pvpNaming?: PvpNamingConfig;
 }

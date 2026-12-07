@@ -42,6 +42,9 @@ data class NamingPreferences(
     val lettersOnly: Boolean = true,
     val nameCase: String = "title",
     val appendHexIvs: Boolean = true,
+    val ivFormat: String = "hex",
+    val circledIvStyle: String = "15-black-rest-white",
+    val perfectIvSymbol: String = "4*",
     val xxlSymbol: String = "X",
     val xlSymbol: String = "",
     val normalSymbol: String = "",
@@ -309,6 +312,18 @@ object ShowcaseEngine {
                 !hasXxsDigits && rawXxsSym.isEmpty() -> "x"
                 else -> rawXxsSym
             }
+            val rawIvFormat = obj.optString("ivFormat", "hex")
+            val resolvedIvFormat = if (rawIvFormat == "circled") "circled" else "hex"
+            val rawCircledStyle = obj.optString("circledIvStyle", "15-black-rest-white")
+            val resolvedCircledStyle = when (rawCircledStyle) {
+                "all-black", "all-white", "15-black-rest-white" -> rawCircledStyle
+                else -> "15-black-rest-white"
+            }
+            val resolvedPerfectSym = if (obj.has("perfectIvSymbol")) {
+                takeCodePoints(obj.optString("perfectIvSymbol", "4*"), 4)
+            } else {
+                "4*"
+            }
             NamingPreferences(
                 maxLength = obj.optInt("maxLength", 12).coerceIn(4, 20),
                 scoreDigits = obj.optInt("scoreDigits", 4).coerceIn(0, 5),
@@ -318,6 +333,9 @@ object ShowcaseEngine {
                 lettersOnly = obj.optBoolean("lettersOnly", true),
                 nameCase = obj.optString("nameCase", "title"),
                 appendHexIvs = obj.optBoolean("appendHexIvs", true),
+                ivFormat = resolvedIvFormat,
+                circledIvStyle = resolvedCircledStyle,
+                perfectIvSymbol = resolvedPerfectSym,
                 xxlSymbol = symbols?.optString("XXL", "X") ?: "X",
                 xlSymbol = symbols?.optString("XL", "") ?: "",
                 normalSymbol = symbols?.optString("Normal", "") ?: "",
@@ -393,6 +411,57 @@ object ShowcaseEngine {
         )
     }
 
+    private val whiteCircledIvs = arrayOf(
+        "⓪", "①", "②", "③", "④", "⑤", "⑥", "⑦",
+        "⑧", "⑨", "⑩", "⑪", "⑫", "⑬", "⑭", "⑮"
+    )
+
+    private val blackCircledIvs = arrayOf(
+        "⓿", "❶", "❷", "❸", "❹", "❺", "❻", "❼",
+        "❽", "❾", "❿", "⓫", "⓬", "⓭", "⓮", "⓯"
+    )
+
+    fun codePointCountOf(value: String): Int =
+        if (value.isEmpty()) 0 else value.codePointCount(0, value.length)
+
+    fun takeCodePoints(value: String, maxCodePoints: Int): String {
+        if (maxCodePoints <= 0 || value.isEmpty()) return ""
+        val totalCp = value.codePointCount(0, value.length)
+        if (totalCp <= maxCodePoints) return value
+        val endIdx = value.offsetByCodePoints(0, maxCodePoints)
+        return value.substring(0, endIdx)
+    }
+
+    fun formatIvSuffix(
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        ivFormat: String = "hex",
+        circledIvStyle: String = "15-black-rest-white",
+        perfectIvSymbol: String = "4*"
+    ): String {
+        val atk = ivAttack.coerceIn(0, 15)
+        val def = ivDefense.coerceIn(0, 15)
+        val hp = ivHp.coerceIn(0, 15)
+        val trimmedPerfect = takeCodePoints(perfectIvSymbol, 4)
+        if (atk == 15 && def == 15 && hp == 15 && trimmedPerfect.isNotEmpty()) {
+            return trimmedPerfect
+        }
+        if (ivFormat == "circled") {
+            fun encodeCircled(v: Int): String = when (circledIvStyle) {
+                "all-black" -> blackCircledIvs[v]
+                "all-white" -> whiteCircledIvs[v]
+                else -> if (v == 15) blackCircledIvs[15] else whiteCircledIvs[v]
+            }
+            return "${encodeCircled(atk)}${encodeCircled(def)}${encodeCircled(hp)}"
+        }
+        val hexChars = "0123456789ABCDEF"
+        val a = hexChars[atk]
+        val d = hexChars[def]
+        val h = hexChars[hp]
+        return "$a$d$h"
+    }
+
     fun formatIvHexSuffix(ivAttack: Int, ivDefense: Int, ivHp: Int): String {
         val atk = ivAttack.coerceIn(0, 15)
         val def = ivDefense.coerceIn(0, 15)
@@ -400,11 +469,7 @@ object ShowcaseEngine {
         if (atk == 15 && def == 15 && hp == 15) {
             return "4*"
         }
-        val hexChars = "0123456789ABCDEF"
-        val a = hexChars[atk]
-        val d = hexChars[def]
-        val h = hexChars[hp]
-        return "$a$d$h"
+        return formatIvSuffix(atk, def, hp, ivFormat = "hex", perfectIvSymbol = "4*")
     }
 
     fun getFormVariants(
@@ -484,7 +549,7 @@ object ShowcaseEngine {
     ): String {
         val maxLen = config.maxLength.coerceIn(4, 20)
         val includeSize = !ivsOnly && shouldPrependSizeInfo(sizeClass, forceIncludeSize)
-        val symbolPart = if (includeSize) config.symbolFor(sizeClass).take(maxLen) else ""
+        val symbolPart = if (includeSize) takeCodePoints(config.symbolFor(sizeClass), maxLen) else ""
         val clamped = totalScore.coerceIn(0, 99999)
         val padDigits = config.digitsFor(sizeClass).coerceIn(0, 5)
         val scorePart = if (includeSize) {
@@ -498,7 +563,14 @@ object ShowcaseEngine {
         }
         val sep = config.separator
         val ivPart = if (includeHexIvs && config.appendHexIvs) {
-            formatIvHexSuffix(ivAttack, ivDefense, ivHp)
+            formatIvSuffix(
+                ivAttack = ivAttack,
+                ivDefense = ivDefense,
+                ivHp = ivHp,
+                ivFormat = config.ivFormat,
+                circledIvStyle = config.circledIvStyle,
+                perfectIvSymbol = config.perfectIvSymbol
+            )
         } else {
             ""
         }
@@ -514,13 +586,14 @@ object ShowcaseEngine {
         }
 
         val nonNameSegs = ordered("")
-        val fixedLen = nonNameSegs.sumOf { it.length } +
-            if (nonNameSegs.size > 1) sep.length * (nonNameSegs.size - 1) else 0
-        val extraSep = if (nonNameSegs.isNotEmpty() && normalizedName.isNotEmpty()) sep.length else 0
+        val sepCpLen = codePointCountOf(sep)
+        val fixedLen = nonNameSegs.sumOf { codePointCountOf(it) } +
+            if (nonNameSegs.size > 1) sepCpLen * (nonNameSegs.size - 1) else 0
+        val extraSep = if (nonNameSegs.isNotEmpty() && normalizedName.isNotEmpty()) sepCpLen else 0
         val availableForName = max(0, maxLen - fixedLen - extraSep)
-        val nameSlice = normalizedName.take(availableForName)
+        val nameSlice = takeCodePoints(normalizedName, availableForName)
 
-        return ordered(nameSlice).joinToString(sep).take(maxLen)
+        return takeCodePoints(ordered(nameSlice).joinToString(sep), maxLen)
     }
 
     private fun normalizeSpeciesForNickname(
@@ -1179,11 +1252,14 @@ object ShowcaseEngine {
         for (line in nameBandText.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.contains("HP", ignoreCase = true)) continue
-            // Extract alphabetic chunks (e.g. "X1055Weed327", "x085Pidg9EC", or "X1178Pidge4*" -> strip leading symbol+score and trailing 4* or 3-hex IVs)
+            // Extract alphabetic chunks (e.g. "X1055Weed327", "⇑1077Pidg⑨⑭⑫", or "X1178Pidge4*" -> strip leading symbol+score and trailing 4*/100/💯/circled/hex IVs)
             val withoutLeadingScorePrefix = trimmed.replace(
                 Regex("^[^0-9A-Za-z]*[A-Za-z]{0,3}[0-9]{2,5}"),
                 ""
-            ).replace(Regex("(?:4[*★xX]|[0-9A-Fa-f]{3})$"), "")
+            ).replace(
+                Regex("(?:4[*★xX]|100|💯|[★✪]|[\\u2460-\\u246E\\u24EA-\\u24EF\\u24FF\\u2776-\\u277F]{1,3}|[0-9A-Fa-f]{3})$"),
+                ""
+            )
             for (run in Regex("[A-Za-zÀ-ÖØ-öø-ÿ]{3,}").findAll(withoutLeadingScorePrefix)) {
                 val low = run.value.lowercase(Locale.US)
                 if (low !in uiStopWords && low !in pokemonTypesSet) {

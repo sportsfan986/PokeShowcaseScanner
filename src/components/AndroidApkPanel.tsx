@@ -411,7 +411,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.19');
+      const res = await checkGithubLatestRelease(normalized, '1.2.20');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -479,8 +479,9 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                 <div>
                   <h2 className="text-lg font-bold">PokeScale Native APK Active</h2>
                   <p className="text-xs text-slate-300 mt-0.5">
-                    Overlay Permission: {overlayGranted ? 'Granted' : 'Required'} · Passive
-                    Read-Only Scan + System Clipboard Copy
+                    {overlayGranted
+                      ? 'Passive Read-Only Scan + System Clipboard Copy'
+                      : 'Floating HUD Permission Required · Passive Read-Only Scan + System Clipboard Copy'}
                   </p>
                 </div>
 
@@ -583,20 +584,21 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
                 <div className="py-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    02. Hex IVs + 4* Hundo Suffix (X1178Vulp4*) &amp; ToS-Safe Clipboard Copy
+                    02. Hex or Circled IVs (⑬⑭⓯) + Custom 100% Perfect Suffix &amp; ToS-Safe Copy
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Appends uppercase hex IVs (<code className="font-mono">0–F</code>) once
-                    Appraisal links — and automatically marks <code className="font-mono">15/15/15</code>{' '}
-                    hundos as <code className="font-mono">4*</code> at the end instead of{' '}
-                    <code className="font-mono">FFF</code>. Copies exclusively to the Android
+                    Appends uppercase hex IVs (<code className="font-mono">0–F</code>, default) or
+                    circled numbers (<code className="font-mono">⑬⑭⓯</code>) once Appraisal links —
+                    and marks <code className="font-mono">15/15/15</code> hundos with{' '}
+                    <code className="font-mono">4*</code> (or <code className="font-mono">💯</code> /{' '}
+                    <code className="font-mono">100</code>). Copies exclusively to the Android
                     system clipboard with zero UI automation or game interaction.
                   </p>
                 </div>
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.19)
+                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.20)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -614,7 +616,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                       <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
                       UTC <code className="font-mono">versionCode</code> + your{' '}
                       <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.19</code>, preserving Floating Overlay
+                      <code className="font-mono">v1.2.20</code>, preserving Floating Overlay
                       permission across every update.
                     </li>
                     <li>
@@ -713,7 +715,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.19`
+                        ? `Newer than v1.2.20`
                         : 'Matches latest Release'}
                     </span>
                   </div>
