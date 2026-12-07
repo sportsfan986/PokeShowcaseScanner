@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — PokeScale</title>
+  <link rel="icon" type="image/png" href="/pokescale-logo-120.png" />
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 40px auto;
+      padding: 32px 24px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+    }
+    h1 { font-size: 1.6rem; margin: 0; }
+    h2 { font-size: 1.1rem; margin-top: 24px; color: #1e293b; }
+    p, li { font-size: 0.95rem; color: #334155; }
+    code {
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+    }
+    a { color: #2563eb; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .meta { font-size: 0.85rem; color: #64748b; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <img src="/pokescale-logo-120.png" alt="PokeScale Logo" />
+      <div>
+        <h1>PokeScale Privacy Policy</h1>
+        <div class="meta">Effective Date: December 7, 2026</div>
+      </div>
+    </div>
+
+    <p>
+      <strong>PokeScale</strong> is an offline-first Pokémon GO Showcase score calculator, PvP IV
+      nickname formatter, and companion utility available on the Web and Android
+      (<code>app.pokescale.scanner</code>).
+    </p>
+
+    <h2>1. On-Device OCR &amp; Local Storage</h2>
+    <p>
+      All screenshot scanning, live screen-capture OCR, IV bar measurement, Showcase scoring, and
+      PvP rank calculations run locally on your own device (in your browser or inside the Android
+      app). Scanned images and screen frames are processed in volatile memory and are never uploaded
+      to any PokeScale server. Saved scans and naming preferences are stored locally on your device
+      (<code>localStorage</code> on Web or app-private storage on Android).
+    </p>
+
+    <h2>2. Optional Google Drive Sync (<code>drive.file</code> Scope Only)</h2>
+    <p>
+      If you choose to connect Google Drive in the <strong>PvP Scans</strong> tab to sync your
+      logged PvP candidates across your own devices:
+    </p>
+    <ul>
+      <li>
+        PokeScale requests only the narrow, non-sensitive
+        <code>https://www.googleapis.com/auth/drive.file</code> permission.
+      </li>
+      <li>
+        PokeScale <strong>only</strong> reads and writes a single app-created JSON file named
+        <code>PokeScale_PvP_Scans_v1.json</code> inside <strong>your own personal Google Drive</strong>.
+      </li>
+      <li>
+        PokeScale cannot view, list, modify, or delete any other files or folders in your Google Drive.
+      </li>
+      <li>
+        Your Google OAuth token and Drive sync file communicate directly between your device and
+        Google's Drive API (<code>googleapis.com</code>) over HTTPS. PokeScale does not collect,
+        store, sell, or transmit your Google account data to any third-party or developer server.
+      </li>
+      <li>
+        PokeScale's use and transfer of information received from Google APIs adheres to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
+        including the Limited Use requirements.
+      </li>
+    </ul>
+
+    <h2>3. Disconnecting &amp; Deleting Your Data</h2>
+    <p>
+      You can disconnect Google Drive at any time using the <strong>Sign Out / Disconnect</strong>
+      button in Drive Setup, revoke access from your
+      <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Permissions</a>,
+      and delete <code>PokeScale_PvP_Scans_v1.json</code> directly in your Google Drive or clear
+      local candidates inside the app.
+    </p>
+
+    <h2>4. Contact</h2>
+    <p>
+      For questions about this Privacy Policy, contact:
+      <a href="mailto:sportsfan986@gmail.com">sportsfan986@gmail.com</a>.
+    </p>
+
+    <p style="margin-top: 28px; font-size: 0.88rem;">
+      <a href="/">← Return to PokeScale</a> · <a href="/terms">Terms of Service</a>
+    </p>
+  </main>
+</body>
+</html>

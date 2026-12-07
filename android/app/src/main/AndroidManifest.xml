@@ -15,6 +15,7 @@
     <!-- Allows launching Pokémon GO directly when starting the floating overlay on Android 11+ -->
     <queries>
         <package android:name="com.nianticlabs.pokemongo" />
+        <package android:name="com.gbl.overlay" />
     </queries>
 
     <application
@@ -33,6 +34,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Google OAuth 2.0 PKCE custom URI redirect: app.pokescale.scanner:/oauth2redirect -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.action.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="app.pokescale.scanner" />
             </intent-filter>
         </activity>
 

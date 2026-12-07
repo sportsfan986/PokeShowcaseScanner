@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 data class PvpLeagueRank(
-    val league: String, // "G" or "U"
+    val league: String, // "G", "U", or "M"
     val leagueName: String,
     val cpCap: Int,
     val rank: Int,
@@ -40,11 +40,12 @@ data class MoveDetectionResult(
     val movesSectionVisible: Boolean,
     val hasSecondMove: Boolean?,
     val hasLegacyMove: Boolean,
-    val detectedLegacyMoves: List<String>
+    val detectedLegacyMoves: List<String>,
+    val detectedMoveNames: List<String> = emptyList()
 )
 
 /**
- * 100% Offline Pokémon GO PvP Stat-Product Ranker (Great League 1500 & Ultra League 2500 only).
+ * 100% Offline Pokémon GO PvP Stat-Product Ranker (Great League 1500, Ultra League 2500, and Level 50 Master League for >93% IVs).
  * Computes exact #1-#4096 IV ranks across all reachable forward evolutionary stages below CP limit,
  * auto-detects Dual Move (2) and Legacy Move (+) from OCR text, and formats 12-char PvP / XXL strings.
  */
@@ -52,6 +53,7 @@ object PvpRankingEngine {
 
     const val GREAT_LEAGUE_CAP = 1500
     const val ULTRA_LEAGUE_CAP = 2500
+    const val MASTER_LEAGUE_CAP = 10000
 
     private val cpMultipliers = doubleArrayOf(
         0.094, 0.1351374318, 0.16639787, 0.192650919, 0.21573247, 0.2365726613, 0.25572005,
@@ -281,7 +283,12 @@ object PvpRankingEngine {
         val a = ivAttack.coerceIn(0, 15)
         val d = ivDefense.coerceIn(0, 15)
         val h = ivHp.coerceIn(0, 15)
-        val cpCap = if (league == "G") GREAT_LEAGUE_CAP else ULTRA_LEAGUE_CAP
+        val cpCap = when (league) {
+            "G" -> GREAT_LEAGUE_CAP
+            "U" -> ULTRA_LEAGUE_CAP
+            "M" -> MASTER_LEAGUE_CAP
+            else -> return null
+        }
 
         var chosenIdx = 0
         var chosenCp = 10
@@ -329,7 +336,11 @@ object PvpRankingEngine {
 
         return PvpLeagueRank(
             league = league,
-            leagueName = if (league == "G") "Great League" else "Ultra League",
+            leagueName = when (league) {
+                "G" -> "Great League"
+                "U" -> "Ultra League"
+                else -> "Master League"
+            },
             cpCap = cpCap,
             rank = rank,
             statProduct = statProd.toLong(),
@@ -518,6 +529,26 @@ object PvpRankingEngine {
         )
     }
 
+    fun resolveFinalEvolutionStage(
+        species: PokemonSpeciesEntry,
+        catalog: List<PokemonSpeciesEntry>
+    ): PokemonSpeciesEntry {
+        val reachable = getReachableEvolutionStages(species, catalog)
+        return reachable.firstOrNull() ?: species
+    }
+
+    fun calculateMasterLeagueCandidate(
+        species: PokemonSpeciesEntry,
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        catalog: List<PokemonSpeciesEntry>
+    ): Pair<PokemonSpeciesEntry, PvpLeagueRank>? {
+        val targetStage = resolveFinalEvolutionStage(species, catalog)
+        val rankEntry = calculatePvpLeagueRank(targetStage, ivAttack, ivDefense, ivHp, "M") ?: return null
+        return targetStage to rankEntry
+    }
+
     fun formatPvpNickname(
         speciesName: String,
         league: String,
@@ -550,7 +581,11 @@ object PvpRankingEngine {
         } else {
             ""
         }
-        val leagueTag = if (league == "G") greatPrefix.ifEmpty { "G" } else ultraPrefix.ifEmpty { "U" }
+        val leagueTag = when (league) {
+            "G" -> greatPrefix.ifEmpty { "G" }
+            "U" -> ultraPrefix.ifEmpty { "U" }
+            else -> "M"
+        }
         val rankRaw = max(1, rank).toString()
         val rankPad = rankDigits.coerceIn(0, 4)
         val rankStr = if (rankPad > 0) rankRaw.padStart(rankPad, '0') else rankRaw
@@ -572,10 +607,24 @@ object PvpRankingEngine {
             .find(normalized)
         val moveSlice = if (zoneMatch != null) normalized.substring(zoneMatch.range.first) else normalized
 
-        val detectedMoves = LinkedHashSet<String>()
+        val detectedDisplayMoves = LinkedHashSet<String>()
+        val detectedLowerMoves = LinkedHashSet<String>()
+        fun recordDetectedMove(rawMove: String) {
+            val clean = rawMove.replace(Regex("\\s+"), " ").trim()
+            if (clean.isEmpty()) return
+            val key = clean.lowercase(Locale.US)
+            if (detectedLowerMoves.add(key)) {
+                val formatted = clean.split(" ").joinToString(" ") { word ->
+                    word.split("-").joinToString("-") { seg ->
+                        if (seg.isEmpty()) seg else seg.first().uppercase() + seg.drop(1).lowercase(Locale.US)
+                    }
+                }
+                detectedDisplayMoves.add(formatted)
+            }
+        }
+
         for (m in commonMoveRegex.findAll(moveSlice)) {
-            val clean = m.value.replace(Regex("\\s+"), " ").trim()
-            if (clean.isNotEmpty()) detectedMoves.add(clean.lowercase(Locale.US))
+            recordDetectedMove(m.value)
         }
 
         val baseKey = species?.baseSpeciesName?.lowercase(Locale.US).orEmpty()
@@ -589,14 +638,14 @@ object PvpRankingEngine {
             val pattern = Regex("\\b$escapedTokens\\b", RegexOption.IGNORE_CASE)
             if (pattern.containsMatchIn(moveSlice)) {
                 detectedLegacy.add(move)
-                detectedMoves.add(move.lowercase(Locale.US))
+                recordDetectedMove(move)
             }
         }
 
-        val movesVisible = hasMoveTabs || hasNewAttack || detectedMoves.size >= 2
+        val movesVisible = hasMoveTabs || hasNewAttack || detectedLowerMoves.size >= 2
         val hasSecondMove = when {
             hasNewAttack -> false
-            movesVisible && detectedMoves.size >= 3 -> true
+            movesVisible && detectedLowerMoves.size >= 3 -> true
             else -> null
         }
 
@@ -604,7 +653,8 @@ object PvpRankingEngine {
             movesSectionVisible = movesVisible,
             hasSecondMove = hasSecondMove,
             hasLegacyMove = detectedLegacy.isNotEmpty(),
-            detectedLegacyMoves = detectedLegacy
+            detectedLegacyMoves = detectedLegacy,
+            detectedMoveNames = detectedDisplayMoves.toList()
         )
     }
 }

@@ -23,8 +23,10 @@ import java.util.Locale
 import android.view.Gravity
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.app.AlertDialog
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -35,17 +37,26 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import app.pokescale.scanner.engine.ActivePokemonScan
 import app.pokescale.scanner.engine.NamingPreferences
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
+import app.pokescale.scanner.engine.ShowcaseScoreResult
 import app.pokescale.scanner.overlay.PokeScaleOverlayService
+import app.pokescale.scanner.pvp.PvpCandidateRecord
+import app.pokescale.scanner.pvp.PvpCandidateStore
+import app.pokescale.scanner.sync.GoogleDrivePvpSync
 import app.pokescale.scanner.update.GithubApkUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import kotlin.math.roundToInt
 
 /**
  * Native PokeScale Launcher Activity + Optional Hybrid WebView Bridge (`window.PokeScaleAndroid`).
@@ -98,6 +109,11 @@ class MainActivity : AppCompatActivity() {
     private var manualSizeClass: String = "XXL"
     private var manualCurrentNickname: String = ""
     private var manualSelectedOptionKey: String = "default"
+    private var manualDualMoveFlag: Boolean = false
+    private var manualLegacyFlag: Boolean = false
+    private var manualShadowFlag: Boolean = false
+    private var manualPurifiedFlag: Boolean = false
+    private var manualLuckyFlag: Boolean = false
     private var suppressManualWatchers: Boolean = false
     private var manualInitialized: Boolean = false
     private lateinit var tvManualNickname: TextView
@@ -116,7 +132,80 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etManualIvAtk: EditText
     private lateinit var etManualIvDef: EditText
     private lateinit var etManualIvHp: EditText
+    private lateinit var btnManualDualChip: TextView
+    private lateinit var btnManualLegacyChip: TextView
+    private lateinit var btnManualShadowChip: TextView
+    private lateinit var btnManualPurifiedChip: TextView
+    private lateinit var btnManualLuckyChip: TextView
     private val manualSizeChipViews = LinkedHashMap<String, TextView>()
+
+    // ⚔️ PvP Scans Log, Google Drive Sync & SilphScope Export State
+    private var pvpScansInitialized: Boolean = false
+    private var pvpFilterMode: String = "all" // "all" | "G" | "U" | "M" | "unsent"
+    private var pvpGroupBySpecies: Boolean = false
+    private var pvpSearchQuery: String = ""
+    private val pvpSelectedIds = LinkedHashSet<String>()
+    private var pvpActiveList: List<PvpCandidateRecord> = emptyList()
+    private var isDriveSyncBusy: Boolean = false
+    private lateinit var tvPvpCountStatus: TextView
+    private lateinit var tvDriveSyncStatus: TextView
+    private lateinit var btnDriveSyncNow: TextView
+    private lateinit var btnDriveToggleSetup: TextView
+    private lateinit var pvpDriveSetupBox: LinearLayout
+    private lateinit var etDriveClientId: EditText
+    private val pvpFilterChipViews = LinkedHashMap<String, TextView>()
+    private lateinit var btnPvpGroupChip: TextView
+    private lateinit var etPvpSearch: EditText
+    private lateinit var pvpRowsContainer: LinearLayout
+    private lateinit var btnPvpSendSilphScope: TextView
+    private lateinit var btnPvpPruneSent: TextView
+    private var pendingDocumentText: String = ""
+    private var activeCsvImportInput: EditText? = null
+    private var activeCsvImportRefresh: (() -> Unit)? = null
+
+    private val csvImportDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        try {
+            val content = contentResolver.openInputStream(uri)?.use { stream ->
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
+            }.orEmpty()
+            if (content.isNotBlank()) {
+                activeCsvImportInput?.setText(content)
+                activeCsvImportRefresh?.invoke()
+            }
+        } catch (err: Exception) {
+            Toast.makeText(this, "Could not read CSV file: ${err.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val saveCsvDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        writePendingDocumentToUri(uri, "Saved CSV export ✓")
+    }
+
+    private val saveJsonDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        writePendingDocumentToUri(uri, "Saved pokescale_pvp_v1.json ✓")
+    }
+
+    private fun writePendingDocumentToUri(uri: Uri, successMessage: String) {
+        try {
+            contentResolver.openOutputStream(uri)?.use { stream ->
+                OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->
+                    writer.write(pendingDocumentText)
+                }
+            }
+            Toast.makeText(this, successMessage, Toast.LENGTH_SHORT).show()
+        } catch (err: Exception) {
+            Toast.makeText(this, "Failed to save file: ${err.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val mediaProjectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -172,8 +261,11 @@ class MainActivity : AppCompatActivity() {
         val manualSection = buildManualWhatIfSection(catalog).apply {
             visibility = View.GONE
         }
+        val pvpScansSection = buildPvpScansSection(catalog).apply {
+            visibility = View.GONE
+        }
 
-        // Top 2-Mode Switcher: Live Overlay Scanner vs Manual / What-If Calculator
+        // Top 3-Mode Switcher: Live Overlay | Manual / What-If | ⚔️ PvP Scans
         val modeTabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -190,34 +282,48 @@ class MainActivity : AppCompatActivity() {
         }
         val tabBtnScanner = TextView(this).apply {
             text = "Live Overlay"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tabBtnManual = TextView(this).apply {
-            text = "Manual / What-If"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            text = "What-If"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tabBtnPvpScans = TextView(this).apply {
+            text = "⚔️ PvP Scans"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f)
         }
         fun refreshModeTabVisuals() {
             val isScan = activeMainTab == "scanner"
-            tabBtnScanner.setTextColor(Color.parseColor(if (isScan) "#0F172A" else "#475569"))
-            tabBtnScanner.background = GradientDrawable().apply {
-                cornerRadius = dp(9).toFloat()
-                setColor(if (isScan) Color.WHITE else Color.TRANSPARENT)
+            val isManual = activeMainTab == "manual"
+            val isPvp = activeMainTab == "pvp"
+            val tabs = listOf(
+                Triple(tabBtnScanner, isScan, scannerSection),
+                Triple(tabBtnManual, isManual, manualSection),
+                Triple(tabBtnPvpScans, isPvp, pvpScansSection)
+            )
+            for ((btn, active, sec) in tabs) {
+                btn.setTextColor(Color.parseColor(if (active) "#0F172A" else "#475569"))
+                btn.background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(if (active) Color.WHITE else Color.TRANSPARENT)
+                }
+                sec.visibility = if (active) View.VISIBLE else View.GONE
             }
-            tabBtnManual.setTextColor(Color.parseColor(if (!isScan) "#0F172A" else "#475569"))
-            tabBtnManual.background = GradientDrawable().apply {
-                cornerRadius = dp(9).toFloat()
-                setColor(if (!isScan) Color.WHITE else Color.TRANSPARENT)
+            if (::updateCardRoot.isInitialized) {
+                updateCardRoot.visibility = if (isScan) View.VISIBLE else View.GONE
             }
-            scannerSection.visibility = if (isScan) View.VISIBLE else View.GONE
-            manualSection.visibility = if (!isScan) View.VISIBLE else View.GONE
         }
         tabBtnScanner.setOnClickListener {
             activeMainTab = "scanner"
@@ -228,8 +334,14 @@ class MainActivity : AppCompatActivity() {
             refreshModeTabVisuals()
             recalculateManualWhatIf()
         }
+        tabBtnPvpScans.setOnClickListener {
+            activeMainTab = "pvp"
+            refreshModeTabVisuals()
+            refreshPvpScansList()
+        }
         modeTabBar.addView(tabBtnScanner)
         modeTabBar.addView(tabBtnManual)
+        modeTabBar.addView(tabBtnPvpScans)
         container.addView(modeTabBar)
 
         // Direct GitHub APK Download Card
@@ -266,6 +378,7 @@ class MainActivity : AppCompatActivity() {
         scannerSection.addView(btnStartStopOverlay)
         container.addView(scannerSection)
         container.addView(manualSection)
+        container.addView(pvpScansSection)
         refreshModeTabVisuals()
 
         // Native Naming Convention Card (XXL & XXS Prefix Inputs + Presets + XXS 3-Digit Padding + Live Preview)
@@ -504,6 +617,32 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootScroll)
         refreshStatusLabels()
         refreshNamingPreview()
+        refreshPvpScansList()
+        handleOAuthRedirectIfPresent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthRedirectIfPresent(intent)
+    }
+
+    private fun handleOAuthRedirectIfPresent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "app.pokescale.scanner" && (uri.path == "/oauth2redirect" || uri.host == "oauth2redirect")) {
+            isDriveSyncBusy = true
+            refreshPvpScansList()
+            activityScope.launch {
+                val res = GoogleDrivePvpSync.handleAuthRedirectIntent(this@MainActivity, uri)
+                isDriveSyncBusy = false
+                res.onSuccess {
+                    Toast.makeText(this@MainActivity, "Google Drive synced (${it.size} PvP scans) ✓", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@MainActivity, err.message ?: "Google Drive auth failed", Toast.LENGTH_LONG).show()
+                }
+                refreshPvpScansList()
+            }
+        }
     }
 
     private fun buildPvpNamingCard(): LinearLayout {
@@ -1527,6 +1666,59 @@ class MainActivity : AppCompatActivity() {
         ivInputsRow.addView(etManualIvHp)
         formCard.addView(ivInputsRow)
 
+        val flagsStripLabel = TextView(this).apply {
+            text = "Move & Special Traits (for PvP Tap-to-Log)"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(10), 0, dp(5))
+        }
+        val manualFlagsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun makeManualFlagBtn(label: String, marginEndDp: Int, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (marginEndDp > 0) marginEnd = dp(marginEndDp)
+                }
+                setOnClickListener { onClick() }
+            }
+        btnManualDualChip = makeManualFlagBtn("2nd", 4) {
+            manualDualMoveFlag = !manualDualMoveFlag
+            recalculateManualWhatIf()
+        }
+        btnManualLegacyChip = makeManualFlagBtn("Legacy", 4) {
+            manualLegacyFlag = !manualLegacyFlag
+            recalculateManualWhatIf()
+        }
+        btnManualShadowChip = makeManualFlagBtn("🌑 Shd", 4) {
+            manualShadowFlag = !manualShadowFlag
+            if (manualShadowFlag) manualPurifiedFlag = false
+            recalculateManualWhatIf()
+        }
+        btnManualPurifiedChip = makeManualFlagBtn("✨ Pur", 4) {
+            manualPurifiedFlag = !manualPurifiedFlag
+            if (manualPurifiedFlag) manualShadowFlag = false
+            recalculateManualWhatIf()
+        }
+        btnManualLuckyChip = makeManualFlagBtn("🍀 Lck", 0) {
+            manualLuckyFlag = !manualLuckyFlag
+            recalculateManualWhatIf()
+        }
+        manualFlagsRow.addView(btnManualDualChip)
+        manualFlagsRow.addView(btnManualLegacyChip)
+        manualFlagsRow.addView(btnManualShadowChip)
+        manualFlagsRow.addView(btnManualPurifiedChip)
+        manualFlagsRow.addView(btnManualLuckyChip)
+        formCard.addView(flagsStripLabel)
+        formCard.addView(manualFlagsRow)
+
         wrapper.addView(formCard)
 
         // Wire Listeners
@@ -1795,6 +1987,48 @@ class MainActivity : AppCompatActivity() {
             ""
         }
 
+        fun styleManualFlagBtn(btn: TextView, active: Boolean, activeBg: String) {
+            btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#334155"))
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (active) activeBg else "#F1F5F9"))
+                setStroke(dp(1), Color.parseColor(if (active) activeBg else "#CBD5E1"))
+            }
+        }
+        if (::btnManualDualChip.isInitialized) {
+            styleManualFlagBtn(btnManualDualChip, manualDualMoveFlag, "#059669")
+            styleManualFlagBtn(btnManualLegacyChip, manualLegacyFlag, "#0284C7")
+            styleManualFlagBtn(btnManualShadowChip, manualShadowFlag, "#6D28D9")
+            styleManualFlagBtn(btnManualPurifiedChip, manualPurifiedFlag, "#0369A1")
+            styleManualFlagBtn(btnManualLuckyChip, manualLuckyFlag, "#D97706")
+        }
+
+        val ivTotal = atk + def + hp
+        val isMasterEligible = PvpCandidateStore.isMasterLeagueEligibleIv(atk, def, hp)
+        val ivPctInt = ((ivTotal / 45.0) * 100.0).roundToInt()
+        val manualScanSnapshot = ActivePokemonScan(
+            speciesName = spName,
+            cp = null,
+            baseHeight = speciesBaseH,
+            baseWeight = speciesBaseW,
+            xxlMaxRatio = speciesK,
+            heightM = hVal,
+            weightKg = wVal,
+            sizeClass = manualSizeClass,
+            ivAttack = atk,
+            ivDefense = def,
+            ivHp = hp,
+            ivLinked = true,
+            stepBadge = "Manual What-If",
+            score = score,
+            nickname = defaultNick,
+            dualMoved = manualDualMoveFlag,
+            legacyMove = manualLegacyFlag,
+            isShadow = manualShadowFlag,
+            isPurified = manualPurifiedFlag,
+            isLucky = manualLuckyFlag
+        )
+
         fun buildManualColHeader(title: String, colorHex: String): TextView =
             TextView(this).apply {
                 text = title
@@ -1812,7 +2046,8 @@ class MainActivity : AppCompatActivity() {
             targetNick: String,
             bgHex: String,
             strokeHex: String,
-            textHex: String
+            textHex: String,
+            onBeforeCopyLog: (() -> String?)? = null
         ): TextView {
             val isSelected = manualSelectedOptionKey == optKey
             return TextView(this).apply {
@@ -1838,7 +2073,12 @@ class MainActivity : AppCompatActivity() {
                     manualSelectedOptionKey = optKey
                     val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cb.setPrimaryClip(ClipData.newPlainText("PokeScale Nickname", targetNick))
-                    Toast.makeText(this@MainActivity, "Copied $targetNick", Toast.LENGTH_SHORT).show()
+                    val logNote = onBeforeCopyLog?.invoke()
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (logNote != null) "Copied $targetNick · $logNote" else "Copied $targetNick",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     recalculateManualWhatIf()
                 }
             }
@@ -1855,14 +2095,36 @@ class MainActivity : AppCompatActivity() {
 
         manualIvCol.addView(
             buildManualOptionBtn(
-                topLabel = "IVs Only",
+                topLabel = if (isMasterEligible) "$ivPctInt% 👑 ML" else "IVs Only",
                 subLabel = ivsOnlyNick,
                 optKey = "ivs-only",
                 targetNick = ivsOnlyNick,
-                bgHex = "#1E293B",
-                strokeHex = "#64748B",
-                textHex = "#F1F5F9"
-            )
+                bgHex = if (isMasterEligible) "#78350F" else "#1E293B",
+                strokeHex = if (isMasterEligible) "#FBBF24" else "#64748B",
+                textHex = if (isMasterEligible) "#FEF3C7" else "#F1F5F9"
+            ) {
+                if (!isMasterEligible) return@buildManualOptionBtn null
+                val mlRec = PvpCandidateStore.buildFromIvsOnlyTap(
+                    scan = manualScanSnapshot,
+                    ivsOnlyNickname = ivsOnlyNick,
+                    dualMoved = manualDualMoveFlag,
+                    legacyMove = manualLegacyFlag,
+                    isShadow = manualShadowFlag,
+                    isPurified = manualPurifiedFlag,
+                    isLucky = manualLuckyFlag,
+                    catalog = manualSpeciesCatalog,
+                    namingPrefs = prefs,
+                    sourceDevice = "android-manual"
+                )
+                if (mlRec != null) {
+                    PvpCandidateStore.upsert(this, mlRec)
+                    GoogleDrivePvpSync.scheduleSync(this) { refreshPvpScansList() }
+                    refreshPvpScansList()
+                    "Logged 👑 ML #${mlRec.rank}"
+                } else {
+                    null
+                }
+            }
         )
         if (manualSizeClass == "XL" && xlSizeNick.isNotEmpty()) {
             manualIvCol.addView(
@@ -1911,8 +2173,8 @@ class MainActivity : AppCompatActivity() {
                         speciesName = stage.species.name,
                         league = entry.league,
                         rank = entry.rank,
-                        dualMoved = false,
-                        legacyMove = false,
+                        dualMoved = manualDualMoveFlag,
+                        legacyMove = manualLegacyFlag,
                         xxlScore = if (prefs.pvpDefaultXxlCombo && manualSizeClass == "XXL") score.totalScore else null,
                         xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
                         scoreDigits = prefs.scoreDigits,
@@ -1939,7 +2201,30 @@ class MainActivity : AppCompatActivity() {
                             bgHex = if (isGreat) "#1E3A8A" else "#78350F",
                             strokeHex = if (isGreat) "#38BDF8" else "#FBBF24",
                             textHex = if (isGreat) "#E0F2FE" else "#FEF3C7"
-                        )
+                        ) {
+                            val rec = PvpCandidateStore.buildFromPvpLeagueTap(
+                                scan = manualScanSnapshot,
+                                targetStageSpecies = stage.species,
+                                leagueEntry = entry,
+                                pvpNickname = formatted,
+                                dualMoved = manualDualMoveFlag,
+                                legacyMove = manualLegacyFlag,
+                                isShadow = manualShadowFlag,
+                                isPurified = manualPurifiedFlag,
+                                isLucky = manualLuckyFlag,
+                                catalog = manualSpeciesCatalog,
+                                namingPrefs = prefs,
+                                sourceDevice = "android-manual"
+                            )
+                            if (rec != null) {
+                                PvpCandidateStore.upsert(this, rec)
+                                GoogleDrivePvpSync.scheduleSync(this) { refreshPvpScansList() }
+                                refreshPvpScansList()
+                                "Logged ${rec.league}L #${rec.rank}"
+                            } else {
+                                null
+                            }
+                        }
                     )
                     if (isGreat) greatCount++ else ultraCount++
                 }
@@ -2014,6 +2299,733 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshStatusLabels()
         refreshNamingPreview()
+        refreshPvpScansList()
+        if (GoogleDrivePvpSync.isConnected(this) && !isDriveSyncBusy) {
+            triggerDriveSyncNow(silent = true)
+        }
+    }
+
+    private fun buildPvpScansSection(catalog: List<PokemonSpeciesEntry>): LinearLayout {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        // 1. Status Header + Google Drive Sync + Import Card
+        val statusCard = createCardLayout()
+        val headerTitle = TextView(this).apply {
+            text = "⚔️ PvP Candidate Log & SilphScope Sync"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        tvPvpCountStatus = TextView(this).apply {
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(4), 0, dp(2))
+        }
+        tvDriveSyncStatus = TextView(this).apply {
+            setTextColor(Color.parseColor("#0369A1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        }
+
+        val syncActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        fun smallHeaderBtn(label: String, bgHex: String, fgHex: String, marginEndDp: Int, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor(fgHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(Color.parseColor(bgHex))
+                    if (bgHex == "#F1F5F9") setStroke(dp(1), Color.parseColor("#CBD5E1"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (marginEndDp > 0) marginEnd = dp(marginEndDp)
+                }
+                setOnClickListener { onClick() }
+            }
+
+        btnDriveSyncNow = smallHeaderBtn("Sign in & Sync Drive", "#0284C7", "#FFFFFF", 5) {
+            triggerDriveSyncNow(silent = false)
+        }
+        btnDriveToggleSetup = smallHeaderBtn("☁ Drive Options", "#F1F5F9", "#0F172A", 5) {
+            pvpDriveSetupBox.visibility = if (pvpDriveSetupBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        val btnImportCsv = smallHeaderBtn("📥 Import CSV", "#F1F5F9", "#0F172A", 0) {
+            openCsvImportDialog(catalog)
+        }
+        syncActionRow.addView(btnDriveSyncNow)
+        syncActionRow.addView(btnDriveToggleSetup)
+        syncActionRow.addView(btnImportCsv)
+
+        // Collapsible Google Drive Account & Optional Custom Client ID Override (drive.file scope)
+        pvpDriveSetupBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#F8FAFC"))
+                setStroke(dp(1), Color.parseColor("#CBD5E1"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        val driveSetupHint = TextView(this).apply {
+            text = "Syncs PokeScale_PvP_Scans_v1.json in your own Google Drive (drive.file scope only). Built-in Client ID is pre-configured—leave override blank unless using a custom Google Cloud project."
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, 0, 0, dp(6))
+        }
+        etDriveClientId = EditText(this).apply {
+            setText(GoogleDrivePvpSync.getCustomSavedClientId(this@MainActivity))
+            hint = "Built-in default active (optional custom Client ID)"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.MONOSPACE
+            setSingleLine(true)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val driveSetupBtnsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val btnConnectDrive = smallHeaderBtn("Sign in with Google", "#2563EB", "#FFFFFF", 6) {
+            GoogleDrivePvpSync.saveClientId(this, etDriveClientId.text.toString())
+            val startRes = GoogleDrivePvpSync.startOAuthSignIn(this)
+            startRes.onFailure { err ->
+                Toast.makeText(this, err.message ?: "Google sign-in unavailable", Toast.LENGTH_LONG).show()
+            }
+            refreshPvpScansList()
+        }
+        val btnDisconnectDrive = smallHeaderBtn("Disconnect", "#F1F5F9", "#B91C1C", 0) {
+            GoogleDrivePvpSync.disconnect(this)
+            refreshPvpScansList()
+            Toast.makeText(this, "Disconnected Google Drive sync (local scans kept)", Toast.LENGTH_SHORT).show()
+        }
+        driveSetupBtnsRow.addView(btnConnectDrive)
+        driveSetupBtnsRow.addView(btnDisconnectDrive)
+        pvpDriveSetupBox.addView(driveSetupHint)
+        pvpDriveSetupBox.addView(etDriveClientId)
+        pvpDriveSetupBox.addView(driveSetupBtnsRow)
+
+        statusCard.addView(headerTitle)
+        statusCard.addView(tvPvpCountStatus)
+        statusCard.addView(tvDriveSyncStatus)
+        statusCard.addView(syncActionRow)
+        statusCard.addView(pvpDriveSetupBox)
+        wrapper.addView(statusCard)
+
+        // 2. Filter Chips & Search Card
+        val filterCard = createCardLayout()
+        val filterScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pvpFilterChipViews.clear()
+        val filterDefs = listOf(
+            "all" to "All",
+            "G" to "Great",
+            "U" to "Ultra",
+            "M" to "Master >93%",
+            "unsent" to "Unsent Only"
+        )
+        for ((key, label) in filterDefs) {
+            val chip = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(11), dp(7), dp(11), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    pvpFilterMode = key
+                    refreshPvpScansList()
+                }
+            }
+            pvpFilterChipViews[key] = chip
+            filterRow.addView(chip)
+        }
+        btnPvpGroupChip = TextView(this).apply {
+            text = "Group Species"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            setOnClickListener {
+                pvpGroupBySpecies = !pvpGroupBySpecies
+                refreshPvpScansList()
+            }
+        }
+        filterRow.addView(btnPvpGroupChip)
+        filterScroll.addView(filterRow)
+
+        etPvpSearch = EditText(this).apply {
+            hint = "Search species, nickname, or move…"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setSingleLine(true)
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            background = createInputBorderDrawable()
+            addTextChangedListener(simpleWatcher { q ->
+                pvpSearchQuery = q.trim()
+                refreshPvpScansList()
+            })
+        }
+        filterCard.addView(filterScroll)
+        filterCard.addView(etPvpSearch)
+        wrapper.addView(filterCard)
+
+        // 3. Export & Selection Controls Card
+        val exportCard = createCardLayout()
+        val selRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val btnSelectUnsent = smallHeaderBtn("Select Unsent", "#F1F5F9", "#0F172A", 5) {
+            val filtered = getFilteredPvpCandidates()
+            val unsent = filtered.filter { it.sentToSilphScopeAtMs == null }.map { it.id }
+            pvpSelectedIds.clear()
+            if (unsent.isNotEmpty()) {
+                pvpSelectedIds.addAll(unsent)
+            } else {
+                pvpSelectedIds.addAll(filtered.map { it.id })
+            }
+            refreshPvpScansList()
+        }
+        val btnSelectAllFiltered = smallHeaderBtn("Select All", "#F1F5F9", "#0F172A", 5) {
+            pvpSelectedIds.clear()
+            pvpSelectedIds.addAll(getFilteredPvpCandidates().map { it.id })
+            refreshPvpScansList()
+        }
+        val btnClearSelection = smallHeaderBtn("Clear", "#F1F5F9", "#475569", 0) {
+            pvpSelectedIds.clear()
+            refreshPvpScansList()
+        }
+        selRow.addView(btnSelectUnsent)
+        selRow.addView(btnSelectAllFiltered)
+        selRow.addView(btnClearSelection)
+
+        btnPvpSendSilphScope = createActionButton("⚔️ Send Selected to SilphScope", "#059669") {
+            val selected = resolveSelectedOrFilteredCandidates()
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "No logged PvP candidates yet", Toast.LENGTH_SHORT).show()
+                return@createActionButton
+            }
+            val res = PvpCandidateStore.sendSelectedToSilphScope(this, selected)
+            if (res.sentCount > 0) {
+                GoogleDrivePvpSync.scheduleSync(this) { refreshPvpScansList() }
+                if (res.launchedApp) {
+                    Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show()
+                }
+                refreshPvpScansList()
+            } else {
+                Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val secondaryExportRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val btnCopyJson = smallHeaderBtn("📋 Copy JSON", "#F1F5F9", "#0F172A", 4) {
+            val selected = resolveSelectedOrFilteredCandidates()
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "No candidates to copy", Toast.LENGTH_SHORT).show()
+                return@smallHeaderBtn
+            }
+            val payload = PvpCandidateStore.buildExportPayloadJson(selected, pretty = true)
+            PvpCandidateStore.copyToClipboard(this, "PokeScale PvP JSON", payload)
+            Toast.makeText(this, "Copied ${selected.size} candidates (pokescale_pvp_v1 JSON)", Toast.LENGTH_SHORT).show()
+        }
+        val btnDownloadJson = smallHeaderBtn("💾 .json", "#F1F5F9", "#0F172A", 4) {
+            val selected = resolveSelectedOrFilteredCandidates()
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "No candidates to export", Toast.LENGTH_SHORT).show()
+                return@smallHeaderBtn
+            }
+            pendingDocumentText = PvpCandidateStore.buildExportPayloadJson(selected, pretty = true)
+            saveJsonDocumentLauncher.launch("pokescale_pvp_candidates.json")
+        }
+        val btnExportCsv = smallHeaderBtn("📄 CSV", "#F1F5F9", "#0F172A", 4) {
+            val selected = resolveSelectedOrFilteredCandidates()
+            if (selected.isEmpty()) {
+                Toast.makeText(this, "No candidates to export", Toast.LENGTH_SHORT).show()
+                return@smallHeaderBtn
+            }
+            pendingDocumentText = PvpCandidateStore.buildPokegenieCsv(selected)
+            saveCsvDocumentLauncher.launch("pokescale_pvp_export.csv")
+        }
+        btnPvpPruneSent = smallHeaderBtn("🧹 Prune Sent", "#FEF2F2", "#B91C1C", 0) {
+            val (_, removed) = PvpCandidateStore.pruneSent(this)
+            pvpSelectedIds.clear()
+            if (removed > 0) {
+                GoogleDrivePvpSync.scheduleSync(this) { refreshPvpScansList() }
+            }
+            refreshPvpScansList()
+            Toast.makeText(this, "Pruned $removed sent candidate(s)", Toast.LENGTH_SHORT).show()
+        }
+        secondaryExportRow.addView(btnCopyJson)
+        secondaryExportRow.addView(btnDownloadJson)
+        secondaryExportRow.addView(btnExportCsv)
+        secondaryExportRow.addView(btnPvpPruneSent)
+
+        exportCard.addView(selRow)
+        exportCard.addView(btnPvpSendSilphScope)
+        exportCard.addView(secondaryExportRow)
+        wrapper.addView(exportCard)
+
+        // 4. Candidate Rows List Container
+        pvpRowsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        wrapper.addView(pvpRowsContainer)
+
+        pvpScansInitialized = true
+        return wrapper
+    }
+
+    private fun triggerDriveSyncNow(silent: Boolean) {
+        if (!GoogleDrivePvpSync.isConnected(this)) {
+            if (!silent) {
+                if (GoogleDrivePvpSync.getClientId(this).isNotEmpty()) {
+                    val startRes = GoogleDrivePvpSync.startOAuthSignIn(this)
+                    startRes.onFailure { err ->
+                        Toast.makeText(this, err.message ?: "Google sign-in unavailable", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    pvpDriveSetupBox.visibility = View.VISIBLE
+                    Toast.makeText(this, "Connect Google Drive first", Toast.LENGTH_LONG).show()
+                }
+            }
+            refreshPvpScansList()
+            return
+        }
+        if (isDriveSyncBusy) return
+        isDriveSyncBusy = true
+        refreshPvpScansList()
+        activityScope.launch {
+            val res = GoogleDrivePvpSync.syncNow(this@MainActivity)
+            isDriveSyncBusy = false
+            res.onSuccess { merged ->
+                if (!silent) {
+                    Toast.makeText(this@MainActivity, "Synced ${merged.size} PvP scan(s) with Google Drive ✓", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    Toast.makeText(this@MainActivity, err.message ?: "Drive sync failed", Toast.LENGTH_LONG).show()
+                }
+            }
+            refreshPvpScansList()
+        }
+    }
+
+    private fun getFilteredPvpCandidates(): List<PvpCandidateRecord> {
+        val q = pvpSearchQuery.lowercase(Locale.US)
+        return pvpActiveList.filter { rec ->
+            val leagueOk = when (pvpFilterMode) {
+                "G" -> rec.league == "G"
+                "U" -> rec.league == "U"
+                "M" -> rec.league == "M"
+                "unsent" -> rec.sentToSilphScopeAtMs == null
+                else -> true
+            }
+            if (!leagueOk) return@filter false
+            if (q.isEmpty()) return@filter true
+            rec.scannedSpecies.lowercase(Locale.US).contains(q) ||
+                rec.targetSpecies.lowercase(Locale.US).contains(q) ||
+                rec.pvpNickname.lowercase(Locale.US).contains(q) ||
+                rec.detectedMoves.any { it.lowercase(Locale.US).contains(q) }
+        }
+    }
+
+    private fun resolveSelectedOrFilteredCandidates(): List<PvpCandidateRecord> {
+        val filtered = getFilteredPvpCandidates()
+        val chosen = filtered.filter { it.id in pvpSelectedIds }
+        return if (chosen.isNotEmpty()) chosen else filtered
+    }
+
+    private fun refreshPvpScansList() {
+        if (!pvpScansInitialized) return
+        pvpActiveList = PvpCandidateStore.getActiveCandidates(this)
+        val activeIds = pvpActiveList.map { it.id }.toSet()
+        pvpSelectedIds.retainAll(activeIds)
+
+        val unsentCount = pvpActiveList.count { it.sentToSilphScopeAtMs == null }
+        tvPvpCountStatus.text = "${pvpActiveList.size} logged candidate(s) · $unsentCount unsent · Tap GL/UL or ≥94% ML IVs Only to log"
+
+        val driveSnap = GoogleDrivePvpSync.getStatusSnapshot(this)
+        tvDriveSyncStatus.text = if (isDriveSyncBusy) "Syncing with Google Drive…" else driveSnap.statusText
+        btnDriveSyncNow.text = when {
+            isDriveSyncBusy -> "Syncing…"
+            driveSnap.connected -> "↻ Sync Now"
+            else -> "Sign in & Sync Drive"
+        }
+
+        for ((key, chip) in pvpFilterChipViews) {
+            val active = pvpFilterMode == key
+            chip.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#334155"))
+            chip.background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(Color.parseColor(if (active) "#0F172A" else "#F1F5F9"))
+                setStroke(dp(1), Color.parseColor(if (active) "#0F172A" else "#CBD5E1"))
+            }
+        }
+        btnPvpGroupChip.setTextColor(Color.parseColor(if (pvpGroupBySpecies) "#FFFFFF" else "#334155"))
+        btnPvpGroupChip.background = GradientDrawable().apply {
+            cornerRadius = dp(9).toFloat()
+            setColor(Color.parseColor(if (pvpGroupBySpecies) "#0284C7" else "#F1F5F9"))
+            setStroke(dp(1), Color.parseColor(if (pvpGroupBySpecies) "#0284C7" else "#CBD5E1"))
+        }
+
+        val filtered = getFilteredPvpCandidates()
+        val selectedFilteredCount = filtered.count { it.id in pvpSelectedIds }
+        btnPvpSendSilphScope.text = if (selectedFilteredCount > 0) {
+            "⚔️ Send $selectedFilteredCount Selected to SilphScope"
+        } else {
+            "⚔️ Send Filtered (${filtered.size}) to SilphScope"
+        }
+
+        pvpRowsContainer.removeAllViews()
+        if (filtered.isEmpty()) {
+            val emptyCard = createCardLayout()
+            emptyCard.addView(
+                TextView(this).apply {
+                    text = if (pvpActiveList.isEmpty()) {
+                        "No PvP scans logged yet.\nTap a Great League, Ultra League, or ≥94% Master League (👑 ML) option in the Live Overlay or What-If calculator, or tap 📥 Import CSV to import PokéGenie / Calcy IV scans."
+                    } else {
+                        "No logged PvP candidates match the active filter."
+                    }
+                    setTextColor(Color.parseColor("#64748B"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                }
+            )
+            pvpRowsContainer.addView(emptyCard)
+            return
+        }
+
+        val orderedRows = if (pvpGroupBySpecies) {
+            filtered.sortedWith(compareBy<PvpCandidateRecord>({ it.targetSpecies }, { it.rank }))
+        } else {
+            filtered
+        }
+
+        var lastGroupSpecies: String? = null
+        for (rec in orderedRows) {
+            if (pvpGroupBySpecies && rec.targetSpecies != lastGroupSpecies) {
+                lastGroupSpecies = rec.targetSpecies
+                pvpRowsContainer.addView(
+                    TextView(this).apply {
+                        text = rec.targetSpecies
+                        setTextColor(Color.parseColor("#0F172A"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(dp(4), dp(6), dp(4), dp(4))
+                    }
+                )
+            }
+
+            val card = createCardLayout().apply {
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+            }
+            val topLine = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val cb = CheckBox(this).apply {
+                isChecked = rec.id in pvpSelectedIds
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) pvpSelectedIds.add(rec.id) else pvpSelectedIds.remove(rec.id)
+                    val countNow = getFilteredPvpCandidates().count { it.id in pvpSelectedIds }
+                    btnPvpSendSilphScope.text = if (countNow > 0) {
+                        "⚔️ Send $countNow Selected to SilphScope"
+                    } else {
+                        "⚔️ Send Filtered (${filtered.size}) to SilphScope"
+                    }
+                }
+            }
+            val titleText = if (rec.targetSpecies.equals(rec.scannedSpecies, true)) {
+                rec.scannedSpecies
+            } else {
+                "${rec.scannedSpecies} → ${rec.targetSpecies}"
+            }
+            val tvTitle = TextView(this).apply {
+                text = titleText
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val leagueTagText = when (rec.league) {
+                "G" -> "GL"
+                "U" -> "UL"
+                else -> "👑 ML"
+            }
+            val leagueColor = when (rec.league) {
+                "G" -> "#2563EB"
+                "U" -> "#D97706"
+                else -> "#B45309"
+            }
+            val tvLeagueBadge = TextView(this).apply {
+                text = leagueTagText
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(6).toFloat()
+                    setColor(Color.parseColor(leagueColor))
+                }
+            }
+            topLine.addView(cb)
+            topLine.addView(tvTitle)
+            topLine.addView(tvLeagueBadge)
+            if (rec.sentToSilphScopeAtMs != null) {
+                topLine.addView(
+                    TextView(this).apply {
+                        text = "Sent ✓"
+                        setTextColor(Color.parseColor("#047857"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(dp(6), dp(3), 0, dp(3))
+                    }
+                )
+            }
+
+            val cpStr = rec.currentCp?.let { "CP $it" } ?: "CP ?"
+            val curLvStr = rec.currentLevel?.let { String.format(Locale.US, "Lv%.1f", it) } ?: "Lv?"
+            val tvStats = TextView(this).apply {
+                text = String.format(
+                    Locale.US,
+                    "#%d (%.2f%%) · IVs %d/%d/%d (%.1f%%) · %s %s → L%.1f %d CP",
+                    rec.rank,
+                    rec.statProductPct,
+                    rec.atkIv,
+                    rec.defIv,
+                    rec.staIv,
+                    rec.ivPercent,
+                    cpStr,
+                    curLvStr,
+                    rec.targetLevel,
+                    rec.targetCp
+                )
+                setTextColor(Color.parseColor("#334155"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.MONOSPACE
+                setPadding(dp(6), dp(4), 0, dp(4))
+            }
+
+            val badges = ArrayList<String>()
+            if (rec.isShadow) badges.add("🌑 Shadow")
+            if (rec.isPurified) badges.add("✨ Purified")
+            if (rec.isLucky) badges.add("🍀 Lucky")
+            if (rec.dualMoved) badges.add("2nd Move")
+            if (rec.legacyMove) badges.add("Legacy")
+            if (rec.evolveCandyCost != null) badges.add("Evo ${rec.evolveCandyCost}c")
+            if (rec.detectedMoves.isNotEmpty()) badges.add(rec.detectedMoves.joinToString("/"))
+            val tvMeta = TextView(this).apply {
+                val badgePart = if (badges.isNotEmpty()) " · ${badges.joinToString(" · ")}" else ""
+                text = "Name: ${rec.pvpNickname}$badgePart"
+                setTextColor(Color.parseColor("#475569"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setPadding(dp(6), 0, 0, dp(6))
+            }
+
+            val rowActions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+            }
+            val btnCopyNick = TextView(this).apply {
+                text = "📋 Copy ${rec.pvpNickname}"
+                setTextColor(Color.parseColor("#2563EB"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setOnClickListener {
+                    PvpCandidateStore.copyToClipboard(this@MainActivity, "PokeScale Nickname", rec.pvpNickname)
+                    Toast.makeText(this@MainActivity, "Copied ${rec.pvpNickname}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val btnDeleteRow = TextView(this).apply {
+                text = "🗑 Delete"
+                setTextColor(Color.parseColor("#DC2626"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), dp(4), dp(4), dp(4))
+                setOnClickListener {
+                    PvpCandidateStore.softDelete(this@MainActivity, setOf(rec.id))
+                    pvpSelectedIds.remove(rec.id)
+                    GoogleDrivePvpSync.scheduleSync(this@MainActivity) { refreshPvpScansList() }
+                    refreshPvpScansList()
+                }
+            }
+            rowActions.addView(btnCopyNick)
+            rowActions.addView(btnDeleteRow)
+
+            card.addView(topLine)
+            card.addView(tvStats)
+            card.addView(tvMeta)
+            card.addView(rowActions)
+            pvpRowsContainer.addView(card)
+        }
+    }
+
+    private fun openCsvImportDialog(catalog: List<PokemonSpeciesEntry>) {
+        var filterMode = "pvp-marked"
+        val dialogRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+        }
+        val infoTxt = TextView(this).apply {
+            text = "Import PokéGenie or Calcy IV CSV exports. Little Cup (500 CP) rows are skipped automatically."
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, 0, 0, dp(8))
+        }
+        val btnPickFile = createActionButton("Choose .csv File", "#1E293B") {
+            csvImportDocumentLauncher.launch(arrayOf("text/*", "text/csv", "text/comma-separated-values"))
+        }
+        val etCsvPaste = EditText(this).apply {
+            hint = "Or paste PokéGenie / Calcy IV CSV text here…"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            minLines = 4
+            maxLines = 7
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = createInputBorderDrawable()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+        }
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val tvPreview = TextView(this).apply {
+            text = "Paste or pick a CSV to preview candidates."
+            setTextColor(Color.parseColor("#0369A1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val filterButtons = LinkedHashMap<String, TextView>()
+        val prefs = ShowcaseEngine.loadNamingPreferences(this)
+        val refreshPreview = {
+            for ((k, b) in filterButtons) {
+                val active = k == filterMode
+                b.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#334155"))
+                b.background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor(if (active) "#2563EB" else "#F1F5F9"))
+                    setStroke(dp(1), Color.parseColor(if (active) "#2563EB" else "#CBD5E1"))
+                }
+            }
+            val raw = etCsvPaste.text.toString()
+            if (raw.isBlank()) {
+                tvPreview.text = "Paste or pick a CSV to preview candidates."
+            } else {
+                val res = PvpCandidateStore.parseImportedPvpCsv(raw, catalog, prefs, filterMode)
+                tvPreview.text = "Preview: ${res.imported.size} candidate(s) ready · ${res.skippedLittleCup} Little Cup skipped · ${res.skippedFiltered} filtered out"
+            }
+        }
+        for ((k, lbl) in listOf("pvp-marked" to "PvP Marked", "top-50" to "Top 50", "all-valid" to "All Valid")) {
+            val btn = TextView(this).apply {
+                text = lbl
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (k != "all-valid") marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    filterMode = k
+                    refreshPreview()
+                }
+            }
+            filterButtons[k] = btn
+            filterRow.addView(btn)
+        }
+        etCsvPaste.addTextChangedListener(simpleWatcher { refreshPreview() })
+        activeCsvImportInput = etCsvPaste
+        activeCsvImportRefresh = refreshPreview
+        refreshPreview()
+
+        dialogRoot.addView(infoTxt)
+        dialogRoot.addView(btnPickFile)
+        dialogRoot.addView(etCsvPaste)
+        dialogRoot.addView(filterRow)
+        dialogRoot.addView(tvPreview)
+
+        AlertDialog.Builder(this)
+            .setTitle("Import PokéGenie / Calcy IV CSV")
+            .setView(dialogRoot)
+            .setNegativeButton("Cancel") { _, _ ->
+                activeCsvImportInput = null
+                activeCsvImportRefresh = null
+            }
+            .setPositiveButton("Import Candidates") { _, _ ->
+                val raw = etCsvPaste.text.toString()
+                val parsed = PvpCandidateStore.parseImportedPvpCsv(raw, catalog, prefs, filterMode)
+                if (parsed.imported.isNotEmpty()) {
+                    PvpCandidateStore.upsertAll(this, parsed.imported)
+                    pvpSelectedIds.addAll(parsed.imported.map { it.id })
+                    GoogleDrivePvpSync.scheduleSync(this) { refreshPvpScansList() }
+                    refreshPvpScansList()
+                    Toast.makeText(
+                        this,
+                        "Imported ${parsed.imported.size} PvP candidate(s) ✓",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(this, "No matching PvP candidates found in CSV", Toast.LENGTH_SHORT).show()
+                }
+                activeCsvImportInput = null
+                activeCsvImportRefresh = null
+            }
+            .show()
     }
 
     override fun onDestroy() {
@@ -2127,7 +3139,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.16"
+            val vName = pkgInfo.versionName ?: "1.2.18"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -2135,7 +3147,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.16" to 0L
+            "1.2.18" to 0L
         }
     }
 
@@ -2148,7 +3160,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.16"
+            val vName = pkgInfo.versionName ?: "1.2.18"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -2169,7 +3181,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.16"
+            "v1.2.18"
         }
     }
 

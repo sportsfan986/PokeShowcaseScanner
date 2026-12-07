@@ -4,6 +4,7 @@ import type {
   FormattedNickname,
   NamingConfig,
   PokemonSpecies,
+  PvpCandidateRecord,
   ScanInput,
   ScoreBreakdown,
 } from '../types/showcase';
@@ -24,6 +25,7 @@ interface ScoreReadoutCardProps {
     override: FormattedNickname | null,
     mode: SelectedNamingOptionMode
   ) => void;
+  onLogPvpCandidate?: (candidate: PvpCandidateRecord) => void;
   onUpdateInput: (next: ScanInput) => void;
   onSaveToBox: () => void;
   onOpenFormatConfig: () => void;
@@ -40,6 +42,7 @@ export function ScoreReadoutCard({
   selectedOverride = null,
   selectedMode = 'default',
   onSelectOverride,
+  onLogPvpCandidate,
   onUpdateInput,
   onSaveToBox,
   onOpenFormatConfig,
@@ -477,6 +480,7 @@ export function ScoreReadoutCard({
           namingConfig={namingConfig}
           ivKnown={ivKnown}
           onSelectNicknameOverride={onSelectOverride}
+          onLogPvpCandidate={onLogPvpCandidate}
           onUpdateInput={onUpdateInput}
           variant="panel"
         />

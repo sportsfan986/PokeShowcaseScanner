@@ -32,12 +32,12 @@ export interface PokemonSpecies {
   eliteMoves?: string[]; // Official Elite/Legacy Fast & Charged move names for this species
 }
 
-export type PvpLeague = 'G' | 'U';
+export type PvpLeague = 'G' | 'U' | 'M';
 
 export interface PvpLeagueRank {
   league: PvpLeague;
-  leagueName: 'Great League' | 'Ultra League';
-  cpCap: 1500 | 2500;
+  leagueName: 'Great League' | 'Ultra League' | 'Master League';
+  cpCap: 1500 | 2500 | 10000;
   rank: number; // 1..4096
   statProduct: number;
   statProductPct: number; // 0..100
@@ -73,6 +73,50 @@ export interface MoveDetectionResult {
   detectedMoveNames: string[];
 }
 
+export type PvpSourceDevice =
+  | 'android-overlay'
+  | 'android-manual'
+  | 'web'
+  | 'import-pokegenie'
+  | 'import-calcyiv';
+
+export interface PvpCandidateRecord {
+  id: string; // "${scannedSpecies.toLowerCase()}|${currentCp ?? 0}|${atkIv}/${defIv}/${staIv}|${targetSpecies.toLowerCase()}|${league}"
+  loggedAtMs: number;
+  updatedAtMs: number;
+  deletedAtMs?: number | null;
+  scannedSpecies: string;
+  targetSpecies: string;
+  league: PvpLeague;
+  cpCap: 1500 | 2500 | 10000;
+  currentCp: number | null;
+  currentLevel: number | null;
+  targetLevel: number;
+  targetCp: number;
+  atkIv: number;
+  defIv: number;
+  staIv: number;
+  ivPercent: number;
+  rank: number;
+  statProductPct: number;
+  isShadow: boolean;
+  isPurified: boolean;
+  isLucky: boolean;
+  dualMoved: boolean;
+  legacyMove: boolean;
+  detectedMoves: string[];
+  evolveCandyCost: number | null;
+  pvpNickname: string;
+  sentToSilphScopeAtMs?: number | null;
+  sourceDevice: PvpSourceDevice;
+}
+
+export interface PvpCandidateExportPayload {
+  schema: 'pokescale_pvp_v1';
+  exportedAt: string; // ISO-8601
+  candidates: PvpCandidateRecord[]; // Active non-deleted items sorted by updatedAtMs desc
+}
+
 export interface SpeciesDatabaseMeta {
   version: string;
   lastSyncedAt: string;
@@ -105,6 +149,10 @@ export interface ScanInput {
   cp?: number;
   dualMoved?: boolean;
   legacyMove?: boolean;
+  isShadow?: boolean;
+  isPurified?: boolean;
+  isLucky?: boolean;
+  detectedMoves?: string[];
   comparisonMode?: ShowcaseComparisonMode;
   baselineSpeciesName?: string;
   baselineHeight?: number;
@@ -198,6 +246,9 @@ export interface LocalScanResult {
   ivHp: number;
   ivVisible: boolean;
   cp?: number;
+  isShadow: boolean;
+  isPurified: boolean;
+  isLucky: boolean;
   moveDetection?: MoveDetectionResult;
   confidence: 'high' | 'medium' | 'low';
   rawOcrText: string;

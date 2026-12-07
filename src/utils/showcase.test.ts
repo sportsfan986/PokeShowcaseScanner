@@ -42,13 +42,31 @@ import {
 } from './githubReleaseUpdater';
 import {
   GREAT_LEAGUE_CAP,
+  MASTER_LEAGUE_CAP,
   ULTRA_LEAGUE_CAP,
+  calculateMasterLeagueCandidate,
   calculatePokemonCp,
   calculatePvpLeagueRank,
   detectMovesFromOcrText,
   evaluatePvpStages,
   formatPvpNickname,
+  resolveFinalEvolutionStage,
 } from './pvpRanking';
+import {
+  TOMBSTONE_TTL_MS,
+  buildPvpCandidateFromTap,
+  buildPvpCandidateId,
+  buildPvpExportPayload,
+  buildSilphScopeCsv,
+  buildSilphScopeWebExport,
+  isMasterLeagueEligibleIv,
+  markCandidatesSentToSilphScope,
+  mergePvpCandidateLists,
+  parseImportedPvpCsv,
+  pruneSentPvpCandidates,
+  softDeletePvpCandidate,
+  upsertPvpCandidate,
+} from './pvpCandidates';
 
 test('bundled open-source species database contains all 1,025 National Dex species plus regional/size forms', () => {
   assert.ok(POKEMON_SPECIES.length >= 1100);
@@ -733,8 +751,9 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.16"'));
+  assert.ok(appGradle.includes('versionName = "1.2.18"'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
+  assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
   assert.ok(appGradle.includes('enableV3Signing = true'));
   assert.ok(!appGradle.includes('signingConfigs.getByName("debug")'));
@@ -809,7 +828,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.16'));
+  assert.ok(workflow.includes('v1.2.18'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -876,6 +895,49 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(mainActivityKt.includes('xxsDigitsChipViews'));
   assert.ok(overlayKt.includes('refreshPvpConceptBViews'));
   assert.ok(overlayKt.includes('PvpRankingEngine'));
+
+  // PvP Candidate Store, Google Drive (drive.file) Sync, Shadow/Purified/Lucky, ML >93%, and SilphScope Export Kotlin contracts
+  const pvpStoreKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/pvp/PvpCandidateStore.kt'),
+    'utf8'
+  );
+  const driveSyncKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/sync/GoogleDrivePvpSync.kt'),
+    'utf8'
+  );
+  assert.ok(pvpEngineKt.includes('MASTER_LEAGUE_CAP = 10000'));
+  assert.ok(pvpEngineKt.includes('fun calculateMasterLeagueCandidate'));
+  assert.ok(pvpEngineKt.includes('detectedMoveNames'));
+  assert.ok(pvpStoreKt.includes('SCHEMA_VERSION = "pokescale_pvp_v1"'));
+  assert.ok(pvpStoreKt.includes('MASTER_LEAGUE_IV_TOTAL_MIN = 42'));
+  assert.ok(pvpStoreKt.includes('silphscope://ivlab?p='));
+  assert.ok(pvpStoreKt.includes('com.gbl.overlay'));
+  assert.ok(pvpStoreKt.includes('parseImportedPvpCsv'));
+  assert.ok(driveSyncKt.includes('https://www.googleapis.com/auth/drive.file'));
+  assert.ok(driveSyncKt.includes('PokeScale_PvP_Scans_v1.json'));
+  assert.ok(driveSyncKt.includes('app.pokescale.scanner:/oauth2redirect'));
+  assert.ok(
+    driveSyncKt.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com')
+  );
+  const webDriveSyncTs = fs.readFileSync(
+    path.join(root, 'src/utils/googleDriveSync.ts'),
+    'utf8'
+  );
+  assert.ok(
+    webDriveSyncTs.includes(
+      '236324788978-l7u676kn9nnmf8jvi27jfcfo2b23vpq7.apps.googleusercontent.com'
+    )
+  );
+  assert.ok(!webDriveSyncTs.includes('GOCSPX-'));
+  assert.ok(!driveSyncKt.includes('GOCSPX-'));
+  assert.ok(manifest.includes('com.gbl.overlay'));
+  assert.ok(manifest.includes('oauth2redirect'));
+  assert.ok(overlayKt.includes('btnToggleShadow'));
+  assert.ok(overlayKt.includes('btnTogglePurified'));
+  assert.ok(overlayKt.includes('btnToggleLucky'));
+  assert.ok(overlayKt.includes('PvpCandidateStore.upsert'));
+  assert.ok(mainActivityKt.includes('tabBtnPvpScans'));
+  assert.ok(mainActivityKt.includes('openCsvImportDialog'));
 });
 
 test('parsePokemonScreenshotText handles CP thousands commas, adjacent 0.79mXXL badge, CANDY XL exclusion, and evolved species over base CANDY', () => {
@@ -2792,6 +2854,278 @@ test('Sizing prepend & showcase score visibility rules: XXL/XXS prepend by defau
   assert.ok(csvLines[2].startsWith('Bulbasaur0EB,Bulbasaur,Normal,—,'));
   assert.ok(csvLines[2].endsWith(',—'));
 });
+
+test('PvP Candidate Logger enforces strict tap-to-log, >93% Master League on IVs Only, no Little Cup, and exact upsert dedupe keys', () => {
+  const bulbasaur = findSpeciesByName('Bulbasaur')!;
+  const venusaur = findSpeciesByName('Venusaur')!;
+  assert.equal(resolveFinalEvolutionStage(bulbasaur, POKEMON_SPECIES).name, 'Venusaur');
+
+  // >93% IV threshold (42/45 = 93.3% eligible, 41/45 = 91.1% ineligible)
+  assert.equal(isMasterLeagueEligibleIv(14, 14, 14), true);
+  assert.equal(isMasterLeagueEligibleIv(15, 14, 14), true);
+  assert.equal(isMasterLeagueEligibleIv(15, 15, 15), true);
+  assert.equal(isMasterLeagueEligibleIv(14, 14, 13), false);
+  assert.equal(isMasterLeagueEligibleIv(0, 14, 15), false);
+
+  // Clicking IVs Only at <= 93% NEVER creates a PvP candidate record
+  const lowIvInput: ScanInput = {
+    speciesName: 'Bulbasaur',
+    baseHeight: bulbasaur.baseHeight,
+    baseWeight: bulbasaur.baseWeight,
+    xxlMaxRatio: bulbasaur.xxlMaxRatio,
+    height: 0.7,
+    weight: 6.9,
+    sizeClass: 'Normal',
+    ivAttack: 0,
+    ivDefense: 14,
+    ivHp: 11,
+    cp: 420,
+  };
+  assert.equal(
+    buildPvpCandidateFromTap({
+      tap: { kind: 'ivs-only', nickname: 'Bulbasaur0EB' },
+      input: lowIvInput,
+      scannedSpeciesObj: bulbasaur,
+      catalog: POKEMON_SPECIES,
+      namingConfig: DEFAULT_NAMING_CONFIG,
+      nowMs: 1000,
+    }),
+    null
+  );
+
+  // Clicking IVs Only at >= 42/45 logs Master League ('M', 10000 CP, Lv50 final evolution)
+  const mlInput: ScanInput = {
+    ...lowIvInput,
+    ivAttack: 15,
+    ivDefense: 14,
+    ivHp: 14,
+    cp: 612,
+    isShadow: true,
+    detectedMoves: ['Vine Whip', 'Frustration'],
+  };
+  const mlCheck = calculateMasterLeagueCandidate(bulbasaur, 15, 14, 14, POKEMON_SPECIES);
+  assert.ok(mlCheck);
+  assert.equal(mlCheck.targetSpecies.name, 'Venusaur');
+  assert.equal(mlCheck.rankEntry.cpCap, MASTER_LEAGUE_CAP);
+  assert.equal(mlCheck.rankEntry.targetLevel, 50);
+
+  const mlRecord = buildPvpCandidateFromTap({
+    tap: { kind: 'ivs-only', nickname: 'BulbasaurFEE' },
+    input: mlInput,
+    scannedSpeciesObj: bulbasaur,
+    catalog: POKEMON_SPECIES,
+    namingConfig: DEFAULT_NAMING_CONFIG,
+    sourceDevice: 'web',
+    nowMs: 2000,
+  });
+  assert.ok(mlRecord);
+  assert.equal(mlRecord.league, 'M');
+  assert.equal(mlRecord.cpCap, 10000);
+  assert.equal(mlRecord.targetSpecies, venusaur.name);
+  assert.equal(mlRecord.targetLevel, 50);
+  assert.equal(mlRecord.isShadow, true);
+  assert.equal(
+    mlRecord.id,
+    buildPvpCandidateId({
+      scannedSpecies: 'Bulbasaur',
+      currentCp: 612,
+      atkIv: 15,
+      defIv: 14,
+      staIv: 14,
+      targetSpecies: 'Venusaur',
+      league: 'M',
+    })
+  );
+
+  // GL & UL evaluation never includes Little Cup (500), and tapping both keeps distinct entries;
+  // re-tapping after toggling flags updates existing record in place.
+  const evalGlUl = evaluatePvpStages(bulbasaur, 0, 14, 11, POKEMON_SPECIES, 420);
+  const venuStage = evalGlUl.stages.find((s) => s.species.name === 'Venusaur')!;
+  const glEntry = venuStage.leagues.find((l) => l.league === 'G')!;
+  const ulEntry = venuStage.leagues.find((l) => l.league === 'U')!;
+  assert.ok(glEntry && ulEntry);
+  assert.ok(venuStage.leagues.every((l) => l.cpCap === GREAT_LEAGUE_CAP || l.cpCap === ULTRA_LEAGUE_CAP));
+
+  const recGl1 = buildPvpCandidateFromTap({
+    tap: {
+      kind: 'pvp-league',
+      stage: venuStage,
+      rankEntry: glEntry,
+      nickname: 'G10Venusaur',
+    },
+    input: lowIvInput,
+    scannedSpeciesObj: bulbasaur,
+    catalog: POKEMON_SPECIES,
+    namingConfig: DEFAULT_NAMING_CONFIG,
+    nowMs: 3000,
+  })!;
+  const recGl2 = buildPvpCandidateFromTap({
+    tap: {
+      kind: 'pvp-league',
+      stage: venuStage,
+      rankEntry: glEntry,
+      nickname: 'G10Venusa2+',
+    },
+    input: { ...lowIvInput, dualMoved: true, legacyMove: true, isPurified: true, isShadow: true },
+    scannedSpeciesObj: bulbasaur,
+    catalog: POKEMON_SPECIES,
+    namingConfig: DEFAULT_NAMING_CONFIG,
+    nowMs: 5000,
+  })!;
+  const recUl = buildPvpCandidateFromTap({
+    tap: {
+      kind: 'pvp-league',
+      stage: venuStage,
+      rankEntry: ulEntry,
+      nickname: 'U15Venusaur',
+    },
+    input: lowIvInput,
+    scannedSpeciesObj: bulbasaur,
+    catalog: POKEMON_SPECIES,
+    namingConfig: DEFAULT_NAMING_CONFIG,
+    nowMs: 4000,
+  })!;
+
+  let list = upsertPvpCandidate([], recGl1);
+  list = upsertPvpCandidate(list, recUl);
+  list = upsertPvpCandidate(list, recGl2);
+  assert.equal(list.length, 2); // GL updated in place + UL preserved
+  const updatedGl = list.find((item) => item.league === 'G')!;
+  assert.equal(updatedGl.loggedAtMs, 3000);
+  assert.equal(updatedGl.updatedAtMs, 5000);
+  assert.equal(updatedGl.pvpNickname, 'G10Venusa2+');
+  assert.equal(updatedGl.dualMoved, true);
+  assert.equal(updatedGl.legacyMove, true);
+  assert.equal(updatedGl.isPurified, true);
+  assert.equal(updatedGl.isShadow, false); // Shadow & Purified mutually exclusive
+});
+
+test('LWW two-way merge handles soft delete tombstones, 30-day expiry, sent pruning, and PokéGenie/Calcy CSV import', () => {
+  const baseTime = 1_760_000_000_000;
+  const gible = findSpeciesByName('Gible')!;
+  const garchompEval = evaluatePvpStages(gible, 15, 15, 14, POKEMON_SPECIES, 600);
+  const glStage = garchompEval.stages.find((s) => s.leagues.some((l) => l.league === 'G'))!;
+  const glRank = glStage.leagues.find((l) => l.league === 'G')!;
+
+  const localRec = buildPvpCandidateFromTap({
+    tap: { kind: 'pvp-league', stage: glStage, rankEntry: glRank, nickname: 'G120Garcho' },
+    input: {
+      speciesName: 'Gible',
+      baseHeight: gible.baseHeight,
+      baseWeight: gible.baseWeight,
+      xxlMaxRatio: gible.xxlMaxRatio,
+      height: 0.7,
+      weight: 20.5,
+      sizeClass: 'Normal',
+      ivAttack: 15,
+      ivDefense: 15,
+      ivHp: 14,
+      cp: 600,
+    },
+    scannedSpeciesObj: gible,
+    catalog: POKEMON_SPECIES,
+    namingConfig: DEFAULT_NAMING_CONFIG,
+    nowMs: baseTime,
+  })!;
+
+  // Soft delete on device A at baseTime + 5000 beats stale remote record at baseTime
+  const localDeleted = softDeletePvpCandidate([localRec], localRec.id, baseTime + 5000);
+  const mergedKeepingDelete = mergePvpCandidateLists(localDeleted, [localRec], baseTime + 6000);
+  assert.equal(mergedKeepingDelete.length, 1);
+  assert.equal(mergedKeepingDelete[0].deletedAtMs, baseTime + 5000);
+
+  // Tombstones older than 30 days expire cleanly on merge
+  const expiredMerged = mergePvpCandidateLists(
+    localDeleted,
+    [],
+    baseTime + 5000 + TOMBSTONE_TTL_MS + 1000
+  );
+  assert.equal(expiredMerged.length, 0);
+
+  // Mark sent + prune sent
+  const sentMarked = markCandidatesSentToSilphScope([localRec], [localRec.id], baseTime + 2000);
+  assert.equal(sentMarked[0].sentToSilphScopeAtMs, baseTime + 2000);
+  const pruned = pruneSentPvpCandidates(sentMarked, baseTime + 3000);
+  assert.equal(pruned[0].deletedAtMs, baseTime + 3000);
+
+  // Export payload schema & CSV injection neutralization
+  const exportPayload = buildPvpExportPayload([localRec]);
+  assert.equal(exportPayload.schema, 'pokescale_pvp_v1');
+  assert.equal(exportPayload.candidates.length, 1);
+
+  const webLinkSmall = buildSilphScopeWebExport([localRec]);
+  assert.equal(webLinkSmall.fitsInUrl, true);
+  assert.ok(webLinkSmall.url.startsWith('https://silphscopepvp.com/?view=ivlab&import='));
+
+  const hugeBatch = Array.from({ length: 25 }, (_, i) => ({
+    ...localRec,
+    id: `${localRec.id}_${i}`,
+  }));
+  const webLinkLarge = buildSilphScopeWebExport(hugeBatch);
+  assert.equal(webLinkLarge.fitsInUrl, false);
+
+  const formulaInjectionRec = { ...localRec, scannedSpecies: '=cmd|calc', pvpNickname: '+ALERT' };
+  const safeCsv = buildSilphScopeCsv([formulaInjectionRec]);
+  assert.ok(safeCsv.includes("'=cmd|calc"));
+  assert.ok(safeCsv.includes("'+ALERT"));
+
+  // PokéGenie CSV import skips Little Cup (500 CP) rows and imports GL/UL/94%+ ML
+  const pokegenieCsv = [
+    'Name,Form,CP,Atk IV,Def IV,Sta IV,Shadow/Purified,Lucky,PvP,Fast Move,Charged Move 1,Charged Move 2',
+    'Bronzor,,498,0,15,14,,No,(L) #1,Confusion,Psyshock,',
+    'Azumarill,,1495,0,15,15,,Yes,(G) #1,Bubble,Play Rough,Ice Beam',
+    'Dialga,,3990,15,15,14,Shadow,No,(M) #2,Dragon Breath,Iron Head,Draco Meteor',
+    'Caterpie,,100,1,2,3,,No,,Tackle,Struggle,',
+  ].join('\n');
+
+  const imported = parseImportedPvpCsv(pokegenieCsv, POKEMON_SPECIES, DEFAULT_NAMING_CONFIG, 'pvp-marked', baseTime);
+  assert.equal(imported.skippedLittleCup, 1);
+  assert.equal(imported.skippedFilteredOut, 1);
+  assert.ok(imported.candidates.some((c) => c.scannedSpecies === 'Azumarill' && c.league === 'G' && c.isLucky && c.dualMoved));
+  assert.ok(imported.candidates.some((c) => c.scannedSpecies === 'Dialga' && c.league === 'M' && c.isShadow));
+});
+
+test('Shadow, Purified, and Lucky OCR detection ignores Shadow Claw/Ball moves and enforces Shadow/Purified mutual exclusion', () => {
+  const shadowMewtwo = parsePokemonScreenshotText(
+    `CP 2,387
+     Mewtwo
+     154 / 154 HP
+     122.00 kg   2.00 m
+     WEIGHT   PSYCHIC   HEIGHT
+     PURIFY   20,000   20
+     PSYCHO CUT   FRUSTRATION`,
+    POKEMON_SPECIES
+  );
+  assert.equal(shadowMewtwo.isShadow, true);
+  assert.equal(shadowMewtwo.isPurified, false);
+  assert.equal(shadowMewtwo.isLucky, false);
+
+  const nonShadowGengar = parsePokemonScreenshotText(
+    `CP 1,499
+     Gengar
+     105 / 105 HP
+     40.50 kg   1.50 m
+     WEIGHT   GHOST / POISON   HEIGHT
+     SHADOW CLAW   SHADOW BALL`,
+    POKEMON_SPECIES
+  );
+  assert.equal(nonShadowGengar.isShadow, false);
+  assert.equal(nonShadowGengar.isPurified, false);
+
+  const purifiedLuckySableye = parsePokemonScreenshotText(
+    `CP 1,492
+     Sableye
+     LUCKY POKÉMON
+     11.00 kg   0.50 m
+     WEIGHT   DARK / GHOST   HEIGHT
+     SHADOW CLAW   FOUL PLAY   RETURN`,
+    POKEMON_SPECIES
+  );
+  assert.equal(purifiedLuckySableye.isPurified, true);
+  assert.equal(purifiedLuckySableye.isShadow, false);
+  assert.equal(purifiedLuckySableye.isLucky, true);
+});
+
 
 
 

@@ -30,6 +30,7 @@ export const CP_MULTIPLIERS: readonly number[] = [
 
 export const GREAT_LEAGUE_CAP = 1500 as const;
 export const ULTRA_LEAGUE_CAP = 2500 as const;
+export const MASTER_LEAGUE_CAP = 10000 as const;
 
 /**
  * Curated offline Elite / Legacy PvP Fast & Charged moves keyed by lowercase base species name.
@@ -357,7 +358,12 @@ export function calculatePvpLeagueRank(
   const a = Math.max(0, Math.min(15, Math.round(ivAttack)));
   const d = Math.max(0, Math.min(15, Math.round(ivDefense)));
   const h = Math.max(0, Math.min(15, Math.round(ivHp)));
-  const cpCap = league === 'G' ? GREAT_LEAGUE_CAP : ULTRA_LEAGUE_CAP;
+  const cpCap =
+    league === 'G'
+      ? GREAT_LEAGUE_CAP
+      : league === 'U'
+      ? ULTRA_LEAGUE_CAP
+      : MASTER_LEAGUE_CAP;
 
   const snap = computeBestUnderCapForSpread(baseAtk, baseDef, baseSta, a, d, h, cpCap);
   const table = getLeagueTable(baseAtk, baseDef, baseSta, cpCap);
@@ -380,7 +386,12 @@ export function calculatePvpLeagueRank(
 
   return {
     league,
-    leagueName: league === 'G' ? 'Great League' : 'Ultra League',
+    leagueName:
+      league === 'G'
+        ? 'Great League'
+        : league === 'U'
+        ? 'Ultra League'
+        : 'Master League',
     cpCap,
     rank,
     statProduct: Math.round(snap.statProduct),
@@ -653,6 +664,34 @@ export function evaluatePvpStages(
 }
 
 /**
+ * Resolves the highest/final permanent evolutionary stage in `species`'s forward lineage
+ * (or `species` itself if already final or non-evolving).
+ */
+export function resolveFinalEvolutionStage(
+  species: PokemonSpecies,
+  catalog: PokemonSpecies[]
+): PokemonSpecies {
+  const reachable = getReachableEvolutionStages(species, catalog);
+  return reachable[0] ?? species;
+}
+
+/**
+ * Computes Level 50 Master League (CP cap 10000) evaluation on the resolved final evolution stage.
+ */
+export function calculateMasterLeagueCandidate(
+  species: PokemonSpecies,
+  ivAttack: number,
+  ivDefense: number,
+  ivHp: number,
+  catalog: PokemonSpecies[]
+): { targetSpecies: PokemonSpecies; rankEntry: PvpLeagueRank } | null {
+  const targetSpecies = resolveFinalEvolutionStage(species, catalog);
+  const rankEntry = calculatePvpLeagueRank(targetSpecies, ivAttack, ivDefense, ivHp, 'M');
+  if (!rankEntry) return null;
+  return { targetSpecies, rankEntry };
+}
+
+/**
  * Formats a Pokémon GO PvP nickname (max 12 chars):
  * - Standard: `<G|U><Rank><NameFill>[2][+]` (e.g. `G10Bulbasa2+`, `U200Mimikyu`)
  * - XXL Combo: `<xxlSymbol><Score4><G|U><Rank><NameFill>[2][+]` (e.g. `X1080G10Bu2+`)
@@ -692,7 +731,9 @@ export function formatPvpNickname(params: {
   const leagueTag =
     params.league === 'G'
       ? (params.greatPrefix ?? 'G') || 'G'
-      : (params.ultraPrefix ?? 'U') || 'U';
+      : params.league === 'U'
+      ? (params.ultraPrefix ?? 'U') || 'U'
+      : 'M';
   const rankRaw = String(Math.max(1, Math.round(params.rank)));
   const rankPad = Math.max(0, Math.min(4, params.rankDigits ?? 0));
   const rankStr = rankPad > 0 ? rankRaw.padStart(rankPad, '0') : rankRaw;

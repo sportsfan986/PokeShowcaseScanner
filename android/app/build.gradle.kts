@@ -15,14 +15,21 @@ android {
     val safeGithubRepo = (System.getenv("POKE_GITHUB_REPO") ?: "")
         .trim()
         .replace(Regex("[^A-Za-z0-9_./-]"), "")
+    val safeAndroidDriveClientId = (
+        System.getenv("POKE_ANDROID_DRIVE_CLIENT_ID")?.takeIf { it.isNotBlank() }
+            ?: "236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com"
+        )
+        .trim()
+        .replace(Regex("[^A-Za-z0-9_.-]"), "")
 
     defaultConfig {
         applicationId = "app.pokescale.scanner"
         minSdk = 26
         targetSdk = 34
         versionCode = autoVersionCode
-        versionName = "1.2.16"
+        versionName = "1.2.18"
         resValue("string", "default_github_repo", safeGithubRepo)
+        resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }
 
     val releaseKeystoreFile = file("pokescale-release.keystore")

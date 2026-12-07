@@ -45,6 +45,8 @@ import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.engine.TwoStepScanLinker
+import app.pokescale.scanner.pvp.PvpCandidateStore
+import app.pokescale.scanner.sync.GoogleDrivePvpSync
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -62,6 +64,7 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * CalcyIV / PokéGenie-style Real-Time Screen Scanner & Floating HUD Service.
@@ -135,6 +138,9 @@ class PokeScaleOverlayService : Service() {
     private var btnToggleDualMove: TextView? = null
     private var btnToggleLegacyMove: TextView? = null
     private var btnToggleXxlCombo: TextView? = null
+    private var btnToggleShadow: TextView? = null
+    private var btnTogglePurified: TextView? = null
+    private var btnToggleLucky: TextView? = null
     private var pvpStatsRowsContainer: LinearLayout? = null
     private var tvPvpSkippedNote: TextView? = null
     private var btnCopyNow: TextView? = null
@@ -143,6 +149,9 @@ class PokeScaleOverlayService : Service() {
     private var isStatsDrawerExpanded: Boolean = false
     private var manualDualMovedOverride: Boolean? = null
     private var manualLegacyMoveOverride: Boolean? = null
+    private var manualShadowOverride: Boolean? = null
+    private var manualPurifiedOverride: Boolean? = null
+    private var manualLuckyOverride: Boolean? = null
     private var includeXxlComboInPvp: Boolean = false
     private var selectedHudOption: SelectedHudOption = SelectedHudOption.DefaultSize
 
@@ -375,6 +384,9 @@ class PokeScaleOverlayService : Service() {
                     lastAutoCopiedDefaultNickname = ""
                     manualDualMovedOverride = null
                     manualLegacyMoveOverride = null
+                    manualShadowOverride = null
+                    manualPurifiedOverride = null
+                    manualLuckyOverride = null
                     includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService).pvpDefaultXxlCombo
                     if (resolvedScan == null) {
                         // New weight caught mid-swipe before height settled: clear stale HUD & rescan immediately
@@ -581,7 +593,83 @@ class PokeScaleOverlayService : Service() {
         activeDisplayedNickname = formatted
         tvNickname?.text = formatted
         writeClipboardPlainText(formatted)
-        currentActiveScan?.let { updateFloatingHudUi(it) }
+
+        val scan = currentActiveScan
+        var logFeedbackBadge: String? = null
+        if (scan != null && scan.heightM > 0.0) {
+            val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
+            when (option) {
+                is SelectedHudOption.PvpStage -> {
+                    val matchedSp = speciesCatalog.firstOrNull { it.name.equals(scan.speciesName, ignoreCase = true) }
+                        ?: speciesCatalog.firstOrNull {
+                            it.baseSpeciesName.equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true)
+                        }
+                    if (matchedSp != null) {
+                        val eval = PvpRankingEngine.evaluatePvpStages(
+                            species = matchedSp,
+                            ivAttack = scan.ivAttack,
+                            ivDefense = scan.ivDefense,
+                            ivHp = scan.ivHp,
+                            catalog = speciesCatalog,
+                            observedCp = scan.cp
+                        )
+                        val stage = eval.stages.firstOrNull { it.species.name.equals(option.stageSpeciesName, ignoreCase = true) }
+                        val entry = stage?.leagues?.firstOrNull { it.league.equals(option.league, ignoreCase = true) }
+                        if (stage != null && entry != null) {
+                            val record = PvpCandidateStore.buildFromPvpLeagueTap(
+                                scan = scan,
+                                targetStageSpecies = stage.species,
+                                leagueEntry = entry,
+                                pvpNickname = formatted,
+                                dualMoved = effectiveDualMoved(scan),
+                                legacyMove = effectiveLegacyMove(scan),
+                                isShadow = effectiveShadow(scan),
+                                isPurified = effectivePurified(scan),
+                                isLucky = effectiveLucky(scan),
+                                catalog = speciesCatalog,
+                                namingPrefs = namingPrefs,
+                                sourceDevice = "android-overlay"
+                            )
+                            if (record != null) {
+                                PvpCandidateStore.upsert(this, record)
+                                GoogleDrivePvpSync.scheduleSync(this)
+                                logFeedbackBadge = "Logged ${record.league}L #${record.rank} ✓"
+                            }
+                        }
+                    }
+                }
+                is SelectedHudOption.IvsOnly -> {
+                    if (PvpCandidateStore.isMasterLeagueEligibleIv(scan.ivAttack, scan.ivDefense, scan.ivHp)) {
+                        val record = PvpCandidateStore.buildFromIvsOnlyTap(
+                            scan = scan,
+                            ivsOnlyNickname = formatted,
+                            dualMoved = effectiveDualMoved(scan),
+                            legacyMove = effectiveLegacyMove(scan),
+                            isShadow = effectiveShadow(scan),
+                            isPurified = effectivePurified(scan),
+                            isLucky = effectiveLucky(scan),
+                            catalog = speciesCatalog,
+                            namingPrefs = namingPrefs,
+                            sourceDevice = "android-overlay"
+                        )
+                        if (record != null) {
+                            PvpCandidateStore.upsert(this, record)
+                            GoogleDrivePvpSync.scheduleSync(this)
+                            logFeedbackBadge = "Logged 👑 ML #${record.rank} ✓"
+                        }
+                    }
+                }
+                is SelectedHudOption.DefaultSize,
+                is SelectedHudOption.XlSize -> {
+                    // Showcase-only selections never log to PvP Candidate Store
+                }
+            }
+        }
+
+        scan?.let { updateFloatingHudUi(it) }
+        if (logFeedbackBadge != null) {
+            tvHeaderBadge?.text = "PokeScale · $logFeedbackBadge"
+        }
     }
 
     private fun ensureFloatingHudAttached() {
@@ -819,6 +907,62 @@ class PokeScaleOverlayService : Service() {
         flagsRow.addView(legacyBtn)
         flagsRow.addView(xxlComboBtn)
 
+        val specialFlagsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        val shadowBtn = TextView(this).apply {
+            text = "🌑 Shd"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
+            setOnClickListener {
+                val next = !effectiveShadow(currentActiveScan)
+                manualShadowOverride = next
+                if (next) manualPurifiedOverride = false
+                currentActiveScan?.let { onPokemonScanned(it) }
+            }
+        }
+        val purifiedBtn = TextView(this).apply {
+            text = "✨ Pur"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
+            setOnClickListener {
+                val next = !effectivePurified(currentActiveScan)
+                manualPurifiedOverride = next
+                if (next) manualShadowOverride = false
+                currentActiveScan?.let { onPokemonScanned(it) }
+            }
+        }
+        val luckyBtn = TextView(this).apply {
+            text = "🍀 Lck"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setOnClickListener {
+                manualLuckyOverride = !effectiveLucky(currentActiveScan)
+                currentActiveScan?.let { onPokemonScanned(it) }
+            }
+        }
+        specialFlagsRow.addView(shadowBtn)
+        specialFlagsRow.addView(purifiedBtn)
+        specialFlagsRow.addView(luckyBtn)
+
         val statsRows = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -830,6 +974,7 @@ class PokeScaleOverlayService : Service() {
         }
 
         drawerContainer.addView(flagsRow)
+        drawerContainer.addView(specialFlagsRow)
         drawerContainer.addView(statsRows)
         drawerContainer.addView(skippedNote)
 
@@ -907,6 +1052,9 @@ class PokeScaleOverlayService : Service() {
         btnToggleDualMove = dualBtn
         btnToggleLegacyMove = legacyBtn
         btnToggleXxlCombo = xxlComboBtn
+        btnToggleShadow = shadowBtn
+        btnTogglePurified = purifiedBtn
+        btnToggleLucky = luckyBtn
         pvpStatsRowsContainer = statsRows
         tvPvpSkippedNote = skippedNote
         btnCopyNow = copyNowBtn
@@ -921,6 +1069,17 @@ class PokeScaleOverlayService : Service() {
 
     private fun effectiveLegacyMove(scan: ActivePokemonScan?): Boolean =
         manualLegacyMoveOverride ?: (scan?.legacyMove == true)
+
+    private fun effectivePurified(scan: ActivePokemonScan?): Boolean =
+        manualPurifiedOverride ?: (scan?.isPurified == true)
+
+    private fun effectiveShadow(scan: ActivePokemonScan?): Boolean {
+        if (effectivePurified(scan)) return false
+        return manualShadowOverride ?: (scan?.isShadow == true)
+    }
+
+    private fun effectiveLucky(scan: ActivePokemonScan?): Boolean =
+        manualLuckyOverride ?: (scan?.isLucky == true)
 
     private fun styleFlagChip(view: TextView?, active: Boolean, activeBgHex: String, activeStrokeHex: String) {
         view ?: return
@@ -998,6 +1157,9 @@ class PokeScaleOverlayService : Service() {
         val namingPrefs = ShowcaseEngine.loadNamingPreferences(this)
         val dualMoved = effectiveDualMoved(scan)
         val legacyMove = effectiveLegacyMove(scan)
+        val isShadow = effectiveShadow(scan)
+        val isPurified = effectivePurified(scan)
+        val isLucky = effectiveLucky(scan)
         val isXxl = scan.sizeClass.equals("XXL", ignoreCase = true) && scan.score.totalScore > 0
         val isXxs = scan.sizeClass.equals("XXS", ignoreCase = true)
         val isXl = scan.sizeClass.equals("XL", ignoreCase = true)
@@ -1015,12 +1177,24 @@ class PokeScaleOverlayService : Service() {
         btnToggleXxlCombo?.text = "XXL+PvP: ${if (includeXxlComboInPvp) "ON" else "OFF"}"
         styleFlagChip(btnToggleXxlCombo, includeXxlComboInPvp, "#CCD97706", "#EEFBBF24")
 
+        btnToggleShadow?.text = "🌑 Shd${if (isShadow) " ✓" else ""}"
+        styleFlagChip(btnToggleShadow, isShadow, "#B36D28D9", "#CCA78BFA")
+
+        btnTogglePurified?.text = "✨ Pur${if (isPurified) " ✓" else ""}"
+        styleFlagChip(btnTogglePurified, isPurified, "#B30284C7", "#CC7DD3FC")
+
+        btnToggleLucky?.text = "🍀 Lck${if (isLucky) " ✓" else ""}"
+        styleFlagChip(btnToggleLucky, isLucky, "#B3D97706", "#EEFBBF24")
+
         // Column Headers: Great | Ultra | IVs
         greatCol.addView(buildHudColumnHeader("Great", "#7DD3FC"))
         ultraCol.addView(buildHudColumnHeader("Ultra", "#FCD34D"))
         ivCol.addView(buildHudColumnHeader("IVs", "#CBD5E1"))
 
-        // Column 3 (IVs) Option 1: IVs Only (no sizing)
+        // Column 3 (IVs) Option 1: IVs Only (no sizing) — gold/amber Master League badge when >= 42/45 (>93%)
+        val ivTotal = scan.ivAttack + scan.ivDefense + scan.ivHp
+        val isMasterEligible = PvpCandidateStore.isMasterLeagueEligibleIv(scan.ivAttack, scan.ivDefense, scan.ivHp)
+        val ivPctInt = (((ivTotal / 45.0) * 100.0)).roundToInt()
         val ivsOnlyString = ShowcaseEngine.formatShowcaseNickname(
             speciesName = scan.speciesName,
             sizeClass = scan.sizeClass,
@@ -1034,12 +1208,12 @@ class PokeScaleOverlayService : Service() {
         )
         ivCol.addView(
             buildHudOptionButton(
-                topLabel = "IVs Only",
+                topLabel = if (isMasterEligible) "$ivPctInt% 👑 ML" else "IVs Only",
                 subLabel = ivsOnlyString,
                 isSelected = selectedHudOption is SelectedHudOption.IvsOnly,
-                bgHex = "#991E293B",
-                strokeHex = "#7764748B",
-                textHex = "#F1F5F9"
+                bgHex = if (isMasterEligible) "#9978350F" else "#991E293B",
+                strokeHex = if (isMasterEligible) "#EEFBBF24" else "#7764748B",
+                textHex = if (isMasterEligible) "#FEF3C7" else "#F1F5F9"
             ) {
                 selectManualOptionAndCopy(SelectedHudOption.IvsOnly, ivsOnlyString)
             }

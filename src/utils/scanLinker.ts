@@ -22,6 +22,10 @@ export interface ScanStepCapture {
   ivVisible: boolean;
   dualMoved?: boolean | null;
   legacyMove?: boolean;
+  isShadow?: boolean;
+  isPurified?: boolean;
+  isLucky?: boolean;
+  detectedMoves?: string[];
   previewUrl?: string;
 }
 
@@ -140,6 +144,10 @@ export function applyScannedFrameToLinker(
     ivVisible: scanned.ivVisible,
     dualMoved: scanned.moveDetection?.hasSecondMove ?? null,
     legacyMove: scanned.moveDetection?.hasLegacyMove ?? false,
+    isShadow: Boolean(scanned.isShadow) && !scanned.isPurified,
+    isPurified: Boolean(scanned.isPurified),
+    isLucky: Boolean(scanned.isLucky),
+    detectedMoves: scanned.moveDetection?.detectedMoveNames ?? [],
     previewUrl: options?.previewUrl,
   };
 
@@ -201,6 +209,10 @@ export function applyScannedFrameToLinker(
       cp: capture.cp,
       dualMoved: capture.dualMoved === true,
       legacyMove: Boolean(capture.legacyMove),
+      isShadow: Boolean(capture.isShadow) && !capture.isPurified,
+      isPurified: Boolean(capture.isPurified),
+      isLucky: Boolean(capture.isLucky),
+      detectedMoves: capture.detectedMoves ?? [],
     };
 
     return {
@@ -281,6 +293,14 @@ export function applyScannedFrameToLinker(
             ? capture.dualMoved
             : waitingAppraisal.dualMoved === true,
         legacyMove: Boolean(capture.legacyMove || waitingAppraisal.legacyMove),
+        isPurified: Boolean(capture.isPurified || waitingAppraisal.isPurified),
+        isShadow:
+          !Boolean(capture.isPurified || waitingAppraisal.isPurified) &&
+          Boolean(capture.isShadow || waitingAppraisal.isShadow),
+        isLucky: Boolean(capture.isLucky || waitingAppraisal.isLucky),
+        detectedMoves: [
+          ...new Set([...(capture.detectedMoves ?? []), ...(waitingAppraisal.detectedMoves ?? [])]),
+        ],
       };
       return {
         nextLinkState: {
@@ -318,6 +338,10 @@ export function applyScannedFrameToLinker(
       cp: capture.cp,
       dualMoved: capture.dualMoved === true,
       legacyMove: Boolean(capture.legacyMove),
+      isShadow: Boolean(capture.isShadow) && !capture.isPurified,
+      isPurified: Boolean(capture.isPurified),
+      isLucky: Boolean(capture.isLucky),
+      detectedMoves: capture.detectedMoves ?? [],
     };
 
     return {
@@ -405,6 +429,14 @@ export function applyScannedFrameToLinker(
             ? waitingSummary.dualMoved
             : capture.dualMoved === true,
         legacyMove: Boolean(waitingSummary.legacyMove || capture.legacyMove),
+        isPurified: Boolean(waitingSummary.isPurified || capture.isPurified),
+        isShadow:
+          !Boolean(waitingSummary.isPurified || capture.isPurified) &&
+          Boolean(waitingSummary.isShadow || capture.isShadow),
+        isLucky: Boolean(waitingSummary.isLucky || capture.isLucky),
+        detectedMoves: [
+          ...new Set([...(waitingSummary.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
+        ],
       };
 
       const linkNote = weightMatches
@@ -457,6 +489,10 @@ export function applyScannedFrameToLinker(
       cp: capture.cp,
       dualMoved: capture.dualMoved === true,
       legacyMove: Boolean(capture.legacyMove),
+      isShadow: Boolean(capture.isShadow) && !capture.isPurified,
+      isPurified: Boolean(capture.isPurified),
+      isLucky: Boolean(capture.isLucky),
+      detectedMoves: capture.detectedMoves ?? [],
     };
 
     return {
@@ -495,6 +531,12 @@ export function applyScannedFrameToLinker(
         ivDefense: 10,
         ivHp: 10,
         cp: undefined,
+        dualMoved: false,
+        legacyMove: false,
+        isShadow: Boolean(capture.isShadow) && !capture.isPurified,
+        isPurified: Boolean(capture.isPurified),
+        isLucky: Boolean(capture.isLucky),
+        detectedMoves: capture.detectedMoves ?? [],
       },
       completedFullPokemon: false,
       didResetForNewWeight: true,

@@ -1,14 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, Swords } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Crown, Swords } from 'lucide-react';
 import { findSpeciesByName } from '../data/pokemonSpecies';
 import type {
   FormattedNickname,
   NamingConfig,
   PokemonSpecies,
+  PvpCandidateRecord,
+  PvpSourceDevice,
   ScanInput,
   ScoreBreakdown,
 } from '../types/showcase';
-import { evaluatePvpStages, formatPvpNickname } from '../utils/pvpRanking';
+import {
+  buildPvpCandidateFromTap,
+  isMasterLeagueEligibleIv,
+} from '../utils/pvpCandidates';
+import {
+  calculateMasterLeagueCandidate,
+  evaluatePvpStages,
+  formatPvpNickname,
+} from '../utils/pvpRanking';
 import {
   DEFAULT_PVP_NAMING_CONFIG,
   buildCustomFormattedNickname,
@@ -24,10 +34,12 @@ interface PvpLeagueCardProps {
   namingConfig: NamingConfig;
   onUpdateInput: (next: ScanInput) => void;
   ivKnown?: boolean;
+  sourceDevice?: PvpSourceDevice;
   onSelectNicknameOverride?: (
     override: FormattedNickname | null,
     mode: SelectedNamingOptionMode
   ) => void;
+  onLogPvpCandidate?: (candidate: PvpCandidateRecord) => void;
   variant?: 'panel' | 'overlay';
 }
 
@@ -59,7 +71,9 @@ export function PvpLeagueCard({
   namingConfig,
   onUpdateInput,
   ivKnown = true,
+  sourceDevice = 'web',
   onSelectNicknameOverride,
+  onLogPvpCandidate,
   variant = 'panel',
 }: PvpLeagueCardProps) {
   const pvpNaming = useMemo(
@@ -130,10 +144,28 @@ export function PvpLeagueCard({
 
   const dualMoved = Boolean(input.dualMoved);
   const legacyMove = Boolean(input.legacyMove);
+  const isPurified = Boolean(input.isPurified);
+  const isShadow = !isPurified && Boolean(input.isShadow);
+  const isLucky = Boolean(input.isLucky);
   const isXxl = input.sizeClass === 'XXL';
   const isXxs = input.sizeClass === 'XXS';
   const isXl = input.sizeClass === 'XL';
   const xxlSymbol = namingConfig.symbols.XXL || 'X';
+
+  const ivTotal = input.ivAttack + input.ivDefense + input.ivHp;
+  const ivPercentRounded = Math.round((ivTotal / 45) * 100);
+  const isMasterEligible = ivKnown && isMasterLeagueEligibleIv(input.ivAttack, input.ivDefense, input.ivHp);
+
+  const masterPreview = useMemo(() => {
+    if (!isMasterEligible || !matchedSpecies) return null;
+    return calculateMasterLeagueCandidate(
+      matchedSpecies,
+      input.ivAttack,
+      input.ivDefense,
+      input.ivHp,
+      speciesCatalog
+    );
+  }, [isMasterEligible, matchedSpecies, input.ivAttack, input.ivDefense, input.ivHp, speciesCatalog]);
 
   const ivPayload = useMemo(
     () =>
@@ -286,12 +318,48 @@ export function PvpLeagueCard({
     optionKey: string,
     mode: SelectedNamingOptionMode,
     formatted: FormattedNickname | null,
-    copyTextValue: string
+    copyTextValue: string,
+    pvpStageItem?: (typeof copyItems)[number]
   ) {
     setSelectedOptionKey(optionKey);
     setCopiedKey(optionKey);
     setLastCopiedString(copyTextValue);
     onSelectRef.current?.(formatted, mode);
+
+    // Strict tap-to-log: log ONLY explicit GL/UL clicks OR IVs Only when >93% (ivTotal >= 42).
+    // Never log Normal/XS/<=93% IVs Only or XL/XXL/XXS Showcase-only clicks.
+    if (onLogPvpCandidate) {
+      if (mode === 'pvp' && pvpStageItem) {
+        const cand = buildPvpCandidateFromTap({
+          tap: {
+            kind: 'pvp-league',
+            stage: pvpStageItem.stage,
+            rankEntry: pvpStageItem.entry,
+            nickname: pvpStageItem.text,
+          },
+          input,
+          scannedSpeciesObj: matchedSpecies,
+          catalog: speciesCatalog,
+          namingConfig,
+          sourceDevice,
+        });
+        if (cand) onLogPvpCandidate(cand);
+      } else if (mode === 'ivs-only' && isMasterEligible) {
+        const cand = buildPvpCandidateFromTap({
+          tap: {
+            kind: 'ivs-only',
+            nickname: copyTextValue,
+          },
+          input,
+          scannedSpeciesObj: matchedSpecies,
+          catalog: speciesCatalog,
+          namingConfig,
+          sourceDevice,
+        });
+        if (cand) onLogPvpCandidate(cand);
+      }
+    }
+
     await copyStringSafe(copyTextValue);
     window.setTimeout(() => {
       setCopiedKey((prev) => (prev === optionKey ? null : prev));
@@ -356,6 +424,114 @@ export function PvpLeagueCard({
         )}
       </div>
 
+      {/* 1-Tap Flag Strip: Dual Move, Legacy, Shadow / Purified (mutually exclusive), Lucky */}
+      <div
+        data-testid="pvp-flag-strip"
+        className="flex flex-wrap items-center gap-1"
+      >
+        <button
+          type="button"
+          data-testid="pvp-toggle-dual-move"
+          aria-pressed={dualMoved}
+          onClick={() => onUpdateInput({ ...input, dualMoved: !dualMoved })}
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+            dualMoved
+              ? isOverlay
+                ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-200'
+                : 'bg-emerald-600 border-emerald-600 text-white'
+              : isOverlay
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          2nd ({pvpNaming.dualMoveSymbol || '2'})
+        </button>
+
+        <button
+          type="button"
+          data-testid="pvp-toggle-legacy-move"
+          aria-pressed={legacyMove}
+          onClick={() => onUpdateInput({ ...input, legacyMove: !legacyMove })}
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+            legacyMove
+              ? isOverlay
+                ? 'bg-sky-500/25 border-sky-400/70 text-sky-200'
+                : 'bg-blue-600 border-blue-600 text-white'
+              : isOverlay
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Legacy ({pvpNaming.legacyMoveSymbol || '+'})
+        </button>
+
+        <button
+          type="button"
+          data-testid="pvp-toggle-shadow"
+          aria-pressed={isShadow}
+          onClick={() =>
+            onUpdateInput({
+              ...input,
+              isShadow: !isShadow,
+              isPurified: false,
+            })
+          }
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+            isShadow
+              ? isOverlay
+                ? 'bg-purple-500/30 border-purple-400 text-purple-100'
+                : 'bg-purple-700 border-purple-700 text-white'
+              : isOverlay
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          🌑 Shd
+        </button>
+
+        <button
+          type="button"
+          data-testid="pvp-toggle-purified"
+          aria-pressed={isPurified}
+          onClick={() =>
+            onUpdateInput({
+              ...input,
+              isPurified: !isPurified,
+              isShadow: false,
+            })
+          }
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+            isPurified
+              ? isOverlay
+                ? 'bg-sky-400/25 border-sky-300 text-sky-100'
+                : 'bg-sky-600 border-sky-600 text-white'
+              : isOverlay
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          ✨ Pur
+        </button>
+
+        <button
+          type="button"
+          data-testid="pvp-toggle-lucky"
+          aria-pressed={isLucky}
+          onClick={() => onUpdateInput({ ...input, isLucky: !isLucky })}
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+            isLucky
+              ? isOverlay
+                ? 'bg-amber-400/25 border-amber-300 text-amber-100'
+                : 'bg-amber-500 border-amber-500 text-slate-950'
+              : isOverlay
+              ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          🍀 Lck
+        </button>
+      </div>
+
       {/* Three-Column Options Grid: Col 1 = Great League | Col 2 = Ultra League | Col 3 = IVs (+ Conditional Size) */}
       <div
         data-testid="pvp-three-col-options"
@@ -395,10 +571,11 @@ export function PvpLeagueCard({
                       item.key,
                       'pvp',
                       buildCustomFormattedNickname(item.text, namingConfig.maxLength),
-                      item.text
+                      item.text,
+                      item
                     )
                   }
-                  title={`Select & copy ${item.text} (${item.stage.species.name} Great League #${item.entry.rank})`}
+                  title={`Select, copy & log ${item.text} (${item.stage.species.name} Great League #${item.entry.rank})`}
                   className={`w-full min-h-[44px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex flex-col items-stretch justify-center gap-0.5 text-left transition-colors ${btnClass}`}
                 >
                   <span className="flex items-center justify-between gap-1 min-w-0 w-full">
@@ -465,10 +642,11 @@ export function PvpLeagueCard({
                       item.key,
                       'pvp',
                       buildCustomFormattedNickname(item.text, namingConfig.maxLength),
-                      item.text
+                      item.text,
+                      item
                     )
                   }
-                  title={`Select & copy ${item.text} (${item.stage.species.name} Ultra League #${item.entry.rank})`}
+                  title={`Select, copy & log ${item.text} (${item.stage.species.name} Ultra League #${item.entry.rank})`}
                   className={`w-full min-h-[44px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex flex-col items-stretch justify-center gap-0.5 text-left transition-colors ${btnClass}`}
                 >
                   <span className="flex items-center justify-between gap-1 min-w-0 w-full">
@@ -501,17 +679,23 @@ export function PvpLeagueCard({
           )}
         </div>
 
-        {/* Column 3: IVs (IVs Only + Conditional XL Size / XXL-XXS Default Option) */}
+        {/* Column 3: IVs (IVs Only + 👑 ML Highlight when >=42/45 (>93%) + Conditional XL/XXL Size) */}
         <div data-testid="pvp-ivs-column" className="flex flex-col gap-1.5 min-w-0">
           <span
             className={`text-[11px] font-semibold ${
-              isOverlay ? 'text-slate-300' : 'text-slate-600'
+              isMasterEligible
+                ? isOverlay
+                  ? 'text-amber-300'
+                  : 'text-amber-700'
+                : isOverlay
+                ? 'text-slate-300'
+                : 'text-slate-600'
             }`}
           >
-            IVs
+            {isMasterEligible ? 'IVs · 👑 ML' : 'IVs'}
           </span>
 
-          {/* Top Option: IVs Only (zero sizing prefix even on XXL/XXS) */}
+          {/* Top Option: IVs Only (highlights with 👑 ML and logs Master League when ivTotal >= 42) */}
           <button
             type="button"
             data-testid="option-ivs-only-btn"
@@ -519,19 +703,44 @@ export function PvpLeagueCard({
             onClick={() =>
               void selectAndCopyOption('ivs-only', 'ivs-only', ivsOnlyNick, ivsOnlyNick.text)
             }
-            title={`Select & copy ${ivsOnlyNick.text} (IVs only, no sizing)`}
+            title={
+              isMasterEligible
+                ? `Select, copy & log ${ivsOnlyNick.text} (Master League >93% IV · Lv50 ${masterPreview?.targetSpecies.name ?? input.speciesName})`
+                : `Select & copy ${ivsOnlyNick.text} (IVs only, no sizing)`
+            }
             className={`w-full min-h-[44px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex flex-col items-stretch justify-center gap-0.5 text-left transition-colors ${
               copiedKey === 'ivs-only' || selectedOptionKey === 'ivs-only'
                 ? isOverlay
                   ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
                   : 'bg-emerald-600 border-emerald-600 text-white'
+                : isMasterEligible
+                ? isOverlay
+                  ? 'bg-amber-500/25 border-amber-400/80 text-amber-100 hover:bg-amber-500/40 ring-1 ring-amber-400/30'
+                  : 'bg-amber-50 border-amber-400 text-amber-950 hover:bg-amber-100'
                 : isOverlay
                 ? 'bg-slate-800/85 border-slate-600/80 text-slate-100 hover:bg-slate-700/85'
                 : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100'
             }`}
           >
             <span className="flex items-center justify-between gap-1 w-full">
-              <span className="truncate">IVs Only</span>
+              <span className="truncate flex items-center gap-1">
+                <span>IVs Only</span>
+                {isMasterEligible && (
+                  <span
+                    data-testid="master-league-badge"
+                    className={`inline-flex items-center gap-0.5 text-[10px] font-bold ${
+                      copiedKey === 'ivs-only' || selectedOptionKey === 'ivs-only'
+                        ? 'text-white'
+                        : isOverlay
+                        ? 'text-amber-300'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    <Crown className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                    ML {ivPercentRounded}%
+                  </span>
+                )}
+              </span>
               {copiedKey === 'ivs-only' || selectedOptionKey === 'ivs-only' ? (
                 <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
               ) : (
@@ -631,7 +840,7 @@ export function PvpLeagueCard({
         </div>
       )}
 
-      {/* Expandable Stats & Move Flags Drawer */}
+      {/* Expandable Stats & Move Combo Drawer */}
       {drawerOpen && matchedSpecies && evaluation && (
         <div
           data-testid="pvp-stats-drawer"
@@ -639,42 +848,7 @@ export function PvpLeagueCard({
             isOverlay ? 'border-slate-700/70' : 'border-slate-200'
           }`}
         >
-          {/* 1-Tap Flag Toggles + Optional CP Input */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              data-testid="pvp-toggle-dual-move"
-              onClick={() => onUpdateInput({ ...input, dualMoved: !dualMoved })}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                dualMoved
-                  ? isOverlay
-                    ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-200'
-                    : 'bg-emerald-600 border-emerald-600 text-white'
-                  : isOverlay
-                  ? 'bg-slate-800/80 border-slate-700 text-slate-300'
-                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              2nd Move ({pvpNaming.dualMoveSymbol || '2'}): {dualMoved ? 'ON' : 'OFF'}
-            </button>
-
-            <button
-              type="button"
-              data-testid="pvp-toggle-legacy-move"
-              onClick={() => onUpdateInput({ ...input, legacyMove: !legacyMove })}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                legacyMove
-                  ? isOverlay
-                    ? 'bg-sky-500/25 border-sky-400/70 text-sky-200'
-                    : 'bg-blue-600 border-blue-600 text-white'
-                  : isOverlay
-                  ? 'bg-slate-800/80 border-slate-700 text-slate-300'
-                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              Legacy ({pvpNaming.legacyMoveSymbol || '+'}): {legacyMove ? 'ON' : 'OFF'}
-            </button>
-
             {isXxl && (
               <button
                 type="button"
@@ -692,6 +866,17 @@ export function PvpLeagueCard({
               >
                 XXL Combo: {includeXxlCombo ? 'ON' : 'OFF'}
               </button>
+            )}
+
+            {isMasterEligible && masterPreview && (
+              <span
+                className={`text-[11px] font-mono ${
+                  isOverlay ? 'text-amber-300' : 'text-amber-800'
+                }`}
+              >
+                👑 ML Lv50 {masterPreview.targetSpecies.name}: CP {masterPreview.rankEntry.targetCp} (#
+                {masterPreview.rankEntry.rank} · {masterPreview.rankEntry.statProductPct.toFixed(1)}%)
+              </span>
             )}
 
             <label
@@ -765,7 +950,8 @@ export function PvpLeagueCard({
                           item.key,
                           'pvp',
                           buildCustomFormattedNickname(item.text, namingConfig.maxLength),
-                          item.text
+                          item.text,
+                          item
                         )
                       }
                       className={`cursor-pointer transition-colors ${

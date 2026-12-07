@@ -189,6 +189,18 @@ async function startServer() {
           language: 'kotlin',
         },
         {
+          id: 'pvp-candidate-store',
+          label: 'PvpCandidateStore.kt',
+          relPath: 'android/app/src/main/java/app/pokescale/scanner/pvp/PvpCandidateStore.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'google-drive-pvp-sync',
+          label: 'GoogleDrivePvpSync.kt',
+          relPath: 'android/app/src/main/java/app/pokescale/scanner/sync/GoogleDrivePvpSync.kt',
+          language: 'kotlin',
+        },
+        {
           id: 'iv-bar-scanner',
           label: 'AppraisalBarScanner.kt',
           relPath: 'android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt',
@@ -236,6 +248,20 @@ async function startServer() {
       const msg = err instanceof Error ? err.message : 'Failed to load Android source files.';
       res.status(500).json({ error: msg });
     }
+  });
+
+  app.get('/privacy', (_req, res) => {
+    const file = fs.existsSync(path.resolve(__dirname, 'dist/privacy.html'))
+      ? path.resolve(__dirname, 'dist/privacy.html')
+      : path.resolve(__dirname, 'public/privacy.html');
+    res.sendFile(file);
+  });
+
+  app.get('/terms', (_req, res) => {
+    const file = fs.existsSync(path.resolve(__dirname, 'dist/terms.html'))
+      ? path.resolve(__dirname, 'dist/terms.html')
+      : path.resolve(__dirname, 'public/terms.html');
+    res.sendFile(file);
   });
 
   if (process.env.NODE_ENV !== 'production') {

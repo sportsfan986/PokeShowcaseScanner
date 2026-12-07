@@ -11,10 +11,12 @@ import {
   ScanLine,
   Sliders,
   Smartphone,
+  Swords,
 } from 'lucide-react';
 import { AndroidApkPanel } from './components/AndroidApkPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallControls';
 import { NamingConfigPanel } from './components/NamingConfigPanel';
+import { PvpScansPanel } from './components/PvpScansPanel';
 import { ScannerPanel, type CaptureMode } from './components/ScannerPanel';
 import { ScoreReadoutCard } from './components/ScoreReadoutCard';
 import { ShowcaseBoxPanel } from './components/ShowcaseBoxPanel';
@@ -36,10 +38,24 @@ import type {
   FormattedNickname,
   NamingConfig,
   PokemonSpecies,
+  PvpCandidateRecord,
   SavedScan,
   ScanInput,
   SpeciesDatabasePayload,
 } from './types/showcase';
+import {
+  getLastGoogleDriveSyncMs,
+  hasActiveDriveSessionToken,
+  syncPvpCandidatesWithGoogleDrive,
+} from './utils/googleDriveSync';
+import {
+  loadStoredPvpCandidates,
+  markCandidatesSentToSilphScope,
+  pruneSentPvpCandidates,
+  saveStoredPvpCandidates,
+  softDeletePvpCandidate,
+  upsertPvpCandidate,
+} from './utils/pvpCandidates';
 import type { ScrollQueueEntry } from './utils/scanLinker';
 import {
   DEFAULT_NAMING_CONFIG,
@@ -49,7 +65,7 @@ import {
   validateScanInput,
 } from './utils/showcase';
 
-type ActiveTab = 'scanner' | 'box' | 'species' | 'format' | 'apk';
+type ActiveTab = 'scanner' | 'pvp' | 'box' | 'species' | 'format' | 'apk';
 
 const STORAGE_SCANS_KEY = 'pokescale.savedScans.v3';
 const STORAGE_CONFIG_KEY = 'pokescale.namingConfig.v1';
@@ -134,6 +150,15 @@ export default function App() {
 
   const [namingConfig, setNamingConfig] = useState<NamingConfig>(loadNamingConfig);
   const [savedScans, setSavedScans] = useState<SavedScan[]>(loadSavedScans);
+  const [pvpCandidates, setPvpCandidates] = useState<PvpCandidateRecord[]>(
+    loadStoredPvpCandidates
+  );
+  const [driveSyncing, setDriveSyncing] = useState<boolean>(false);
+  const [lastDriveSyncMs, setLastDriveSyncMs] = useState<number | null>(
+    getLastGoogleDriveSyncMs
+  );
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [pvpToast, setPvpToast] = useState<string | null>(null);
   const [copiedQuickId, setCopiedQuickId] = useState<string | null>(null);
   const [scannerOverrideNick, setScannerOverrideNick] = useState<FormattedNickname | null>(null);
   const [scannerOverrideMode, setScannerOverrideMode] =
@@ -143,6 +168,9 @@ export default function App() {
     useState<SelectedNamingOptionMode>('default');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pvpCandidatesRef = useRef(pvpCandidates);
+  pvpCandidatesRef.current = pvpCandidates;
+  const debouncedSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -165,6 +193,25 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [savedScans]);
+
+  useEffect(() => {
+    saveStoredPvpCandidates(pvpCandidates);
+  }, [pvpCandidates]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && hasActiveDriveSessionToken()) {
+        void handleSyncDriveNow(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (debouncedSyncTimerRef.current !== null) {
+        window.clearTimeout(debouncedSyncTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const serialized = JSON.stringify(namingConfig);
@@ -406,6 +453,85 @@ export default function App() {
     return nick;
   }
 
+  async function handleSyncDriveNow(interactive = true) {
+    setDriveSyncing(true);
+    setDriveError(null);
+    try {
+      const result = await syncPvpCandidatesWithGoogleDrive(pvpCandidatesRef.current, {
+        interactive,
+      });
+      setPvpCandidates(result.merged);
+      setLastDriveSyncMs(result.syncedAtMs);
+    } catch (err) {
+      if (interactive) {
+        setDriveError(
+          err instanceof Error ? err.message : 'Unable to sync with Google Drive.'
+        );
+      }
+    } finally {
+      setDriveSyncing(false);
+    }
+  }
+
+  function scheduleDebouncedDriveSync() {
+    if (!hasActiveDriveSessionToken()) return;
+    if (debouncedSyncTimerRef.current !== null) {
+      window.clearTimeout(debouncedSyncTimerRef.current);
+    }
+    debouncedSyncTimerRef.current = window.setTimeout(() => {
+      debouncedSyncTimerRef.current = null;
+      void handleSyncDriveNow(false);
+    }, 2000);
+  }
+
+  function handleLogPvpCandidate(candidate: PvpCandidateRecord) {
+    setPvpCandidates((prev) => upsertPvpCandidate(prev, candidate));
+    const lgLabel =
+      candidate.league === 'G' ? 'Great' : candidate.league === 'U' ? 'Ultra' : '👑 Master';
+    setPvpToast(`Logged ${lgLabel} #${candidate.rank} ${candidate.targetSpecies}`);
+    window.setTimeout(() => setPvpToast((prev) => (prev?.includes(candidate.targetSpecies) ? null : prev)), 2400);
+    scheduleDebouncedDriveSync();
+  }
+
+  function handleDeletePvpCandidate(id: string) {
+    setPvpCandidates((prev) => softDeletePvpCandidate(prev, id));
+    scheduleDebouncedDriveSync();
+  }
+
+  function handleDeleteSelectedPvpCandidates(ids: string[]) {
+    const nowMs = Date.now();
+    setPvpCandidates((prev) => {
+      let next = prev;
+      for (const id of ids) {
+        next = softDeletePvpCandidate(next, id, nowMs);
+      }
+      return next;
+    });
+    scheduleDebouncedDriveSync();
+  }
+
+  function handlePruneSentPvpCandidates() {
+    setPvpCandidates((prev) => pruneSentPvpCandidates(prev));
+    scheduleDebouncedDriveSync();
+  }
+
+  function handleMarkSentToSilphScope(ids: string[]) {
+    setPvpCandidates((prev) => markCandidatesSentToSilphScope(prev, ids));
+    scheduleDebouncedDriveSync();
+  }
+
+  function handleCommitCsvImport(imported: PvpCandidateRecord[]) {
+    if (imported.length === 0) return;
+    setPvpCandidates((prev) => {
+      let next = prev;
+      for (const rec of imported) {
+        next = upsertPvpCandidate(next, rec);
+      }
+      return next;
+    });
+    scheduleDebouncedDriveSync();
+  }
+
   const navItems: Array<{
     id: ActiveTab;
     label: string;
@@ -413,6 +539,7 @@ export default function App() {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'scanner', label: 'Scanner', shortLabel: 'Scan', icon: ScanLine },
+    { id: 'pvp', label: 'PvP Scans', shortLabel: 'PvP', icon: Swords },
     { id: 'box', label: 'Showcase Box', shortLabel: 'Box', icon: Archive },
     { id: 'species', label: 'Species DB', shortLabel: 'Pokédex', icon: Database },
     { id: 'format', label: 'Name Format', shortLabel: 'Format', icon: Sliders },
@@ -513,6 +640,7 @@ export default function App() {
               setCompactOverrideNick(nick);
               setCompactOverrideMode(mode);
             }}
+            onLogPvpCandidate={handleLogPvpCandidate}
             onUpdateInput={(next) => handleInputChange(next, 'manual')}
             variant="overlay"
           />
@@ -608,10 +736,10 @@ export default function App() {
             PokeScale
           </a>
 
-          {/* Zone 2: 5 concise single-line text nav links */}
+          {/* Zone 2: Concise single-line text nav links */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-6 text-sm font-medium"
+            className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium"
           >
             {navItems.map((item) => {
               const active = activeTab === item.id;
@@ -619,6 +747,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
+                  data-testid={`nav-tab-${item.id}`}
                   onClick={() => setActiveTab(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
@@ -655,6 +784,7 @@ export default function App() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
               {activeTab === 'scanner' && 'Showcase Overlay & Scroll Scanner'}
+              {activeTab === 'pvp' && '⚔️ PvP Scans & SilphScope Export'}
               {activeTab === 'box' && 'Saved Showcase Box'}
               {activeTab === 'species' && 'Open-Source Species Database'}
               {activeTab === 'format' && 'Naming Convention'}
@@ -663,6 +793,8 @@ export default function App() {
             <p className="text-sm text-slate-500 mt-1">
               {activeTab === 'scanner' &&
                 'Scroll through multiple Pokémon, ignore sprite-occluded CP, start fresh scans on new weight, and float a HUD over Pokémon GO.'}
+              {activeTab === 'pvp' &&
+                'Curated Great, Ultra & >93% Master League candidates logged on tap, synced via your Google Drive, and exported to SilphScope PvP.'}
               {activeTab === 'box' &&
                 'Rank, search, and copy your saved XXL showcase contenders using your active naming format.'}
               {activeTab === 'species' &&
@@ -672,6 +804,15 @@ export default function App() {
               {activeTab === 'apk' &&
                 'Download the native Kotlin MediaProjection overlay APK project (read-only scan + clipboard copy, zero extra permissions) or build in GitHub Actions.'}
             </p>
+            {pvpToast && (
+              <p
+                role="status"
+                data-testid="pvp-tap-log-toast"
+                className="text-xs font-semibold text-emerald-700 mt-1"
+              >
+                {pvpToast}
+              </p>
+            )}
           </div>
           <PWAInstallButton
             isOnGuideTab={activeTab === 'apk'}
@@ -762,6 +903,7 @@ export default function App() {
                     setScannerOverrideNick(nick);
                     setScannerOverrideMode(mode);
                   }}
+                  onLogPvpCandidate={handleLogPvpCandidate}
                   onUpdateInput={(next) => handleInputChange(next, 'manual')}
                   onSaveToBox={handleSaveToBox}
                   onOpenFormatConfig={() => setActiveTab('format')}
@@ -855,6 +997,25 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'pvp' && (
+          <PvpScansPanel
+            candidates={pvpCandidates}
+            speciesCatalog={speciesCatalog}
+            namingConfig={namingConfig}
+            driveConnected={hasActiveDriveSessionToken()}
+            driveSyncing={driveSyncing}
+            lastDriveSyncMs={lastDriveSyncMs}
+            driveError={driveError}
+            onSyncDriveNow={() => handleSyncDriveNow(true)}
+            onDeleteCandidate={handleDeletePvpCandidate}
+            onDeleteSelectedCandidates={handleDeleteSelectedPvpCandidates}
+            onPruneSentCandidates={handlePruneSentPvpCandidates}
+            onMarkSentToSilphScope={handleMarkSentToSilphScope}
+            onCommitCsvImport={handleCommitCsvImport}
+            onNavigateScanner={() => setActiveTab('scanner')}
+          />
+        )}
+
         {activeTab === 'box' && (
           <ShowcaseBoxPanel
             scans={savedScans}
@@ -884,13 +1045,36 @@ export default function App() {
           <NamingConfigPanel config={namingConfig} onChange={setNamingConfig} />
         )}
 
-        {activeTab === 'apk' && <AndroidApkPanel namingConfig={namingConfig} />}
+        {activeTab === 'apk' && (
+          <AndroidApkPanel
+            namingConfig={namingConfig}
+            onLogPvpCandidate={handleLogPvpCandidate}
+          />
+        )}
       </main>
 
-      {/* Quiet Footer (Desktop) */}
-      <footer className="hidden md:block border-t border-slate-200/80 bg-white mt-auto">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between text-xs text-slate-500">
-          <span>PokeScale — Local OCR &amp; Open-Source Showcase Utility</span>
+      {/* Quiet Footer (Visible on all viewports for Google OAuth Homepage Privacy Link check) */}
+      <footer className="border-t border-slate-200/80 bg-white mt-auto pb-16 md:pb-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <span>PokeScale — Local OCR &amp; Open-Source Showcase Utility</span>
+            <span aria-hidden="true">·</span>
+            <a href="/privacy" className="text-slate-600 hover:text-blue-600 underline">
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a href="/terms" className="text-slate-600 hover:text-blue-600 underline">
+              Terms of Service
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/pokescale-logo-120.png"
+              download="pokescale-logo-120.png"
+              className="text-slate-600 hover:text-blue-600 underline"
+            >
+              Logo (120×120 PNG)
+            </a>
+          </div>
           <span>
             {speciesCatalog.length.toLocaleString()} species &amp; forms · PokeMiners Game Master +
             PoGoAPI + PokéAPI
@@ -901,7 +1085,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Navigation (56px height + 52px header = 108px < 15% of 844px) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-6 items-center"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -910,6 +1094,7 @@ export default function App() {
             <button
               key={item.id}
               type="button"
+              data-testid={`mobile-nav-tab-${item.id}`}
               onClick={() => setActiveTab(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${

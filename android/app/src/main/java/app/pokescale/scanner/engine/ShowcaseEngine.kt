@@ -26,7 +26,8 @@ data class PokemonSpeciesEntry(
     val baseDefense: Int = 0,
     val baseStamina: Int = 0,
     val form: String = "",
-    val eliteMoves: List<String> = emptyList()
+    val eliteMoves: List<String> = emptyList(),
+    val evolvesTo: List<String> = emptyList()
 ) {
     val baseSpeciesName: String
         get() = name.substringBefore(" (").trim()
@@ -89,7 +90,11 @@ data class ParsedFrameResult(
     val ivVisible: Boolean,
     val cp: Int?,
     val dualMoved: Boolean? = null,
-    val legacyMove: Boolean = false
+    val legacyMove: Boolean = false,
+    val isShadow: Boolean = false,
+    val isPurified: Boolean = false,
+    val isLucky: Boolean = false,
+    val detectedMoves: List<String> = emptyList()
 )
 
 data class ActivePokemonScan(
@@ -109,7 +114,11 @@ data class ActivePokemonScan(
     val score: ShowcaseScoreResult,
     val nickname: String,
     val dualMoved: Boolean = false,
-    val legacyMove: Boolean = false
+    val legacyMove: Boolean = false,
+    val isShadow: Boolean = false,
+    val isPurified: Boolean = false,
+    val isLucky: Boolean = false,
+    val detectedMoves: List<String> = emptyList()
 )
 
 object ShowcaseEngine {
@@ -247,6 +256,14 @@ object ShowcaseEngine {
                         if (mv.isNotEmpty()) parsedEliteMoves.add(mv)
                     }
                 }
+                val evoArr = obj.optJSONArray("evolvesTo")
+                val parsedEvolvesTo = ArrayList<String>()
+                if (evoArr != null) {
+                    for (e in 0 until evoArr.length()) {
+                        val ev = evoArr.optString(e).trim()
+                        if (ev.isNotEmpty()) parsedEvolvesTo.add(ev)
+                    }
+                }
                 list.add(
                     PokemonSpeciesEntry(
                         dexNumber = obj.optInt("dexNumber", i + 1),
@@ -265,7 +282,8 @@ object ShowcaseEngine {
                         baseDefense = obj.optInt("baseDefense", 0),
                         baseStamina = obj.optInt("baseStamina", 0),
                         form = obj.optString("form", ""),
-                        eliteMoves = parsedEliteMoves
+                        eliteMoves = parsedEliteMoves,
+                        evolvesTo = parsedEvolvesTo
                     )
                 )
             }
@@ -758,6 +776,29 @@ object ShowcaseEngine {
         val parsedCp = Regex("\\bCP\\s*([0-9]{1,2},[0-9]{3}|[0-9]{2,5})\\b", RegexOption.IGNORE_CASE)
             .find(unitNormalized)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
         val moveDetection = PvpRankingEngine.detectMovesFromOcrText(unitNormalized, matched)
+        val evoSignal = extractEvolutionSignal(
+            text = unitNormalized,
+            ocrLines = ocrLines,
+            frameHeight = frameHeight,
+            isAppraisalMode = isAppraisalMode
+        )
+
+        val hasReturnMove = moveDetection.detectedMoveNames.any { it.equals("Return", ignoreCase = true) }
+        val hasFrustrationMove = moveDetection.detectedMoveNames.any { it.equals("Frustration", ignoreCase = true) }
+        val hasPurifiedDiscountEvolve = matched?.evolveCandyCostPurified != null &&
+            evoSignal.evolveCost != null &&
+            evoSignal.evolveCost == matched.evolveCandyCostPurified &&
+            evoSignal.evolveCost != matched.evolveCandyCost
+        val isPurified = hasReturnMove ||
+            hasPurifiedDiscountEvolve ||
+            Regex("\\bPURIFIED\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
+        val isShadow = !isPurified && (
+            hasFrustrationMove ||
+                Regex("\\bFRUSTRATION\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized) ||
+                Regex("\\bPURIFY\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
+            )
+        val isLucky = Regex("\\bLUCKY\\s+POK[EÉ]MON\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized) ||
+            Regex("(?m)^\\s*LUCKY\\s*$", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
 
         return ParsedFrameResult(
             speciesName = matched?.name ?: "",
@@ -773,7 +814,11 @@ object ShowcaseEngine {
             ivVisible = appraisal.detected,
             cp = parsedCp,
             dualMoved = moveDetection.hasSecondMove,
-            legacyMove = moveDetection.hasLegacyMove
+            legacyMove = moveDetection.hasLegacyMove,
+            isShadow = isShadow,
+            isPurified = isPurified,
+            isLucky = isLucky,
+            detectedMoves = moveDetection.detectedMoveNames
         )
     }
 
@@ -1885,7 +1930,11 @@ class TwoStepScanLinker {
             score = ShowcaseScoreResult(0, 0, 0, 0, 0, 0, 0),
             nickname = "",
             dualMoved = parsed.dualMoved == true,
-            legacyMove = parsed.legacyMove
+            legacyMove = parsed.legacyMove,
+            isShadow = !parsed.isPurified && parsed.isShadow,
+            isPurified = parsed.isPurified,
+            isLucky = parsed.isLucky,
+            detectedMoves = parsed.detectedMoves
         )
         currentActive = waitingForHeight
         return waitingForHeight
@@ -2005,6 +2054,13 @@ class TwoStepScanLinker {
             else -> false
         }
         val resolvedLegacyMove = summary.legacyMove || (appraisal?.legacyMove == true)
+        val resolvedPurified = summary.isPurified || (appraisal?.isPurified == true)
+        val resolvedShadow = !resolvedPurified && (summary.isShadow || (appraisal?.isShadow == true))
+        val resolvedLucky = summary.isLucky || (appraisal?.isLucky == true)
+        val resolvedMoves = LinkedHashSet<String>().apply {
+            addAll(summary.detectedMoves)
+            appraisal?.detectedMoves?.let { addAll(it) }
+        }.toList()
 
         return ActivePokemonScan(
             speciesName = speciesName,
@@ -2023,7 +2079,11 @@ class TwoStepScanLinker {
             score = score,
             nickname = nick,
             dualMoved = resolvedDualMoved,
-            legacyMove = resolvedLegacyMove
+            legacyMove = resolvedLegacyMove,
+            isShadow = resolvedShadow,
+            isPurified = resolvedPurified,
+            isLucky = resolvedLucky,
+            detectedMoves = resolvedMoves
         )
     }
 }

@@ -1393,6 +1393,22 @@ export function parsePokemonScreenshotText(
 
   const moveDetection = detectMovesFromOcrText(normalized, matchedSpecies);
 
+  // Detect Shadow, Purified, and Lucky flags (Shadow vs Purified strictly mutually exclusive)
+  const hasPurifiedMoveOrBadge =
+    /\bRETURN\b/i.test(normalized) ||
+    /\bPURIFIED\b/i.test(normalized) ||
+    (evoSignal.evolveCandyCost !== null &&
+      matchedSpecies?.evolveCandyCostPurified != null &&
+      matchedSpecies.evolveCandyCostPurified !== matchedSpecies.evolveCandyCost &&
+      evoSignal.evolveCandyCost === matchedSpecies.evolveCandyCostPurified) ||
+    (evoSignal.evolveCandyCost !== null &&
+      [10, 22, 45, 90, 180, 360].includes(evoSignal.evolveCandyCost));
+  const hasShadowMoveOrButton =
+    /\bFRUSTRATION\b/i.test(normalized) || /\bPURIFY\b/i.test(normalized);
+  const isPurified = hasPurifiedMoveOrBadge;
+  const isShadow = !isPurified && hasShadowMoveOrButton;
+  const isLucky = /\bLUCKY\s+POK[EÉ]MON\b/i.test(normalized) || /^\s*LUCKY\s*$/im.test(upperCardSlice);
+
   return {
     speciesName: matchedSpecies?.name ?? '',
     matchedSpecies,
@@ -1404,6 +1420,9 @@ export function parsePokemonScreenshotText(
     ivHp,
     ivVisible,
     cp,
+    isShadow,
+    isPurified,
+    isLucky,
     moveDetection,
     confidence,
     rawOcrText: rawText.trim(),
