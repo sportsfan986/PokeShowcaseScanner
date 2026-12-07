@@ -1,10 +1,29 @@
+# Node / Web
 node_modules/
 build/
 dist/
+dev-dist/
 coverage/
+.cache/
+.playwright-cli/
 .DS_Store
 *.log
+
+# Environment files
 .env*
 !.env.example
-.cache/
 
+# Android / Gradle / Android Studio / Antigravity local state
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+
+# Generated Android assets, keystores & release binaries (never commit signing keys)
+android/app/src/main/assets/speciesSeed.json
+*.keystore
+*.jks
+*.apk
+*.aab

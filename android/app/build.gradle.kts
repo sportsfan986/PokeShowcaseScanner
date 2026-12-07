@@ -12,7 +12,10 @@ android {
     // strictly higher versionCode so Android Package Installer & Google Play always offer an in-place update.
     val autoVersionCode = System.getenv("POKE_VERSION_CODE")?.toIntOrNull()
         ?: ((System.currentTimeMillis() / 10_000L).toInt())
-    val safeGithubRepo = (System.getenv("POKE_GITHUB_REPO") ?: "")
+    val safeGithubRepo = (
+        System.getenv("POKE_GITHUB_REPO")?.takeIf { it.isNotBlank() }
+            ?: "sportsfan986/PokeShowcaseScanner"
+        )
         .trim()
         .replace(Regex("[^A-Za-z0-9_./-]"), "")
     val safeAndroidDriveClientId = (
@@ -69,14 +72,25 @@ android {
     val releaseKeystoreFile = file("pokescale-release.keystore")
     val keystoreGeneratorScript = rootProject.projectDir.resolve("scripts/generate_deterministic_keystore.py")
     if (!releaseKeystoreFile.exists() && keystoreGeneratorScript.exists()) {
-        val proc = ProcessBuilder(
-            "python3",
-            keystoreGeneratorScript.absolutePath,
-            releaseKeystoreFile.absolutePath
-        ).inheritIO().start()
-        val exitCode = proc.waitFor()
-        check(exitCode == 0) {
-            "Failed to generate deterministic release keystore (exit $exitCode)"
+        val pythonCandidates = listOf(
+            listOf("python3", keystoreGeneratorScript.absolutePath, releaseKeystoreFile.absolutePath),
+            listOf("python", keystoreGeneratorScript.absolutePath, releaseKeystoreFile.absolutePath),
+            listOf("py", "-3", keystoreGeneratorScript.absolutePath, releaseKeystoreFile.absolutePath)
+        )
+        var generated = false
+        for (cmd in pythonCandidates) {
+            try {
+                val proc = ProcessBuilder(cmd).inheritIO().start()
+                if (proc.waitFor() == 0 && releaseKeystoreFile.exists()) {
+                    generated = true
+                    break
+                }
+            } catch (_: Exception) {
+                // Try next Python launcher on Windows / macOS / Linux
+            }
+        }
+        if (!generated) {
+            logger.warn("PokeScale: Could not auto-generate deterministic keystore via python3/python/openssl; release signing requires pokescale-release.keystore.")
         }
     }
 
@@ -94,6 +108,13 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Use the same deterministic certificate locally when available so USB ADB installs
+            // update in-place over GitHub Release APKs and match Google Cloud OAuth SHA-1!
+            if (releaseKeystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")

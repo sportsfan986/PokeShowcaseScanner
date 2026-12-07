@@ -116,7 +116,8 @@ def main() -> None:
     out_path = sys.argv[1] if len(sys.argv) > 1 else "android/app/pokescale-release.keystore"
     raw_seed = (os.environ.get("SIGNING_SEED") or "").strip().lower()
     if not raw_seed:
-        raw_seed = "pokescale-persistent-release-v1"
+        repo_owner = (os.environ.get("GITHUB_REPOSITORY_OWNER") or "sportsfan986").strip().lower()
+        raw_seed = f"pokescale-owner-{repo_owner}"
     store_pass = os.environ.get("POKE_KEYSTORE_PASSWORD") or "pokescale123"
     alias = os.environ.get("POKE_KEY_ALIAS") or "pokescale"
 
