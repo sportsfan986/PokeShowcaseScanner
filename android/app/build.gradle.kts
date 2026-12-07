@@ -51,7 +51,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = autoVersionCode
-        versionName = "1.3.0"
+        versionName = "1.3.1"
         resValue("string", "default_github_repo", safeGithubRepo)
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }

@@ -783,7 +783,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.3.0"'));
+  assert.ok(appGradle.includes('versionName = "1.3.1"'));
   assert.ok(appGradle.includes('compileSdk = 35'));
   assert.ok(appGradle.includes('targetSdk = 35'));
   assert.ok(appGradle.includes('create("github")'));
@@ -885,7 +885,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.3.0'));
+  assert.ok(workflow.includes('v1.3.1'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-35'));
   assert.ok(workflow.includes('speciesSeed.json'));

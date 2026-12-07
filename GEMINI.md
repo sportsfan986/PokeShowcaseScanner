@@ -1,6 +1,6 @@
 # PokeScale — Antigravity Workspace & Architecture Guide
 
-PokeScale (`app.pokescale.scanner`, currently `v1.3.0`, Android API 35) is an offline Pokémon GO Showcase score calculator, 12-character nickname formatter, and PvP candidate logger/exporter (with companion handoff to `https://silphscopepvp.com`).
+PokeScale (`app.pokescale.scanner`, currently `v1.3.1`, Android API 35) is an offline Pokémon GO Showcase score calculator, 12-character nickname formatter, and PvP candidate logger/exporter (with companion handoff to `https://silphscopepvp.com`).
 
 This single repository houses **both** the **Web / PWA companion app** (`/src`, `/server.ts`) and the **100% Native Kotlin Android app** (`/android`) with dual distribution flavors (`github` and `play`).
 

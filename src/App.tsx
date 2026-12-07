@@ -1102,11 +1102,11 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1">
               <span className="font-medium text-slate-700">PokeScale</span>
               <span aria-hidden="true">·</span>
-              <a href="/privacy" className="text-slate-600 hover:text-blue-600 underline">
+              <a href={`${import.meta.env.BASE_URL}privacy`} className="text-slate-600 hover:text-blue-600 underline">
                 Privacy Policy
               </a>
               <span aria-hidden="true">·</span>
-              <a href="/terms" className="text-slate-600 hover:text-blue-600 underline">
+              <a href={`${import.meta.env.BASE_URL}terms`} className="text-slate-600 hover:text-blue-600 underline">
                 Terms of Service
               </a>
               <span aria-hidden="true">·</span>
@@ -1120,7 +1120,7 @@ export default function App() {
               </a>
               <span aria-hidden="true">·</span>
               <a
-                href="/pokescale-logo-120.png"
+                href={`${import.meta.env.BASE_URL}pokescale-logo-120.png`}
                 download="pokescale-logo-120.png"
                 className="text-slate-600 hover:text-blue-600 underline"
               >

@@ -16,7 +16,7 @@ const GH_WORKFLOW_PATH = path.resolve(__dirname, '.github/workflows/build-androi
 const DISK_CACHE_DIR = path.resolve(__dirname, '.cache');
 const DISK_CACHE_PATH = path.resolve(DISK_CACHE_DIR, 'species-db.json');
 
-const ANDROID_BUILD_README = `# PokeScale Native Android Project v1.3.0 (Read-Only Overlay + Clipboard Copy)
+const ANDROID_BUILD_README = `# PokeScale Native Android Project v1.3.1 (Read-Only Overlay + Clipboard Copy)
 
 This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`, Android SDK 35) with two product flavors:
 - **\`github\` Flavor (100% Ad-Free Direct Release)**: Produces \`PokeScale.apk\` with zero ad or billing SDKs and a direct HTTPS link (\`github.com/<owner>/<repo>/releases/latest/download/PokeScale.apk\`) in Settings.
