@@ -603,7 +603,7 @@ export function PvpScansPanel({
                 onClick={onPruneSentCandidates}
                 className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold whitespace-nowrap"
               >
-                🧹 Prune Sent ({sentCount})
+                Prune Sent ({sentCount})
               </button>
             )}
 
@@ -622,6 +622,22 @@ export function PvpScansPanel({
               </button>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            Companion battle overlay &amp; IV Lab:{' '}
+            <a
+              href="https://silphscopepvp.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="silphscope-companion-link"
+              className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+            >
+              silphscopepvp.com ↗
+            </a>
+          </span>
+          <span>Exports open directly in SilphScope IV Lab or save as JSON / CSV</span>
         </div>
 
         {exportBanner && (
@@ -654,7 +670,7 @@ export function PvpScansPanel({
             <h3 className="text-sm font-bold text-slate-900">No PvP Candidates Logged Yet</h3>
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               Tap any <strong>Great</strong> or <strong>Ultra</strong> league naming option on the
-              Scanner (or tap <strong>IVs Only · 👑 ML</strong> on a &gt;93% Pokémon) to log
+              Scanner (or tap <strong>IVs Only · ML</strong> on a &gt;93% Pokémon) to log
               candidates without flooding your log during fast swiping.
             </p>
           </div>
@@ -695,7 +711,7 @@ export function PvpScansPanel({
                 {group.items.map((item) => {
                   const isChecked = selectedIds.has(item.id);
                   const leagueTag =
-                    item.league === 'G' ? 'GL' : item.league === 'U' ? 'UL' : '👑 ML';
+                    item.league === 'G' ? 'GL' : item.league === 'U' ? 'UL' : 'ML';
                   const leagueColor =
                     item.league === 'G'
                       ? 'text-blue-700'
@@ -703,9 +719,9 @@ export function PvpScansPanel({
                       ? 'text-amber-700'
                       : 'text-amber-600';
                   const flags: string[] = [];
-                  if (item.isShadow) flags.push('🌑 Shadow');
-                  if (item.isPurified) flags.push('✨ Purified');
-                  if (item.isLucky) flags.push('🍀 Lucky');
+                  if (item.isShadow) flags.push('Shadow');
+                  if (item.isPurified) flags.push('Purified');
+                  if (item.isLucky) flags.push('Lucky');
                   if (item.dualMoved) flags.push('2nd');
                   if (item.legacyMove) flags.push('Legacy');
 
@@ -930,7 +946,7 @@ export function PvpScansPanel({
                     {csvImportPreview.candidates.slice(0, 8).map((c) => (
                       <li key={c.id} className="py-1 flex items-center justify-between gap-2">
                         <span className="truncate">
-                          {c.league === 'M' ? '👑 ML' : c.league} · {c.targetSpecies} #{c.rank} (
+                          {c.league === 'M' ? 'ML' : c.league} · {c.targetSpecies} #{c.rank} (
                           {c.atkIv}/{c.defIv}/{c.staIv})
                         </span>
                         <span className="font-bold text-slate-900 shrink-0">{c.pvpNickname}</span>

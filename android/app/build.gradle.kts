@@ -5,11 +5,11 @@ plugins {
 
 android {
     namespace = "app.pokescale.scanner"
-    compileSdk = 34
+    compileSdk = 35
 
     // Auto-incrementing UTC 10-second timestamp (~179,645,000 in 2026; max 2,147,483,647 in year 2650).
     // Guarantees EVERY build — even across brand-new GitHub repos where run_number resets to 1 — has a
-    // strictly higher versionCode so Android Package Installer always offers an in-place "Update".
+    // strictly higher versionCode so Android Package Installer & Google Play always offer an in-place update.
     val autoVersionCode = System.getenv("POKE_VERSION_CODE")?.toIntOrNull()
         ?: ((System.currentTimeMillis() / 10_000L).toInt())
     val safeGithubRepo = (System.getenv("POKE_GITHUB_REPO") ?: "")
@@ -22,14 +22,48 @@ android {
         .trim()
         .replace(Regex("[^A-Za-z0-9_.-]"), "")
 
+    // AdMob App ID & Banner Unit ID for the Google Play flavor (defaults to Google's official safe test IDs
+    // until POKE_ADMOB_APP_ID and POKE_ADMOB_BANNER_UNIT_ID repository secrets are configured).
+    val safeAdmobAppId = (
+        System.getenv("POKE_ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
+            ?: "ca-app-pub-3940256099942544~3347511713"
+        )
+        .trim()
+        .replace(Regex("[^A-Za-z0-9_~/-]"), "")
+    val safeAdmobBannerUnitId = (
+        System.getenv("POKE_ADMOB_BANNER_UNIT_ID")?.takeIf { it.isNotBlank() }
+            ?: "ca-app-pub-3940256099942544/9214589741"
+        )
+        .trim()
+        .replace(Regex("[^A-Za-z0-9_~/-]"), "")
+    val safePlayRemoveAdsProductId = (
+        System.getenv("POKE_PLAY_REMOVE_ADS_SKU")?.takeIf { it.isNotBlank() }
+            ?: "remove_ads_pro"
+        )
+        .trim()
+        .replace(Regex("[^A-Za-z0-9_.-]"), "")
+
     defaultConfig {
         applicationId = "app.pokescale.scanner"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = autoVersionCode
-        versionName = "1.2.21"
+        versionName = "1.3.0"
         resValue("string", "default_github_repo", safeGithubRepo)
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+        }
+        create("play") {
+            dimension = "distribution"
+            manifestPlaceholders["admobAppId"] = safeAdmobAppId
+            resValue("string", "admob_banner_unit_id", safeAdmobBannerUnitId)
+            resValue("string", "play_remove_ads_product_id", safePlayRemoveAdsProductId)
+        }
     }
 
     val releaseKeystoreFile = file("pokescale-release.keystore")
@@ -99,6 +133,10 @@ dependencies {
 
     // Coroutines for non-blocking frame analysis
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Google Play flavor ONLY (keeps the GitHub release APK 100% free of ad & billing SDKs)
+    "playImplementation"("com.google.android.gms:play-services-ads:23.3.0")
+    "playImplementation"("com.android.billingclient:billing-ktx:7.0.0")
 }
 
 // Automatically bundle /src/data/speciesSeed.json into Android assets when building from the hybrid repo

@@ -211,6 +211,19 @@ object PvpRankingEngine {
         return max(10, raw)
     }
 
+    fun calculatePokemonCpAtLevel(
+        baseAttack: Int,
+        baseDefense: Int,
+        baseStamina: Int,
+        ivAttack: Int,
+        ivDefense: Int,
+        ivHp: Int,
+        level: Double
+    ): Int {
+        val idx = ((level - 1.0) * 2.0).roundToInt().coerceIn(0, cpMultipliers.lastIndex)
+        return calculatePokemonCp(baseAttack, baseDefense, baseStamina, ivAttack, ivDefense, ivHp, cpMultipliers[idx])
+    }
+
     private fun getLeagueTable(
         baseAttack: Int,
         baseDefense: Int,

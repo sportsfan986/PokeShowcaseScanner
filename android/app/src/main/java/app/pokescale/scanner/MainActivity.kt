@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -18,7 +17,6 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
-import java.security.MessageDigest
 import java.util.Locale
 import android.view.Gravity
 import android.view.View
@@ -45,10 +43,10 @@ import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.engine.ShowcaseScoreResult
 import app.pokescale.scanner.overlay.PokeScaleOverlayService
+import app.pokescale.scanner.platform.DistributionHooks
 import app.pokescale.scanner.pvp.PvpCandidateRecord
 import app.pokescale.scanner.pvp.PvpCandidateStore
 import app.pokescale.scanner.sync.GoogleDrivePvpSync
-import app.pokescale.scanner.update.GithubApkUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,15 +96,10 @@ class MainActivity : AppCompatActivity() {
     private var suppressPrefixWatchers: Boolean = false
     private var suppressPvpNamingWatchers: Boolean = false
 
-    // GitHub Releases Direct APK Download & Optional Version Check State
-    private lateinit var updateCardRoot: LinearLayout
-    private lateinit var tvUpdateStatus: TextView
-    private lateinit var tvDirectDownloadLink: TextView
-    private lateinit var etGithubRepo: EditText
-    private lateinit var btnDownloadFromGithub: TextView
-    private lateinit var btnCheckGithubVersion: TextView
-    private var latestReleaseInfo: GithubApkUpdater.ReleaseUpdateInfo? = null
-    private var isUpdateBusy: Boolean = false
+    // Flavor-Aware Distribution UI Hosts (Ad-Free GitHub Update Card vs Play Store Remove Ads + Anchored Bottom Banner)
+    private lateinit var bannerHost: LinearLayout
+    private lateinit var distributionCardHost: LinearLayout
+    private var switchToSettingsTab: (() -> Unit)? = null
 
     // Manual / What-If Native Calculator State
     private var activeMainTab: String = "scanner"
@@ -307,27 +300,52 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val catalog = ShowcaseEngine.loadSpeciesCatalog(this)
 
+        val rootWrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#F6F7F9"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
         val rootScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F6F7F9"))
             isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        bannerHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.parseColor("#0F172A"))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
+            setPadding(dp(20), dp(22), dp(20), dp(24))
         }
 
         val title = TextView(this).apply {
-            text = "PokeScale Native Overlay"
+            text = "PokeScale"
             setTextColor(Color.parseColor("#0F172A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val subtitle = TextView(this).apply {
-            text = "${getInstalledBuildSummary()} · Offline ML Kit OCR + Manual What-If (${catalog.size} species loaded)."
+            text = "Showcase & PvP IV Scanner · ${catalog.size} species offline"
             setTextColor(Color.parseColor("#475569"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, dp(4), 0, dp(12))
+            setPadding(0, dp(3), 0, dp(14))
         }
         container.addView(title)
         container.addView(subtitle)
@@ -342,8 +360,12 @@ class MainActivity : AppCompatActivity() {
         val pvpScansSection = buildPvpScansSection(catalog).apply {
             visibility = View.GONE
         }
+        val settingsSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
 
-        // Top 3-Mode Switcher: Live Overlay | Manual / What-If | ⚔️ PvP Scans
+        // Top 4-Tab Switcher: Scanner | What-If | PvP Log | Settings
         val modeTabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -358,38 +380,26 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(14)
             }
         }
-        val tabBtnScanner = TextView(this).apply {
-            text = "Live Overlay"
+        fun makeTopTabButton(label: String): TextView = TextView(this).apply {
+            text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(10))
+            minHeight = dp(40)
+            setPadding(dp(6), dp(9), dp(6), dp(9))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val tabBtnManual = TextView(this).apply {
-            text = "What-If"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val tabBtnPvpScans = TextView(this).apply {
-            text = "⚔️ PvP Scans"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f)
-        }
+        val tabBtnScanner = makeTopTabButton("Scanner")
+        val tabBtnManual = makeTopTabButton("What-If")
+        val tabBtnPvpScans = makeTopTabButton("PvP Log")
+        val tabBtnSettings = makeTopTabButton("Settings")
+
         fun refreshModeTabVisuals() {
-            val isScan = activeMainTab == "scanner"
-            val isManual = activeMainTab == "manual"
-            val isPvp = activeMainTab == "pvp"
             val tabs = listOf(
-                Triple(tabBtnScanner, isScan, scannerSection),
-                Triple(tabBtnManual, isManual, manualSection),
-                Triple(tabBtnPvpScans, isPvp, pvpScansSection)
+                Triple(tabBtnScanner, activeMainTab == "scanner", scannerSection),
+                Triple(tabBtnManual, activeMainTab == "manual", manualSection),
+                Triple(tabBtnPvpScans, activeMainTab == "pvp", pvpScansSection),
+                Triple(tabBtnSettings, activeMainTab == "settings", settingsSection)
             )
             for ((btn, active, sec) in tabs) {
                 btn.setTextColor(Color.parseColor(if (active) "#0F172A" else "#475569"))
@@ -398,9 +408,6 @@ class MainActivity : AppCompatActivity() {
                     setColor(if (active) Color.WHITE else Color.TRANSPARENT)
                 }
                 sec.visibility = if (active) View.VISIBLE else View.GONE
-            }
-            if (::updateCardRoot.isInitialized) {
-                updateCardRoot.visibility = if (isScan) View.VISIBLE else View.GONE
             }
         }
         tabBtnScanner.setOnClickListener {
@@ -417,13 +424,20 @@ class MainActivity : AppCompatActivity() {
             refreshModeTabVisuals()
             refreshPvpScansList()
         }
+        tabBtnSettings.setOnClickListener {
+            activeMainTab = "settings"
+            refreshModeTabVisuals()
+            refreshNamingPreview()
+        }
+        switchToSettingsTab = {
+            activeMainTab = "settings"
+            refreshModeTabVisuals()
+        }
         modeTabBar.addView(tabBtnScanner)
         modeTabBar.addView(tabBtnManual)
         modeTabBar.addView(tabBtnPvpScans)
+        modeTabBar.addView(tabBtnSettings)
         container.addView(modeTabBar)
-
-        // Direct GitHub APK Download Card
-        container.addView(buildGithubUpdateCard())
 
         // Step 1 Card: Display Over Other Apps (Read-Only HUD + Clipboard Copy) — automatically hidden once permission is granted
         val step1Card = createCardLayout()
@@ -446,7 +460,20 @@ class MainActivity : AppCompatActivity() {
         step1Card.addView(btnGrantOverlay)
         scannerSection.addView(step1Card)
 
-        // Primary Launch Button: Start Real-Time Scanner + Switch to Pokémon GO
+        // Primary Launch Card: Start Real-Time Scanner + Switch to Pokémon GO
+        val launchCard = createCardLayout()
+        val launchHeading = TextView(this).apply {
+            text = "Real-Time Floating HUD"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val launchCopy = TextView(this).apply {
+            text = "Scans height, weight, XXL/XXS badges, Shadow/Purified costs, and Appraisal IV bars offline on your device."
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(4), 0, dp(6))
+        }
         btnStartStopOverlay = createActionButton("Start Real-Time Scanner & Open Pokémon GO", "#2563EB") {
             if (PokeScaleOverlayService.isRunning) {
                 stopOverlayService()
@@ -454,16 +481,36 @@ class MainActivity : AppCompatActivity() {
                 requestAndStartOverlay()
             }
         }
-        scannerSection.addView(btnStartStopOverlay)
+        launchCard.addView(launchHeading)
+        launchCard.addView(launchCopy)
+        launchCard.addView(btnStartStopOverlay)
+        scannerSection.addView(launchCard)
+
+        // Concise 2-Step Usage Guide Card on Scanner Tab
+        val quickGuideCard = createCardLayout()
+        quickGuideCard.addView(TextView(this).apply {
+            text = "How It Works"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6))
+        })
+        quickGuideCard.addView(TextView(this).apply {
+            text = "01. Open any Pokémon in Pokémon GO and tap Appraise to link exact 0–15 IVs with its Showcase measurements.\n\n02. Tap any Great, Ultra, or Showcase button on the floating HUD to copy its 12-character nickname to your clipboard. Customize prefixes and IV styles anytime in Settings."
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(2).toFloat(), 1.05f)
+        })
+        scannerSection.addView(quickGuideCard)
+
         container.addView(scannerSection)
         container.addView(manualSection)
         container.addView(pvpScansSection)
+        container.addView(settingsSection)
         refreshModeTabVisuals()
 
-        // Native Naming Convention Card (XXL & XXS Prefix Inputs + Presets + HEX/Circled IVs + Custom 100% Perfect Symbol)
-        val namingCard = createCardLayout().apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
-        }
+        // Native Naming Convention Card (placed inside Settings tab)
+        val namingCard = createCardLayout()
         val namingTitle = TextView(this).apply {
             text = "XXL & XXS Prefix + IV Format (12-char limit)"
             setTextColor(Color.parseColor("#0F172A"))
@@ -643,7 +690,7 @@ class MainActivity : AppCompatActivity() {
         perfectSymbolChipViews.clear()
         val perfectPresets = listOf(
             "4*" to "4*",
-            "💯" to "💯",
+            "¹⁰⁰" to "¹⁰⁰",
             "100" to "100",
             "★" to "★",
             "" to "IVs"
@@ -793,7 +840,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(8) }
         }
         xxsSymbolChipViews.clear()
-        val xxsSymbols = listOf("x" to "x", "⇓" to "⇓", "⇊" to "⇊", "▼" to "▼", "" to "None")
+        val xxsSymbols = listOf("x" to "x", "⇓" to "⇓", "⇊" to "⇊", "▽" to "▽", "▾" to "▾", "" to "None")
         for ((idx, pair) in xxsSymbols.withIndex()) {
             val (symVal, symLabel) = pair
             val chip = TextView(this).apply {
@@ -861,13 +908,33 @@ class MainActivity : AppCompatActivity() {
         namingCard.addView(xxsSymbolRow)
         namingCard.addView(xxsDigitsLabel)
         namingCard.addView(xxsDigitsRow)
-        container.addView(namingCard)
+        settingsSection.addView(namingCard)
 
         // Native PvP IV Naming Convention Card (Great & Ultra League Prefixes, 2nd Move, Legacy, XXL Combo + Live Preview)
-        container.addView(buildPvpNamingCard())
+        settingsSection.addView(buildPvpNamingCard())
+
+        // Flavor-Specific Distribution Card (GitHub Release Checker on GitHub vs Remove Ads / Restore Purchase on Google Play)
+        distributionCardHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        settingsSection.addView(distributionCardHost)
+
+        // About, Companion Links & Unofficial Fan Utility Disclaimer Card
+        settingsSection.addView(buildAboutLegalCard(catalog.size))
 
         rootScroll.addView(container)
-        setContentView(rootScroll)
+        rootWrapper.addView(rootScroll)
+        rootWrapper.addView(bannerHost)
+        setContentView(rootWrapper)
+
+        DistributionHooks.onActivityCreated(this) {
+            refreshDistributionUi()
+        }
+        refreshDistributionUi()
         refreshStatusLabels()
         refreshNamingPreview()
         refreshPvpScansList()
@@ -908,9 +975,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildPvpNamingCard(): LinearLayout {
-        val card = createCardLayout().apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
-        }
+        val card = createCardLayout()
         val title = TextView(this).apply {
             text = "PvP IV Naming Convention (Great & Ultra)"
             setTextColor(Color.parseColor("#0F172A"))
@@ -1090,230 +1155,82 @@ class MainActivity : AppCompatActivity() {
         return card
     }
 
-    private fun buildGithubUpdateCard(): LinearLayout {
-        val card = createCardLayout()
-        updateCardRoot = card
-
-        val titleView = TextView(this).apply {
-            text = "Download Latest APK from GitHub"
-            setTextColor(Color.parseColor("#0F172A"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
+    private fun refreshDistributionUi() {
+        if (::bannerHost.isInitialized) {
+            DistributionHooks.attachBottomBannerIfEligible(this, bannerHost)
         }
-
-        val effectiveRepo = GithubApkUpdater.getEffectiveRepo(this)
-        val (verName, verCode) = getInstalledVersionPair()
-        tvUpdateStatus = TextView(this).apply {
-            text = if (effectiveRepo.isNotEmpty()) {
-                "Installed v$verName (#$verCode) · Tap below to download the latest signed PokeScale.apk"
-            } else {
-                "Enter your GitHub owner/repo below for a direct PokeScale.apk download link"
-            }
-            setTextColor(Color.parseColor("#475569"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(4), 0, dp(6))
-        }
-
-        tvDirectDownloadLink = TextView(this).apply {
-            setTextColor(Color.parseColor("#2563EB"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.MONOSPACE
-            setPadding(0, 0, 0, dp(8))
-            setOnClickListener { openDirectGithubApkDownload() }
-        }
-
-        etGithubRepo = EditText(this).apply {
-            setText(effectiveRepo)
-            hint = "owner/repo (e.g. sportsfan986/pokescale)"
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setTextColor(Color.parseColor("#0F172A"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.MONOSPACE
-            setSingleLine(true)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = createInputBorderDrawable()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-            addTextChangedListener(simpleWatcher { raw ->
-                GithubApkUpdater.saveRepoOverride(this@MainActivity, raw)
-                latestReleaseInfo = null
-                refreshGithubDownloadCardUi()
-            })
-        }
-
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        btnDownloadFromGithub = TextView(this).apply {
-            text = "Download Latest APK ↗"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(11), dp(12), dp(11))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
-                marginEnd = dp(6)
-            }
-            setOnClickListener { openDirectGithubApkDownload() }
-        }
-        btnCheckGithubVersion = TextView(this).apply {
-            text = "Check"
-            setTextColor(Color.parseColor("#334155"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(11).toFloat()
-                setColor(Color.parseColor("#F1F5F9"))
-                setStroke(dp(1), Color.parseColor("#CBD5E1"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6) }
-            setOnClickListener { performGithubUpdateCheck() }
-        }
-        val btnReleasesWeb = TextView(this).apply {
-            text = "Releases ↗"
-            setTextColor(Color.parseColor("#334155"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(11).toFloat()
-                setColor(Color.parseColor("#F1F5F9"))
-                setStroke(dp(1), Color.parseColor("#CBD5E1"))
-            }
-            setOnClickListener {
-                val repo = resolveActiveGithubRepo()
-                if (repo.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "Enter owner/repo first", Toast.LENGTH_SHORT).show()
-                } else {
-                    val url = latestReleaseInfo?.htmlUrl ?: GithubApkUpdater.buildReleasesPageUrl(repo)
-                    GithubApkUpdater.openDirectApkDownload(this@MainActivity, url)
-                }
-            }
-        }
-        actionRow.addView(btnDownloadFromGithub)
-        actionRow.addView(btnCheckGithubVersion)
-        actionRow.addView(btnReleasesWeb)
-
-        card.addView(titleView)
-        card.addView(tvUpdateStatus)
-        card.addView(tvDirectDownloadLink)
-        card.addView(etGithubRepo)
-        card.addView(actionRow)
-        refreshGithubDownloadCardUi()
-        return card
-    }
-
-    private fun resolveActiveGithubRepo(): String {
-        val typed = if (::etGithubRepo.isInitialized) etGithubRepo.text.toString().trim() else ""
-        return GithubApkUpdater.normalizeRepoSlug(typed).ifEmpty {
-            GithubApkUpdater.getEffectiveRepo(this)
-        }
-    }
-
-    private fun openDirectGithubApkDownload() {
-        val repo = resolveActiveGithubRepo()
-        if (repo.isEmpty()) {
-            tvUpdateStatus.text = "Enter your GitHub repository as owner/repo first."
-            tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
-            Toast.makeText(this, "Enter owner/repo first", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val directUrl = latestReleaseInfo?.apkDownloadUrl ?: GithubApkUpdater.buildDirectLatestApkUrl(repo)
-        if (!GithubApkUpdater.openDirectApkDownload(this, directUrl)) {
-            Toast.makeText(this, "Could not open browser for GitHub download link", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun refreshGithubDownloadCardUi() {
-        if (!::btnDownloadFromGithub.isInitialized) return
-        val repo = resolveActiveGithubRepo()
-        val info = latestReleaseInfo
-        val directUrl = info?.apkDownloadUrl ?: GithubApkUpdater.buildDirectLatestApkUrl(repo)
-        val hasNewer = info?.isUpdateAvailable == true
-
-        if (directUrl.isNotEmpty()) {
-            tvDirectDownloadLink.text = directUrl
-            tvDirectDownloadLink.visibility = View.VISIBLE
-        } else {
-            tvDirectDownloadLink.visibility = View.GONE
-        }
-
-        btnDownloadFromGithub.text = when {
-            hasNewer -> "Download v${info!!.remoteVersionName} APK ↗"
-            else -> "Download Latest APK ↗"
-        }
-        btnDownloadFromGithub.background = GradientDrawable().apply {
-            cornerRadius = dp(11).toFloat()
-            setColor(
-                Color.parseColor(
-                    when {
-                        repo.isEmpty() -> "#64748B"
-                        hasNewer -> "#059669"
-                        else -> "#2563EB"
-                    }
+        if (::distributionCardHost.isInitialized) {
+            val (verName, verCode) = getInstalledVersionPair()
+            distributionCardHost.removeAllViews()
+            distributionCardHost.addView(
+                DistributionHooks.buildDistributionSettingsCard(
+                    activity = this,
+                    scope = activityScope,
+                    installedVersionName = verName,
+                    installedVersionCode = verCode,
+                    onEntitlementChanged = { refreshDistributionUi() }
                 )
             )
         }
-        btnCheckGithubVersion.text = if (isUpdateBusy) "…" else "Check"
-        updateCardRoot.background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
-            setColor(Color.WHITE)
-            setStroke(
-                dp(if (hasNewer) 2 else 1),
-                Color.parseColor(if (hasNewer) "#10B981" else "#E2E8F0")
-            )
+    }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not open link: $url", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun performGithubUpdateCheck() {
-        if (isUpdateBusy) return
-        val effectiveRepo = resolveActiveGithubRepo()
-        if (effectiveRepo.isEmpty()) {
-            tvUpdateStatus.text = "Enter your GitHub repository as owner/repo first."
-            tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
-            return
+    private fun buildAboutLegalCard(speciesCount: Int): LinearLayout {
+        val (verName, _) = getInstalledVersionPair()
+        val card = createCardLayout()
+        card.addView(TextView(this).apply {
+            text = "About PokeScale"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = "Version $verName · ${DistributionHooks.FLAVOR_LABEL} · $speciesCount species bundled offline"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3), 0, dp(8))
+        })
+        card.addView(TextView(this).apply {
+            text = "Independent unofficial companion utility — not affiliated with, endorsed, or sponsored by Niantic, Nintendo, or The Pokémon Company. Operates strictly via read-only screen capture and system clipboard copy."
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(2).toFloat(), 1.05f)
+            setPadding(0, 0, 0, dp(10))
+        })
+        val linksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-
-        val (installedVerName, installedVerCode) = getInstalledVersionPair()
-        isUpdateBusy = true
-        tvUpdateStatus.text = "Checking github.com/$effectiveRepo/releases/latest…"
-        tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
-        refreshGithubDownloadCardUi()
-
-        activityScope.launch {
-            val res = GithubApkUpdater.checkLatestRelease(
-                repoSlugInput = effectiveRepo,
-                installedVersionName = installedVerName,
-                installedVersionCode = installedVerCode
-            )
-            isUpdateBusy = false
-            res.onSuccess { info ->
-                latestReleaseInfo = info
-                val remoteCodeStr = info.remoteVersionCode?.let { " (#$it)" }.orEmpty()
-                if (info.isUpdateAvailable) {
-                    tvUpdateStatus.text =
-                        "New version available: v${info.remoteVersionName}$remoteCodeStr · Tap Download Latest APK"
-                    tvUpdateStatus.setTextColor(Color.parseColor("#059669"))
-                } else {
-                    tvUpdateStatus.text =
-                        "Up to date · Latest GitHub Release is v${info.remoteVersionName}$remoteCodeStr"
-                    tvUpdateStatus.setTextColor(Color.parseColor("#475569"))
-                }
-            }.onFailure { err ->
-                tvUpdateStatus.text = err.message ?: "Could not check release — tap Download Latest APK directly."
-                tvUpdateStatus.setTextColor(Color.parseColor("#B45309"))
+        fun makeLinkBtn(label: String, url: String, marginEndDp: Int): TextView = TextView(this).apply {
+            text = label
+            setTextColor(Color.parseColor("#2563EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minHeight = dp(38)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(Color.parseColor("#F8FAFC"))
+                setStroke(dp(1), Color.parseColor("#CBD5E1"))
             }
-            refreshGithubDownloadCardUi()
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (marginEndDp > 0) marginEnd = dp(marginEndDp)
+            }
+            setOnClickListener { openExternalUrl(url) }
         }
+        linksRow.addView(makeLinkBtn("SilphScope ↗", "https://silphscopepvp.com", 6))
+        linksRow.addView(makeLinkBtn("Privacy Policy", "https://silphscopepvp.com/pokescale/privacy", 6))
+        linksRow.addView(makeLinkBtn("Terms", "https://silphscopepvp.com/pokescale/terms", 0))
+        card.addView(linksRow)
+        return card
     }
 
     private fun saveNamingPreferences(symbol: String, appendHexIvs: Boolean) {
@@ -2008,17 +1925,17 @@ class MainActivity : AppCompatActivity() {
             manualLegacyFlag = !manualLegacyFlag
             recalculateManualWhatIf()
         }
-        btnManualShadowChip = makeManualFlagBtn("🌑 Shd", 4) {
+        btnManualShadowChip = makeManualFlagBtn("Shadow", 4) {
             manualShadowFlag = !manualShadowFlag
             if (manualShadowFlag) manualPurifiedFlag = false
             recalculateManualWhatIf()
         }
-        btnManualPurifiedChip = makeManualFlagBtn("✨ Pur", 4) {
+        btnManualPurifiedChip = makeManualFlagBtn("Purified", 4) {
             manualPurifiedFlag = !manualPurifiedFlag
             if (manualPurifiedFlag) manualShadowFlag = false
             recalculateManualWhatIf()
         }
-        btnManualLuckyChip = makeManualFlagBtn("🍀 Lck", 0) {
+        btnManualLuckyChip = makeManualFlagBtn("Lucky", 0) {
             manualLuckyFlag = !manualLuckyFlag
             recalculateManualWhatIf()
         }
@@ -2406,7 +2323,7 @@ class MainActivity : AppCompatActivity() {
 
         manualIvCol.addView(
             buildManualOptionBtn(
-                topLabel = if (isMasterEligible) "$ivPctInt% 👑 ML" else "IVs Only",
+                topLabel = if (isMasterEligible) "$ivPctInt% ML" else "IVs Only",
                 subLabel = ivsOnlyNick,
                 optKey = "ivs-only",
                 targetNick = ivsOnlyNick,
@@ -2431,7 +2348,7 @@ class MainActivity : AppCompatActivity() {
                     PvpCandidateStore.upsert(this, mlRec)
                     GoogleDrivePvpSync.scheduleSync(this) { refreshPvpScansList() }
                     refreshPvpScansList()
-                    "Logged 👑 ML #${mlRec.rank}"
+                    "Logged ML #${mlRec.rank}"
                 } else {
                     null
                 }
@@ -2608,6 +2525,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        DistributionHooks.onActivityResumed(this) {
+            refreshDistributionUi()
+        }
+        refreshDistributionUi()
         refreshStatusLabels()
         refreshNamingPreview()
         refreshPvpScansList()
@@ -2624,7 +2545,7 @@ class MainActivity : AppCompatActivity() {
         // 1. Status Header + Google Drive Sync + Import Card
         val statusCard = createCardLayout()
         val headerTitle = TextView(this).apply {
-            text = "⚔️ PvP Candidate Log & SilphScope Sync"
+            text = "PvP Candidate Log & SilphScope Sync"
             setTextColor(Color.parseColor("#0F172A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2677,10 +2598,10 @@ class MainActivity : AppCompatActivity() {
         btnDriveSyncNow = smallHeaderBtn("Sign in & Sync Drive", "#0284C7", "#FFFFFF", 5) {
             triggerDriveSyncNow(silent = false)
         }
-        btnDriveToggleSetup = smallHeaderBtn("☁ Drive Options", "#F1F5F9", "#0F172A", 5) {
+        btnDriveToggleSetup = smallHeaderBtn("Drive Options", "#F1F5F9", "#0F172A", 5) {
             pvpDriveSetupBox.visibility = if (pvpDriveSetupBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        val btnImportCsv = smallHeaderBtn("📥 Import CSV", "#F1F5F9", "#0F172A", 0) {
+        val btnImportCsv = smallHeaderBtn("Import CSV", "#F1F5F9", "#0F172A", 0) {
             openCsvImportDialog(catalog)
         }
         syncActionRow.addView(btnDriveSyncNow)
@@ -2850,7 +2771,7 @@ class MainActivity : AppCompatActivity() {
         selRow.addView(btnSelectAllFiltered)
         selRow.addView(btnClearSelection)
 
-        btnPvpSendSilphScope = createActionButton("⚔️ Send Selected to SilphScope", "#059669") {
+        btnPvpSendSilphScope = createActionButton("Send Selected to SilphScope", "#059669") {
             val selected = resolveSelectedOrFilteredCandidates()
             if (selected.isEmpty()) {
                 Toast.makeText(this, "No logged PvP candidates yet", Toast.LENGTH_SHORT).show()
@@ -2875,7 +2796,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) }
         }
-        val btnCopyJson = smallHeaderBtn("📋 Copy JSON", "#F1F5F9", "#0F172A", 4) {
+        val btnCopyJson = smallHeaderBtn("Copy JSON", "#F1F5F9", "#0F172A", 4) {
             val selected = resolveSelectedOrFilteredCandidates()
             if (selected.isEmpty()) {
                 Toast.makeText(this, "No candidates to copy", Toast.LENGTH_SHORT).show()
@@ -2885,7 +2806,7 @@ class MainActivity : AppCompatActivity() {
             PvpCandidateStore.copyToClipboard(this, "PokeScale PvP JSON", payload)
             Toast.makeText(this, "Copied ${selected.size} candidates (pokescale_pvp_v1 JSON)", Toast.LENGTH_SHORT).show()
         }
-        val btnDownloadJson = smallHeaderBtn("💾 .json", "#F1F5F9", "#0F172A", 4) {
+        val btnDownloadJson = smallHeaderBtn(".json", "#F1F5F9", "#0F172A", 4) {
             val selected = resolveSelectedOrFilteredCandidates()
             if (selected.isEmpty()) {
                 Toast.makeText(this, "No candidates to export", Toast.LENGTH_SHORT).show()
@@ -2894,7 +2815,7 @@ class MainActivity : AppCompatActivity() {
             pendingDocumentText = PvpCandidateStore.buildExportPayloadJson(selected, pretty = true)
             saveJsonDocumentLauncher.launch("pokescale_pvp_candidates.json")
         }
-        val btnExportCsv = smallHeaderBtn("📄 CSV", "#F1F5F9", "#0F172A", 4) {
+        val btnExportCsv = smallHeaderBtn("CSV", "#F1F5F9", "#0F172A", 4) {
             val selected = resolveSelectedOrFilteredCandidates()
             if (selected.isEmpty()) {
                 Toast.makeText(this, "No candidates to export", Toast.LENGTH_SHORT).show()
@@ -2903,7 +2824,7 @@ class MainActivity : AppCompatActivity() {
             pendingDocumentText = PvpCandidateStore.buildPokegenieCsv(selected)
             saveCsvDocumentLauncher.launch("pokescale_pvp_export.csv")
         }
-        btnPvpPruneSent = smallHeaderBtn("🧹 Prune Sent", "#FEF2F2", "#B91C1C", 0) {
+        btnPvpPruneSent = smallHeaderBtn("Prune Sent", "#FEF2F2", "#B91C1C", 0) {
             val (_, removed) = PvpCandidateStore.pruneSent(this)
             pvpSelectedIds.clear()
             if (removed > 0) {
@@ -2917,9 +2838,18 @@ class MainActivity : AppCompatActivity() {
         secondaryExportRow.addView(btnExportCsv)
         secondaryExportRow.addView(btnPvpPruneSent)
 
+        val silphScopeCompanionLink = TextView(this).apply {
+            text = "Companion battle overlay & IV Lab: silphscopepvp.com ↗"
+            setTextColor(Color.parseColor("#2563EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(10), 0, dp(2))
+            setOnClickListener { openExternalUrl("https://silphscopepvp.com") }
+        }
+
         exportCard.addView(selRow)
         exportCard.addView(btnPvpSendSilphScope)
         exportCard.addView(secondaryExportRow)
+        exportCard.addView(silphScopeCompanionLink)
         wrapper.addView(exportCard)
 
         // 4. Candidate Rows List Container
@@ -3056,9 +2986,9 @@ class MainActivity : AppCompatActivity() {
         val filtered = getFilteredPvpCandidates()
         val selectedFilteredCount = filtered.count { it.id in pvpSelectedIds }
         btnPvpSendSilphScope.text = if (selectedFilteredCount > 0) {
-            "⚔️ Send $selectedFilteredCount Selected to SilphScope"
+            "Send $selectedFilteredCount Selected to SilphScope"
         } else {
-            "⚔️ Send Filtered (${filtered.size}) to SilphScope"
+            "Send Filtered (${filtered.size}) to SilphScope"
         }
 
         pvpRowsContainer.removeAllViews()
@@ -3067,7 +2997,7 @@ class MainActivity : AppCompatActivity() {
             emptyCard.addView(
                 TextView(this).apply {
                     text = if (pvpActiveList.isEmpty()) {
-                        "No PvP scans logged yet.\nTap a Great League, Ultra League, or ≥94% Master League (👑 ML) option in the Live Overlay or What-If calculator, or tap 📥 Import CSV to import PokéGenie / Calcy IV scans."
+                        "No PvP scans logged yet.\nTap a Great League, Ultra League, or ≥94% Master League (ML) option in the Scanner HUD or What-If calculator, or tap Import CSV to import PokéGenie / Calcy IV scans."
                     } else {
                         "No logged PvP candidates match the active filter."
                     }
@@ -3113,9 +3043,9 @@ class MainActivity : AppCompatActivity() {
                     if (checked) pvpSelectedIds.add(rec.id) else pvpSelectedIds.remove(rec.id)
                     val countNow = getFilteredPvpCandidates().count { it.id in pvpSelectedIds }
                     btnPvpSendSilphScope.text = if (countNow > 0) {
-                        "⚔️ Send $countNow Selected to SilphScope"
+                        "Send $countNow Selected to SilphScope"
                     } else {
-                        "⚔️ Send Filtered (${filtered.size}) to SilphScope"
+                        "Send Filtered (${filtered.size}) to SilphScope"
                     }
                 }
             }
@@ -3134,7 +3064,7 @@ class MainActivity : AppCompatActivity() {
             val leagueTagText = when (rec.league) {
                 "G" -> "GL"
                 "U" -> "UL"
-                else -> "👑 ML"
+                else -> "ML"
             }
             val leagueColor = when (rec.league) {
                 "G" -> "#2563EB"
@@ -3191,9 +3121,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             val badges = ArrayList<String>()
-            if (rec.isShadow) badges.add("🌑 Shadow")
-            if (rec.isPurified) badges.add("✨ Purified")
-            if (rec.isLucky) badges.add("🍀 Lucky")
+            if (rec.isShadow) badges.add("Shadow")
+            if (rec.isPurified) badges.add("Purified")
+            if (rec.isLucky) badges.add("Lucky")
             if (rec.dualMoved) badges.add("2nd Move")
             if (rec.legacyMove) badges.add("Legacy")
             if (rec.evolveCandyCost != null) badges.add("Evo ${rec.evolveCandyCost}c")
@@ -3211,7 +3141,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.END
             }
             val btnCopyNick = TextView(this).apply {
-                text = "📋 Copy ${rec.pvpNickname}"
+                text = "Copy ${rec.pvpNickname}"
                 setTextColor(Color.parseColor("#2563EB"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -3222,7 +3152,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val btnDeleteRow = TextView(this).apply {
-                text = "🗑 Delete"
+                text = "Delete"
                 setTextColor(Color.parseColor("#DC2626"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -3371,6 +3301,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        DistributionHooks.onActivityDestroyed()
         activityScope.cancel()
         super.onDestroy()
     }
@@ -3484,7 +3415,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.21"
+            val vName = pkgInfo.versionName ?: "1.3.0"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -3492,41 +3423,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.21" to 0L
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun getInstalledBuildSummary(): String {
-        return try {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
-            } else {
-                PackageManager.GET_SIGNATURES
-            }
-            val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.21"
-            val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pkgInfo.longVersionCode
-            } else {
-                pkgInfo.versionCode.toLong()
-            }
-            val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-            } else {
-                pkgInfo.signatures?.firstOrNull()?.toByteArray()
-            }
-            val keyTag = if (certBytes != null) {
-                val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-                digest.take(4).joinToString("") { b ->
-                    String.format(Locale.US, "%02X", b.toInt() and 0xFF)
-                }
-            } else {
-                "LOCAL"
-            }
-            "v$vName (#$vCode · Key $keyTag)"
-        } catch (_: Exception) {
-            "v1.2.21"
+            "1.3.0" to 0L
         }
     }
 
@@ -3572,7 +3469,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openGithubApkDownload() {
-            runOnUiThread { openDirectGithubApkDownload() }
+            runOnUiThread { switchToSettingsTab?.invoke() }
         }
     }
 }

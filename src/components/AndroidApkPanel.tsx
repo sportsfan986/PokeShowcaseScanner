@@ -411,7 +411,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.2.21');
+      const res = await checkGithubLatestRelease(normalized, '1.3.0');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -460,7 +460,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
         </div>
 
         <p className="text-xs text-slate-500">
-          Android 8.0+ (API 26–34) · Offline Google ML Kit OCR · Read-Only MediaProjection HUD ·
+          Android 8.0+ (API 26–35) · Offline Google ML Kit OCR · Read-Only MediaProjection HUD ·
           Clipboard Copy Only (ToS Safe)
         </p>
       </div>
@@ -590,7 +590,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                     Appends uppercase hex IVs (<code className="font-mono">0–F</code>, default) or
                     circled numbers (<code className="font-mono">⑬⑭⓯</code>) once Appraisal links —
                     and marks <code className="font-mono">15/15/15</code> hundos with{' '}
-                    <code className="font-mono">4*</code> (or <code className="font-mono">💯</code> /{' '}
+                    <code className="font-mono">4*</code> (or <code className="font-mono">¹⁰⁰</code> /{' '}
                     <code className="font-mono">100</code>). Copies exclusively to the Android
                     system clipboard with zero UI automation or game interaction.
                   </p>
@@ -598,31 +598,28 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Direct GitHub APK Download Link &amp; In-Place Updates (v1.2.21)
+                    03. Google Play Edition &amp; Ad-Free GitHub APK (v1.3.0)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
-                      <strong>Direct GitHub download link inside the app:</strong> No background
-                      auto-updater or extra install permissions needed—PokeScale gives you a direct
-                      one-tap link to{' '}
+                      <strong>Ad-Free GitHub Edition (<code className="font-mono">PokeScale.apk</code>):</strong>{' '}
+                      Maintains a 100% ad-free direct release at{' '}
                       <code className="font-mono">
                         github.com/&lt;owner&gt;/&lt;repo&gt;/releases/latest/download/PokeScale.apk
                       </code>{' '}
-                      (plus an optional <strong>Check</strong> button) to download updates straight
-                      from GitHub whenever you want.
+                      with zero ad or billing SDKs.
                     </li>
                     <li>
-                      <strong>Zero-config repo baking:</strong> GitHub Actions automatically stamps{' '}
-                      <code className="font-mono">{'${{ github.repository }}'}</code> + a monotonic
-                      UTC <code className="font-mono">versionCode</code> + your{' '}
-                      <code className="font-mono">repository_owner</code> signing certificate into{' '}
-                      <code className="font-mono">v1.2.21</code>, preserving Floating Overlay
-                      permission across every update.
+                      <strong>Google Play Store Edition (<code className="font-mono">.aab</code>):</strong>{' '}
+                      Targets Android 15 (API 35) with zero external self-updater code, a single
+                      bottom banner in the main app only (never on the floating Pokémon GO overlay),
+                      and an optional one-time Google Play Billing Pro unlock + Promo Code support.
                     </li>
                     <li>
-                      <strong>Local Android Studio / CLI:</strong> Open the{' '}
-                      <code className="font-mono">android/</code> folder in Android Studio (JDK 17,
-                      SDK 34) and run <code className="font-mono">gradle assembleRelease</code>.
+                      <strong>Cloud CI &amp; Local Android Studio:</strong> GitHub Actions builds
+                      both signed <code className="font-mono">v1.3.0</code> artifacts automatically,
+                      or run <code className="font-mono">./gradlew assembleGithubRelease bundlePlayRelease</code>{' '}
+                      locally with JDK 17 + SDK 35.
                     </li>
                   </ol>
                 </div>
@@ -715,7 +712,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.2.21`
+                        ? `Newer than v1.3.0`
                         : 'Matches latest Release'}
                     </span>
                   </div>
@@ -778,8 +775,19 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                   </div>
 
                   <div className="text-[11px] font-mono text-slate-300 tabular-nums truncate">
-                    {currentMon.input.speciesName} ({currentMon.input.sizeClass}) ·{' '}
-                    {currentMon.input.height.toFixed(2)}m · {currentMon.input.weight.toFixed(2)}kg ·{' '}
+                    {[
+                      effectiveSimInput.isLucky ? 'Lucky' : null,
+                      effectiveSimInput.isShadow
+                        ? 'Shadow'
+                        : effectiveSimInput.isPurified
+                        ? 'Purified'
+                        : null,
+                      `${currentMon.input.speciesName} (${currentMon.input.sizeClass})`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}{' '}
+                    · {currentMon.input.height.toFixed(2)}m · {currentMon.input.weight.toFixed(2)}kg
+                    {' · '}
                     {isCurrentLinked
                       ? `IVs ${currentMon.input.ivAttack}/${currentMon.input.ivDefense}/${currentMon.input.ivHp}`
                       : 'Est IVs'}

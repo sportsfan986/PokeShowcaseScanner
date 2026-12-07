@@ -4,19 +4,50 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep slate adaptive background -->
     <path
         android:fillColor="#0F172A"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Precision measurement base & calibration ticks -->
     <path
-        android:fillColor="#2563EB"
-        android:pathData="M54,20A34,34 0 1,1 20,54A34,34 0 0,1 54,20Z" />
+        android:fillColor="#334155"
+        android:pathData="M34,82h40a3,3 0 0,1 0,6h-40a3,3 0 0,1 0,-6z" />
+    <!-- Central fulcrum pillar -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M23,56h62A31,31 0 0,1 23,56Z" />
+        android:fillColor="#94A3B8"
+        android:pathData="M51,33h6v50h-6z" />
+    <!-- Top fulcrum apex triangle -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M20,51h68v6h-68z" />
+        android:fillColor="#38BDF8"
+        android:pathData="M54,23L61,34L47,34Z" />
+    <!-- Tilted precision balance beam (left side weighted XXL, right side lifted XXS) -->
     <path
         android:fillColor="#F59E0B"
-        android:pathData="M54,43A11,11 0 1,1 43,54A11,11 0 0,1 54,43Z" />
+        android:pathData="M23,41L85,31L86,36L24,46Z" />
+    <!-- Fulcrum pivot pin -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,35a4,4 0 1,1 0,8a4,4 0 1,1 0,-8z" />
+    <!-- Left suspension cords (XXL pan lowered) -->
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M25,45L19,63L21.5,63L27,45Z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M27,45L32.5,63L35,63L29,45Z" />
+    <!-- Left XXL pan (amber-gold) -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M16,63h22a11,8 0 0,1 -22,0z" />
+    <!-- Right suspension cords (XXS pan raised) -->
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M79,35L73,52L75.5,52L81,35Z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M81,35L86.5,52L89,52L83,35Z" />
+    <!-- Right XXS pan (sky-blue) -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M70,52h22a11,8 0 0,1 -22,0z" />
 </vector>

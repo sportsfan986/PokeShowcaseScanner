@@ -188,7 +188,34 @@ export function ScoreReadoutCard({
             </div>
 
             {/* Clean metadata line (zero pills) */}
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+            <div
+              data-testid="score-readout-meta"
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600"
+            >
+              {input.isLucky && (
+                <>
+                  <span className="font-semibold text-amber-700">Lucky</span>
+                  <span aria-hidden="true" className="text-slate-300">
+                    ·
+                  </span>
+                </>
+              )}
+              {input.isShadow && (
+                <>
+                  <span className="font-semibold text-purple-700">Shadow</span>
+                  <span aria-hidden="true" className="text-slate-300">
+                    ·
+                  </span>
+                </>
+              )}
+              {!input.isShadow && input.isPurified && (
+                <>
+                  <span className="font-semibold text-sky-700">Purified</span>
+                  <span aria-hidden="true" className="text-slate-300">
+                    ·
+                  </span>
+                </>
+              )}
               <span className="font-semibold text-slate-900">
                 {input.speciesName.trim() || 'Unnamed Pokémon'}
               </span>
@@ -316,7 +343,34 @@ export function ScoreReadoutCard({
                 ({input.ivAttack}/{input.ivDefense}/{input.ivHp})
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+            <div
+              data-testid="score-readout-meta"
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600"
+            >
+              {input.isLucky && (
+                <>
+                  <span className="font-semibold text-amber-700">Lucky</span>
+                  <span aria-hidden="true" className="text-slate-300">
+                    ·
+                  </span>
+                </>
+              )}
+              {input.isShadow && (
+                <>
+                  <span className="font-semibold text-purple-700">Shadow</span>
+                  <span aria-hidden="true" className="text-slate-300">
+                    ·
+                  </span>
+                </>
+              )}
+              {!input.isShadow && input.isPurified && (
+                <>
+                  <span className="font-semibold text-sky-700">Purified</span>
+                  <span aria-hidden="true" className="text-slate-300">
+                    ·
+                  </span>
+                </>
+              )}
               <span className="font-semibold text-slate-900">
                 {input.speciesName.trim() || 'Unnamed Pokémon'}
               </span>

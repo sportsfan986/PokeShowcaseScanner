@@ -63,6 +63,7 @@ import {
   DEFAULT_NAMING_CONFIG,
   calculateShowcaseScore,
   formatShowcaseNickname,
+  sanitizePerfectIvSymbol,
   shouldShowShowcaseScore,
   validateScanInput,
 } from './utils/showcase';
@@ -127,7 +128,7 @@ function loadNamingConfig(): NamingConfig {
           : '15-black-rest-white',
       perfectIvSymbol:
         typeof parsed?.perfectIvSymbol === 'string'
-          ? parsed.perfectIvSymbol
+          ? sanitizePerfectIvSymbol(parsed.perfectIvSymbol)
           : DEFAULT_NAMING_CONFIG.perfectIvSymbol,
       symbols: {
         ...DEFAULT_NAMING_CONFIG.symbols,
@@ -516,7 +517,7 @@ export default function App() {
   function handleLogPvpCandidate(candidate: PvpCandidateRecord) {
     setPvpCandidates((prev) => upsertPvpCandidate(prev, candidate));
     const lgLabel =
-      candidate.league === 'G' ? 'Great' : candidate.league === 'U' ? 'Ultra' : '👑 Master';
+      candidate.league === 'G' ? 'Great' : candidate.league === 'U' ? 'Ultra' : 'Master';
     setPvpToast(`Logged ${lgLabel} #${candidate.rank} ${candidate.targetSpecies}`);
     window.setTimeout(() => setPvpToast((prev) => (prev?.includes(candidate.targetSpecies) ? null : prev)), 2400);
     scheduleDebouncedDriveSync();
@@ -653,9 +654,19 @@ export default function App() {
               </span>
             </div>
             <p className="text-xs font-mono text-slate-300 tabular-nums truncate">
-              {compactInput.speciesName} · {compactInput.height.toFixed(2)}m ·{' '}
-              {compactInput.weight.toFixed(1)}kg · IVs {compactInput.ivAttack}/
-              {compactInput.ivDefense}/{compactInput.ivHp}
+              {[
+                compactInput.isLucky ? 'Lucky' : null,
+                compactInput.isShadow
+                  ? 'Shadow'
+                  : compactInput.isPurified
+                  ? 'Purified'
+                  : null,
+                compactInput.speciesName,
+              ]
+                .filter(Boolean)
+                .join(' · ')}{' '}
+              · {compactInput.height.toFixed(2)}m · {compactInput.weight.toFixed(1)}kg · IVs{' '}
+              {compactInput.ivAttack}/{compactInput.ivDefense}/{compactInput.ivHp}
             </p>
           </div>
 
@@ -813,7 +824,7 @@ export default function App() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
               {activeTab === 'scanner' && 'Showcase Overlay & Scroll Scanner'}
-              {activeTab === 'pvp' && '⚔️ PvP Scans & SilphScope Export'}
+              {activeTab === 'pvp' && 'PvP Scans & SilphScope Export'}
               {activeTab === 'box' && 'Saved Showcase Box'}
               {activeTab === 'species' && 'Open-Source Species Database'}
               {activeTab === 'format' && 'Naming Convention'}
@@ -1086,30 +1097,45 @@ export default function App() {
 
       {/* Quiet Footer (Visible on all viewports for Google OAuth Homepage Privacy Link check) */}
       <footer className="border-t border-slate-200/80 bg-white mt-auto pb-16 md:pb-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-            <span>PokeScale — Local OCR &amp; Open-Source Showcase Utility</span>
-            <span aria-hidden="true">·</span>
-            <a href="/privacy" className="text-slate-600 hover:text-blue-600 underline">
-              Privacy Policy
-            </a>
-            <span aria-hidden="true">·</span>
-            <a href="/terms" className="text-slate-600 hover:text-blue-600 underline">
-              Terms of Service
-            </a>
-            <span aria-hidden="true">·</span>
-            <a
-              href="/pokescale-logo-120.png"
-              download="pokescale-logo-120.png"
-              className="text-slate-600 hover:text-blue-600 underline"
-            >
-              Logo (120×120 PNG)
-            </a>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col gap-1.5 text-xs text-slate-500">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1">
+              <span className="font-medium text-slate-700">PokeScale</span>
+              <span aria-hidden="true">·</span>
+              <a href="/privacy" className="text-slate-600 hover:text-blue-600 underline">
+                Privacy Policy
+              </a>
+              <span aria-hidden="true">·</span>
+              <a href="/terms" className="text-slate-600 hover:text-blue-600 underline">
+                Terms of Service
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="https://silphscopepvp.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-slate-600 hover:text-blue-600 underline"
+              >
+                SilphScope PvP
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="/pokescale-logo-120.png"
+                download="pokescale-logo-120.png"
+                className="text-slate-600 hover:text-blue-600 underline"
+              >
+                Logo (120×120 PNG)
+              </a>
+            </div>
+            <span className="tabular-nums">
+              {speciesCatalog.length.toLocaleString()} species &amp; forms · PokeMiners + PoGoAPI +
+              PokéAPI
+            </span>
           </div>
-          <span>
-            {speciesCatalog.length.toLocaleString()} species &amp; forms · PokeMiners Game Master +
-            PoGoAPI + PokéAPI
-          </span>
+          <p className="text-[11px] text-slate-400 text-center sm:text-left">
+            Independent unofficial companion utility — not affiliated with, endorsed, or sponsored
+            by Niantic, Nintendo, or The Pokémon Company.
+          </p>
         </div>
       </footer>
 

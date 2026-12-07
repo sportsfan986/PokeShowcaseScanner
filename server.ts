@@ -16,31 +16,32 @@ const GH_WORKFLOW_PATH = path.resolve(__dirname, '.github/workflows/build-androi
 const DISK_CACHE_DIR = path.resolve(__dirname, '.cache');
 const DISK_CACHE_PATH = path.resolve(DISK_CACHE_DIR, 'species-db.json');
 
-const ANDROID_BUILD_README = `# PokeScale Native Android APK (Read-Only Overlay + Clipboard Copy)
+const ANDROID_BUILD_README = `# PokeScale Native Android Project v1.3.0 (Read-Only Overlay + Clipboard Copy)
 
-This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`) for **PokeScale**:
-- **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL badge, gender icon (\`♂\`/\`♀\`), and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry (zero cloud or LLM API calls).
-- **Floating Semi-Transparent HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####NameHEX\` / \`x###NameHEX\` / \`4*\` and Showcase points on a wider semi-transparent glass HUD directly over Pokémon GO (sizing prepended by default only for XXL/XXS with customizable prefixes and zero-padding, optional XL toggle, and Showcase points never shown for Normal/XS), plus a 3-column (**Great**, **Ultra**, **IVs**) copy layout across every reachable evolutionary stage below CP limit with selection lock across heartbeat scans and an expandable **Stats ▾** drawer.
-- **ToS-Safe Clipboard Copy Only (Zero Input Injection)**: Automatically copies computed nicknames to your Android system clipboard and provides 1-tap copy buttons on the floating HUD — requests **no** \`AccessibilityService\` and never injects touches or text into Pokémon GO.
-- **Direct GitHub APK Download Link (\`GithubApkUpdater\`)**: Displays a direct HTTPS link (\`github.com/<owner>/<repo>/releases/latest/download/PokeScale.apk\`) plus an optional version check button so you can download updates straight from GitHub without extra install permissions.
+This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`, Android SDK 35) with two product flavors:
+- **\`github\` Flavor (100% Ad-Free Direct Release)**: Produces \`PokeScale.apk\` with zero ad or billing SDKs and a direct HTTPS link (\`github.com/<owner>/<repo>/releases/latest/download/PokeScale.apk\`) in Settings.
+- **\`play\` Flavor (Google Play Store \`.aab\` Bundle)**: Produces a Play-compliant Android App Bundle (\`app-play-release.aab\`) with zero self-updater bytecode, an anchored adaptive AdMob bottom banner inside \`MainActivity\` only (never on the floating Pokémon GO overlay), and a one-time Google Play Billing v7 \`"remove_ads_pro"\` unlock + Play Console Promo Code redemption.
+- **Real-Time Screen Scanning (\`MediaProjection\`)**: Reads Pokémon GO height, weight, XXL/XXS status, Shadow/Purified status (via \`PURIFY\` button & Power-Up Stardust/Candy ratios), gender icon (\`♂\`/\`♀\`), and 0–15 IV appraisal bars live as you scroll — 100% offline on-device using bundled Google ML Kit Latin OCR + pixel bar geometry.
+- **Floating Semi-Transparent HUD (\`SYSTEM_ALERT_WINDOW\`)**: Displays \`X####NameHEX\` / \`x###NameHEX\` / \`4*\` / \`¹⁰⁰\` and Showcase points on a semi-transparent glass HUD directly over Pokémon GO, plus a 3-column (**Great**, **Ultra**, **IVs**) copy layout and an expandable **Stats ▾** drawer.
+- **ToS-Safe Clipboard Copy Only (Zero Input Injection)**: Copies computed nicknames strictly to the Android system clipboard — requests **no** \`AccessibilityService\` and never injects touches or text into Pokémon GO.
 - **1,148 Species & Forms Bundled**: Includes \`app/src/main/assets/speciesSeed.json\` from PokeMiners Game Master, PoGoAPI, and PokéAPI.
 
 ---
 
-## Option A — Download Signed Release \`.apk\` from GitHub Releases in ~90 Seconds
+## Option A — Build Both Ad-Free APK & Play Store \`.aab\` via GitHub Actions
 
-1. Push this project to GitHub (via AI Studio's **GitHub** button or by uploading \`android/\` + \`.github/workflows/build-android-apk.yml\`).
-2. GitHub Actions automatically runs **Build & Release PokeScale Android APK** on every push (or manually via **Actions -> Run workflow**).
-3. Once the green checkmark appears (~90 seconds), open **Releases** on the right sidebar of your GitHub repository and tap **\`PokeScale.apk\`** directly on your Android phone to download and install (also available under **Actions -> PokeScale-Release-APK**).
+1. Push this project to GitHub (\`android/\` + \`.github/workflows/build-android-apk.yml\`).
+2. GitHub Actions automatically builds:
+   - **\`PokeScale.apk\`** (signed \`githubRelease\` ad-free APK published directly to GitHub Releases)
+   - **\`PokeScale-PlayStore-Release-AAB\`** (signed \`playRelease\` \`.aab\` artifact ready for Google Play Console upload)
 
 ---
 
-## Option B — Build Locally in Android Studio
+## Option B — Build Locally in Android Studio / CLI (JDK 17 + Android SDK 35)
 
-1. Open **Android Studio** (Ladybug / Koala or newer with JDK 17 + Android SDK 34).
-2. Click **Open** and select the \`android\` folder inside this archive.
-3. Wait for Gradle sync to finish, then select **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-4. Install \`android/app/build/outputs/apk/release/app-release.apk\` (or \`debug/app-debug.apk\`) onto your phone.
+1. Open the \`android\` folder in Android Studio or run from terminal:
+   - Ad-free GitHub APK: \`./gradlew assembleGithubRelease\`
+   - Google Play App Bundle: \`./gradlew bundlePlayRelease\`
 
 ---
 
@@ -207,15 +208,40 @@ async function startServer() {
           language: 'kotlin',
         },
         {
-          id: 'github-updater',
-          label: 'GithubApkUpdater.kt',
-          relPath: 'android/app/src/main/java/app/pokescale/scanner/update/GithubApkUpdater.kt',
-          language: 'kotlin',
-        },
-        {
           id: 'main-activity',
           label: 'MainActivity.kt',
           relPath: 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'pro-unlock-store',
+          label: 'ProUnlockStore.kt',
+          relPath: 'android/app/src/main/java/app/pokescale/scanner/billing/ProUnlockStore.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'play-distribution-hooks',
+          label: 'DistributionHooks.kt (play)',
+          relPath: 'android/app/src/play/java/app/pokescale/scanner/platform/DistributionHooks.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'github-distribution-hooks',
+          label: 'DistributionHooks.kt (github)',
+          relPath:
+            'android/app/src/github/java/app/pokescale/scanner/platform/DistributionHooks.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'github-updater',
+          label: 'GithubApkUpdater.kt (github)',
+          relPath: 'android/app/src/github/java/app/pokescale/scanner/update/GithubApkUpdater.kt',
+          language: 'kotlin',
+        },
+        {
+          id: 'app-build-gradle',
+          label: 'app/build.gradle.kts',
+          relPath: 'android/app/build.gradle.kts',
           language: 'kotlin',
         },
         {

@@ -6,10 +6,12 @@ import {
   formatFormVariantLabel,
   getFormVariantsForSpecies,
 } from '../data/pokemonSpecies';
-import type { NamingConfig, ScanInput } from '../types/showcase';
+import type { LocalScanResult, NamingConfig, ScanInput } from '../types/showcase';
 import {
   analyzeAppraisalBarsFromImageData,
   analyzeGenderIconFromImageData,
+  classifyPowerUpStardustCandy,
+  extractPowerUpCostFromText,
   parsePokemonScreenshotText,
 } from './localScanner';
 import { parseGameMasterSpecies } from './openSourceSync';
@@ -33,6 +35,7 @@ import {
   formatIvSuffix,
   formatShowcaseNickname,
   inferSizeClassFromRatio,
+  sanitizePerfectIvSymbol,
   shouldPrependSizeInfo,
   shouldShowShowcaseScore,
   validateScanInput,
@@ -693,7 +696,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   const githubUpdaterKt = fs.readFileSync(
     path.join(
       root,
-      'android/app/src/main/java/app/pokescale/scanner/update/GithubApkUpdater.kt'
+      'android/app/src/github/java/app/pokescale/scanner/update/GithubApkUpdater.kt'
     ),
     'utf8'
   );
@@ -702,6 +705,28 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(githubUpdaterKt.includes('checkLatestRelease'));
   assert.ok(!githubUpdaterKt.includes('downloadReleaseApk'));
   assert.ok(!githubUpdaterKt.includes('launchPackageInstaller'));
+
+  const githubHooksKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/github/java/app/pokescale/scanner/platform/DistributionHooks.kt'
+    ),
+    'utf8'
+  );
+  const playHooksKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/play/java/app/pokescale/scanner/platform/DistributionHooks.kt'
+    ),
+    'utf8'
+  );
+  const proUnlockStoreKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/billing/ProUnlockStore.kt'
+    ),
+    'utf8'
+  );
 
   const overlayKt = fs.readFileSync(
     path.join(
@@ -757,8 +782,14 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.21"'));
+  assert.ok(appGradle.includes('versionName = "1.3.0"'));
+  assert.ok(appGradle.includes('compileSdk = 35'));
+  assert.ok(appGradle.includes('targetSdk = 35'));
+  assert.ok(appGradle.includes('create("github")'));
+  assert.ok(appGradle.includes('create("play")'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
+  assert.ok(appGradle.includes('"playImplementation"("com.google.android.gms:play-services-ads:23.3.0")'));
+  assert.ok(appGradle.includes('"playImplementation"("com.android.billingclient:billing-ktx:7.0.0")'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
@@ -779,23 +810,39 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(showcaseKt.includes('activeMegaSpeciesHint'));
   assert.ok(showcaseKt.includes('cand.xxlMaxRatio * 1.06'));
   assert.ok(showcaseKt.includes('caughtBannerSpeciesRegex'));
+  assert.ok(showcaseKt.includes('fun classifyPowerUpStardustCandy'));
+  assert.ok(showcaseKt.includes('fun isPokeScaleHudNoiseLine'));
   assert.ok(overlayKt.includes('btnFormOverride'));
   assert.ok(overlayKt.includes('cycleFormOverride'));
   assert.ok(overlayKt.includes('newlyClosedIvBars'));
   assert.ok(overlayKt.includes('detectGenderIcon'));
+  // Floating overlay service NEVER renders AdMob views over Pokémon GO
+  assert.ok(!overlayKt.includes('AdView'));
+  assert.ok(!overlayKt.includes('MobileAds'));
   assert.ok(mainActivityKt.includes('refreshManualFormOverrideChips'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
-  assert.ok(mainActivityKt.includes('getInstalledBuildSummary'));
-  assert.ok(mainActivityKt.includes('buildGithubUpdateCard'));
-  assert.ok(mainActivityKt.includes('openDirectGithubApkDownload'));
-  assert.ok(mainActivityKt.includes('tvDirectDownloadLink'));
+  assert.ok(mainActivityKt.includes('DistributionHooks.buildDistributionSettingsCard'));
+  assert.ok(mainActivityKt.includes('DistributionHooks.attachBottomBannerIfEligible'));
+  assert.ok(mainActivityKt.includes('silphscopepvp.com'));
+  assert.ok(mainActivityKt.includes('Independent unofficial companion utility'));
   assert.ok(!mainActivityKt.includes('performDownloadAndInstallUpdate'));
   assert.ok(!mainActivityKt.includes('shouldRunStartupAutoCheck'));
-  assert.ok(mainActivityKt.includes('Manual / What-If'));
+  assert.ok(mainActivityKt.includes('tabBtnSettings'));
   assert.ok(mainActivityKt.includes('AutoCompleteTextView'));
   assert.ok(mainActivityKt.includes('recalculateManualWhatIf'));
   assert.ok(!mainActivityKt.includes('prefs = prefs'));
   assert.ok(mainActivityKt.includes('config = prefs'));
+
+  assert.ok(githubHooksKt.includes('GithubApkUpdater.checkLatestRelease'));
+  assert.ok(githubHooksKt.includes('GithubApkUpdater.openDirectApkDownload'));
+  assert.ok(githubHooksKt.includes('GithubApkUpdater.buildDirectLatestApkUrl'));
+  assert.ok(!githubHooksKt.includes('AdView'));
+  assert.ok(!githubHooksKt.includes('BillingClient'));
+  assert.ok(playHooksKt.includes('BillingClient'));
+  assert.ok(playHooksKt.includes('AdView'));
+  assert.ok(playHooksKt.includes('https://play.google.com/redeem'));
+  assert.ok(playHooksKt.includes('"remove_ads_pro"'));
+  assert.ok(proUnlockStoreKt.includes('KEY_AD_FREE_UNLOCKED = "pro_ad_free_unlocked"'));
 
   // Verify every named argument passed to ShowcaseEngine.formatShowcaseNickname(...) across all .kt files
   const declaredFormatNickParams = new Set([
@@ -810,7 +857,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'forceIncludeSize',
     'ivsOnly',
   ]);
-  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, githubUpdaterKt]) {
+  for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, githubUpdaterKt, githubHooksKt, playHooksKt]) {
     for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
       const body = callMatch[1];
       for (const namedArg of body.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)) {
@@ -826,7 +873,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     path.join(root, '.github/workflows/build-android-apk.yml'),
     'utf8'
   );
-  assert.ok(workflow.includes('assembleRelease'));
+  assert.ok(workflow.includes('assembleGithubRelease'));
+  assert.ok(workflow.includes('bundlePlayRelease'));
   assert.ok(workflow.includes('contents: write'));
   assert.ok(workflow.includes('github.repository_owner'));
   assert.ok(!workflow.includes('github.repository_id'));
@@ -835,9 +883,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.21'));
+  assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
+  assert.ok(workflow.includes('v1.3.0'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
-  assert.ok(workflow.includes('platforms;android-34'));
+  assert.ok(workflow.includes('platforms;android-35'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
   const barScannerKt = fs.readFileSync(
@@ -3147,8 +3196,9 @@ test('Shadow, Purified, and Lucky OCR detection ignores Shadow Claw/Ball moves a
   assert.equal(purifiedLuckySableye.isLucky, true);
 });
 
-test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shade modes respect 12-code-point budget', () => {
-  // 1. XXL presets replace crown/star/omega with U+21D1 (⇑) and U+21C8 (⇈), keeping ▲; XXS uses U+21D3 (⇓), U+21CA (⇊), ▼
+test('XXL/XXS arrow & unshaded/small triangle presets, superscript ¹⁰⁰ Perfect IV symbol (no 💯 emoji), and Circled IV shade modes respect 12-code-point budget', () => {
+  // 1. XXL presets keep bold solid upward triangle ▲ (U+25B2) alongside ⇑ (U+21D1) and ⇈ (U+21C8);
+  //    XXS uses unshaded downward triangle ▽ (U+25BD) and small downward triangle ▾ (U+25BE) instead of bold ▼
   assert.ok(XXL_SYMBOL_PRESETS.includes('\u21D1')); // ⇑
   assert.ok(XXL_SYMBOL_PRESETS.includes('\u21C8')); // ⇈
   assert.ok(XXL_SYMBOL_PRESETS.includes('▲'));
@@ -3158,12 +3208,17 @@ test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shad
 
   assert.ok(XXS_SYMBOL_PRESETS.includes('\u21D3')); // ⇓
   assert.ok(XXS_SYMBOL_PRESETS.includes('\u21CA')); // ⇊
-  assert.ok(XXS_SYMBOL_PRESETS.includes('▼'));
+  assert.ok(XXS_SYMBOL_PRESETS.includes('\u25BD')); // ▽ unshaded downward triangle
+  assert.ok(XXS_SYMBOL_PRESETS.includes('\u25BE')); // ▾ small downward triangle
+  assert.ok(!(XXS_SYMBOL_PRESETS as readonly string[]).includes('▼'));
   assert.ok(!(XXS_SYMBOL_PRESETS as readonly string[]).includes('μ'));
 
+  // 💯 emoji is invalid in Pokémon GO nickname inputs — replaced with superscript ¹⁰⁰
   assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('4*'));
-  assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('💯'));
+  assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('¹⁰⁰'));
   assert.ok(PERFECT_IV_SYMBOL_PRESETS.includes('100'));
+  assert.ok(!(PERFECT_IV_SYMBOL_PRESETS as readonly string[]).includes('💯'));
+  assert.equal(sanitizePerfectIvSymbol('💯'), '¹⁰⁰');
 
   // 2. Default config keeps HEX + 4* intact
   assert.equal(DEFAULT_NAMING_CONFIG.ivFormat, 'hex');
@@ -3203,7 +3258,7 @@ test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shad
     '⓪⑩⑮'
   );
 
-  // 4. Custom Perfect (15/15/15) symbols: 💯 (surrogate pair = 1 code point), 100 (3 chars), and '' (Use IVs fallback)
+  // 4. Custom Perfect (15/15/15) symbols: superscript ¹⁰⁰ (3 BMP chars, Pokémon GO valid), legacy 💯 migration, 100, and '' (Use IVs fallback)
   const arrowCircledConfig: NamingConfig = {
     ...DEFAULT_NAMING_CONFIG,
     ivFormat: 'circled',
@@ -3211,7 +3266,7 @@ test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shad
     symbols: {
       ...DEFAULT_NAMING_CONFIG.symbols,
       XXL: '⇑',
-      XXS: '⇓',
+      XXS: '▽',
     },
   };
   const xxlCircled = formatShowcaseNickname('Snorlax', 'XXL', 1064, arrowCircledConfig, {
@@ -3222,24 +3277,35 @@ test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shad
   assert.equal(xxlCircled.text, '⇑1064Snor⑭⑫⓯');
   assert.equal(xxlCircled.length, 12);
 
-  const xxsCircled = formatShowcaseNickname('Pidgey', 'XXS', 85, arrowCircledConfig, {
+  const xxsUnshadedTri = formatShowcaseNickname('Pidgey', 'XXS', 85, arrowCircledConfig, {
     ivAttack: 9,
     ivDefense: 14,
     ivHp: 12,
   });
-  assert.equal(xxsCircled.text, '⇓085Pidge⑨⑭⑫');
-  assert.equal(xxsCircled.length, 12);
+  assert.equal(xxsUnshadedTri.text, '▽085Pidge⑨⑭⑫');
+  assert.equal(xxsUnshadedTri.length, 12);
 
-  const perfectHundredEmoji = formatShowcaseNickname(
+  const perfectSuperscript100 = formatShowcaseNickname(
+    'Dragonite',
+    'XXL',
+    1178,
+    { ...arrowCircledConfig, perfectIvSymbol: '¹⁰⁰' },
+    { ivAttack: 15, ivDefense: 15, ivHp: 15 }
+  );
+  // ⇑ (1) + 1178 (4) + Drag (4) + ¹⁰⁰ (3) = 12 visual characters!
+  assert.equal(perfectSuperscript100.text, '⇑1178Drag¹⁰⁰');
+  assert.equal(perfectSuperscript100.length, 12);
+
+  // Legacy saved 💯 preference automatically migrates to ¹⁰⁰ so Pokémon GO never rejects the nickname
+  const migratedLegacyEmoji = formatShowcaseNickname(
     'Dragonite',
     'XXL',
     1178,
     { ...arrowCircledConfig, perfectIvSymbol: '💯' },
     { ivAttack: 15, ivDefense: 15, ivHp: 15 }
   );
-  // ⇑ (1) + 1178 (4) + Dragon (6) + 💯 (1) = 12 visual characters!
-  assert.equal(perfectHundredEmoji.text, '⇑1178Dragon💯');
-  assert.equal(perfectHundredEmoji.length, 12);
+  assert.equal(migratedLegacyEmoji.text, '⇑1178Drag¹⁰⁰');
+  assert.ok(!migratedLegacyEmoji.text.includes('💯'));
 
   const perfect100Digits = formatShowcaseNickname(
     'Dragonite',
@@ -3270,10 +3336,10 @@ test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shad
   );
   assert.equal(perfectRawAllWhite.text, 'Eevee⑮⑮⑮');
 
-  // 5. Re-scanning custom-named Pokémon with arrow prefixes & circled IVs or 💯 still identifies species via candy family
+  // 5. Re-scanning custom-named Pokémon with arrow/triangle prefixes & circled IVs or ¹⁰⁰ still identifies species via candy family
   const rescanCircledPidgeot = parsePokemonScreenshotText(
     `CP 2,134
-     ⇑1077Pidg⑨⑭⑫
+     ⇑1077Pidg¹⁰⁰
      148 / 148 HP
      49.20 kg   2.42 m XXL
      WEIGHT   NORMAL / FLYING   HEIGHT
@@ -3285,7 +3351,226 @@ test('XXL/XXS arrow presets, custom 100% Perfect IV symbols, and Circled IV shad
   assert.equal(rescanCircledPidgeot.speciesName, 'Pidgeot');
 });
 
-test('Android MainActivity hides Floating HUD Permission card once permission is granted and syncs new naming settings', async () => {
+test('Power-Up Candy-to-Stardust ratios, PURIFY button, HUD line stripping, and post-Appraisal scrolled Summary merging detect Shadow & Purified reliably', () => {
+  const mankeySpecies = findSpeciesByName('Mankey');
+  assert.ok(mankeySpecies);
+
+  // 1. Power-Up Candy-to-Stardust ratio classifier across all 27 Pokémon GO brackets + Unity IEEE-754 float32 rounding (800 * 1.2f = 961)
+  assert.equal(classifyPowerUpStardustCandy(961, 2), 'shadow'); // Mankey screenshot: 800 * 1.2f -> 961 Stardust, ceil(1 * 1.2) -> 2 Candy
+  assert.equal(classifyPowerUpStardustCandy(960, 2), 'shadow');
+  assert.equal(classifyPowerUpStardustCandy(2640, 3), 'shadow'); // Base 2200/2 -> Shadow 2640/3
+  // Ambiguous (3000, 3) without CP stays conservative (Normal L21 vs Shadow L19), and disambiguates via CP when species + CP fall strictly in L19
+  assert.equal(classifyPowerUpStardustCandy(3000, 3), null);
+  assert.equal(classifyPowerUpStardustCandy(3000, 3, { cp: 500, species: mankeySpecies }), 'shadow');
+  assert.equal(classifyPowerUpStardustCandy(720, 1), 'purified'); // Base 800/1 -> Purified 720/1
+  assert.equal(classifyPowerUpStardustCandy(1980, 2), 'purified'); // Base 2200/2 -> Purified 1980/2
+  assert.equal(classifyPowerUpStardustCandy(2250, 2), 'purified'); // Base 2500/2 -> Purified 2250/2
+  assert.equal(classifyPowerUpStardustCandy(360, 1, { isLucky: true }), 'purified'); // Lucky Purified 800 * 0.45 = 360
+  assert.equal(classifyPowerUpStardustCandy(990, 2, { isLucky: true }), 'purified'); // Lucky Purified 2200 * 0.45 = 990
+  assert.equal(classifyPowerUpStardustCandy(800, 1), null); // Normal
+  assert.equal(classifyPowerUpStardustCandy(2200, 2), null); // Normal
+  assert.equal(classifyPowerUpStardustCandy(400, 1, { isLucky: true }), null); // Normal Lucky
+
+  const costParsed = extractPowerUpCostFromText('POWER UP 961 2\nEVOLVE 50');
+  assert.deepEqual(costParsed, { stardust: 961, candy: 2 });
+
+  // 2. Exact Shadow Mankey screenshot OCR payload (with overlapping PokeScale floating HUD lines)
+  const shadowMankeyWithHud = parsePokemonScreenshotText(
+    `CP233
+     PokeScale · Linked 36.06kg ✓
+     Stats ▾
+     Mankey2D9   Mankey   IVs 2/13/9
+     Mankey (XL) · 0.59m · 36.06kg · IVs 2/13/9
+     Great   Ultra   48 / 48 HP   IVs
+     G#694 Anni
+     G694Annihila
+     U#407 Anni
+     U407Annihila
+     IVs Only
+     Mankey2D9
+     G#1287 Prim
+     G1287Primeap
+     36.06kg   0.59m
+     WEIGHT   FIGHTING   HEIGHT
+     Copy Active Nickname
+     8,267,582   7,185   579
+     STARDUST   MANKEY CANDY   MANKEY CANDY XL
+     PURIFY   3,000   3
+     POWER UP   961   2
+     EVOLVE   50
+     GYMS & RAIDS   TRAINER BATTLES
+     Karate Chop   10+2`,
+    POKEMON_SPECIES
+  );
+  assert.equal(shadowMankeyWithHud.speciesName, 'Mankey');
+  assert.equal(shadowMankeyWithHud.isShadow, true);
+  assert.equal(shadowMankeyWithHud.isPurified, false);
+
+  // 3. Even if PURIFY is scrolled off-screen, POWER UP 961 2 alone triggers Shadow!
+  const shadowFromPowerUpOnly = parsePokemonScreenshotText(
+    `CP 233
+     Mankey
+     48 / 48 HP
+     36.06 kg   0.59 m
+     WEIGHT   FIGHTING   HEIGHT
+     STARDUST   MANKEY CANDY
+     POWER UP   961   2
+     EVOLVE   50`,
+    POKEMON_SPECIES
+  );
+  assert.equal(shadowFromPowerUpOnly.isShadow, true);
+  assert.equal(shadowFromPowerUpOnly.isPurified, false);
+
+  // 4. Purified Pokémon detected from POWER UP 1,980 2 (0.9x Stardust) without Return move visible
+  const purifiedFromPowerUpOnly = parsePokemonScreenshotText(
+    `CP 710
+     Sableye
+     11.00 kg   0.50 m
+     WEIGHT   DARK / GHOST   HEIGHT
+     STARDUST   SABLEYE CANDY
+     POWER UP   1,980   2`,
+    POKEMON_SPECIES
+  );
+  assert.equal(purifiedFromPowerUpOnly.isPurified, true);
+  assert.equal(purifiedFromPowerUpOnly.isShadow, false);
+
+  // 5. Two-Step Linker & Scroll Queue merge post-Appraisal scrolled Summary frames (when HUD occludes height/weight)
+  const step1TopSummary = parsePokemonScreenshotText(
+    `CP 233
+     Mankey
+     48 / 48 HP
+     36.06 kg   0.59 m XL
+     WEIGHT   FIGHTING   HEIGHT`,
+    POKEMON_SPECIES
+  );
+  assert.equal(step1TopSummary.isShadow ?? false, false);
+
+  const baseMankeyInput: ScanInput = {
+    speciesName: 'Mankey',
+    baseHeight: 0.5,
+    baseWeight: 28,
+    xxlMaxRatio: 1.75,
+    height: 0.59,
+    weight: 36.06,
+    sizeClass: 'XL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+    cp: 233,
+  };
+
+  const s1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    baseMankeyInput,
+    step1TopSummary,
+    POKEMON_SPECIES
+  );
+  assert.equal(s1.nextLinkState.statusKind, 'awaiting-appraisal');
+
+  const step2Appraisal: LocalScanResult = {
+    rawOcrText: 'CP 233\nMankey\n36.06 kg\nAttack\nDefense\nHP',
+    speciesName: 'Mankey',
+    matchedSpecies: mankeySpecies,
+    cp: 233,
+    height: 0,
+    weight: 36.06,
+    sizeClass: 'Normal',
+    ivAttack: 2,
+    ivDefense: 13,
+    ivHp: 9,
+    ivVisible: true,
+    isShadow: false,
+    isPurified: false,
+    isLucky: false,
+    confidence: 'high',
+    notes: '',
+  };
+  const s2 = applyScannedFrameToLinker(
+    s1.nextLinkState,
+    s1.nextInput,
+    step2Appraisal,
+    POKEMON_SPECIES
+  );
+  assert.equal(s2.nextLinkState.statusKind, 'linked');
+  assert.equal(s2.nextInput.ivAttack, 2);
+  assert.equal(s2.nextInput.ivDefense, 13);
+  assert.equal(s2.nextInput.ivHp, 9);
+  assert.equal(s2.nextInput.isShadow ?? false, false);
+
+  // Step 3: User closes Appraisal and scrolls down revealing PURIFY & POWER UP 961 2 while HUD covers height/weight
+  const step3ScrolledPartial = parsePokemonScreenshotText(
+    `CP 233
+     PokeScale · Linked 36.06kg ✓
+     Mankey2D9
+     STARDUST   MANKEY CANDY
+     PURIFY   3,000   3
+     POWER UP   961   2
+     EVOLVE   50
+     Karate Chop   10+2`,
+    POKEMON_SPECIES
+  );
+  assert.equal(step3ScrolledPartial.isShadow, true);
+
+  const s3 = applyScannedFrameToLinker(
+    s2.nextLinkState,
+    s2.nextInput,
+    step3ScrolledPartial,
+    POKEMON_SPECIES
+  );
+  assert.equal(s3.nextLinkState.statusKind, 'linked');
+  assert.equal(s3.nextInput.ivAttack, 2);
+  assert.equal(s3.nextInput.ivDefense, 13);
+  assert.equal(s3.nextInput.ivHp, 9);
+  assert.equal(s3.nextInput.isShadow, true);
+  assert.equal(s3.nextInput.isPurified ?? false, false);
+
+  // Verify Scroll Queue also preserves linked IVs and merges Shadow status on scrolled frames
+  let qLinkState = INITIAL_LINKED_SCAN_STATE;
+  let qInput = baseMankeyInput;
+  let queue: ScrollQueueEntry[] = [];
+
+  let qRes = applyScannedFrameToScrollQueue(
+    qLinkState,
+    qInput,
+    queue,
+    step1TopSummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  qLinkState = qRes.nextLinkState;
+  qInput = qRes.nextInput;
+  queue = qRes.nextQueue;
+
+  qRes = applyScannedFrameToScrollQueue(
+    qLinkState,
+    qInput,
+    queue,
+    step2Appraisal,
+    POKEMON_SPECIES,
+    { now: 2000 }
+  );
+  qLinkState = qRes.nextLinkState;
+  qInput = qRes.nextInput;
+  queue = qRes.nextQueue;
+  assert.equal(queue[0].ivStatus, 'linked');
+  assert.equal(queue[0].input.ivDefense, 13);
+
+  qRes = applyScannedFrameToScrollQueue(
+    qLinkState,
+    qInput,
+    queue,
+    step3ScrolledPartial,
+    POKEMON_SPECIES,
+    { now: 3000 }
+  );
+  queue = qRes.nextQueue;
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].ivStatus, 'linked');
+  assert.equal(queue[0].input.ivAttack, 2);
+  assert.equal(queue[0].input.isShadow, true);
+});
+
+test('Android MainActivity hides Floating HUD Permission card once permission is granted and syncs v1.3.0 naming settings', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const root = process.cwd();
@@ -3303,11 +3588,16 @@ test('Android MainActivity hides Floating HUD Permission card once permission is
   assert.ok(mainKt.includes('private lateinit var step1PermissionCard: LinearLayout'));
   assert.ok(mainKt.includes('step1PermissionCard.visibility = if (overlayOk) View.GONE else View.VISIBLE'));
 
-  // Android XXL/XXS arrow presets, Circled IV styles, and custom Perfect 100% symbol parity
+  // Android XXL/XXS arrow & unshaded/small triangle presets, Circled IV styles, and ¹⁰⁰ Perfect symbol parity (no 💯 or ▼ presets)
   assert.ok(mainKt.includes('"⇑" to "⇑"'));
   assert.ok(mainKt.includes('"⇈" to "⇈"'));
   assert.ok(mainKt.includes('"⇓" to "⇓"'));
   assert.ok(mainKt.includes('"⇊" to "⇊"'));
+  assert.ok(mainKt.includes('"▽" to "▽"'));
+  assert.ok(mainKt.includes('"▾" to "▾"'));
+  assert.ok(mainKt.includes('"¹⁰⁰" to "¹⁰⁰"'));
+  assert.ok(!mainKt.includes('"💯"'));
+  assert.ok(!mainKt.includes('"▼" to "▼"'));
   assert.ok(!mainKt.includes('"♛"'));
   assert.ok(mainKt.includes('ivFormatChipViews'));
   assert.ok(mainKt.includes('circledStyleChipViews'));
@@ -3322,10 +3612,12 @@ test('Android MainActivity hides Floating HUD Permission card once permission is
   assert.ok(engineKt.includes('fun takeCodePoints'));
 });
 
-test('All Android Kotlin files have valid cross-package project imports and balanced delimiters', async () => {
+test('All Android Kotlin files across both github and play product flavors have valid cross-package project imports and balanced delimiters', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const javaRoot = path.join(process.cwd(), 'android/app/src/main/java');
+  const mainJavaRoot = path.join(process.cwd(), 'android/app/src/main/java');
+  const githubJavaRoot = path.join(process.cwd(), 'android/app/src/github/java');
+  const playJavaRoot = path.join(process.cwd(), 'android/app/src/play/java');
 
   function collectKtFiles(dir: string): string[] {
     const out: string[] = [];
@@ -3340,8 +3632,6 @@ test('All Android Kotlin files have valid cross-package project imports and bala
     return out.sort();
   }
 
-  // Lex Kotlin comments, char literals, and string literals (including nested ${...} string templates)
-  // so code inside ${...} is preserved for import & brace checks while string text is blanked out.
   function stripKotlinStringsAndComments(src: string): string {
     let out = '';
     let i = 0;
@@ -3377,7 +3667,7 @@ test('All Android Kotlin files have valid cross-package project imports and bala
           i++;
         } else if (src[i] === '}') {
           if (stopAtClosingBrace && braceDepth === 0) {
-            i++; // consume closing '}' of ${...}
+            i++;
             return;
           }
           braceDepth--;
@@ -3412,7 +3702,6 @@ test('All Android Kotlin files have valid cross-package project imports and bala
       while (i < src.length) {
         if (src.startsWith('"""', i)) {
           i += 3;
-          // Consume any extra consecutive quotes beyond 3 (e.g. """" at end of raw string)
           while (i < src.length && src[i] === '"') i++;
           return;
         } else if (src.startsWith('${', i)) {
@@ -3430,69 +3719,81 @@ test('All Android Kotlin files have valid cross-package project imports and bala
     return out;
   }
 
-  const ktFiles = collectKtFiles(javaRoot);
-  assert.ok(ktFiles.length >= 8, 'Expected all Android Kotlin source files to be present');
+  function verifyFlavorSourceSet(flavorName: string, ktFiles: string[]) {
+    assert.ok(ktFiles.length >= 9, `Expected all ${flavorName} Kotlin source files to be present`);
 
-  const topLevelProjectSymbols = new Map<string, string>();
-  const parsedFiles = ktFiles.map((filePath) => {
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const clean = stripKotlinStringsAndComments(raw);
-    const pkgMatch = /^package\s+([\w.]+)/m.exec(clean);
-    assert.ok(pkgMatch, `Missing package declaration in ${filePath}`);
-    const pkg = pkgMatch[1];
+    const topLevelProjectSymbols = new Map<string, string>();
+    const parsedFiles = ktFiles.map((filePath) => {
+      const raw = fs.readFileSync(filePath, 'utf8');
+      const clean = stripKotlinStringsAndComments(raw);
+      const pkgMatch = /^package\s+([\w.]+)/m.exec(clean);
+      assert.ok(pkgMatch, `Missing package declaration in ${filePath}`);
+      const pkg = pkgMatch[1];
 
-    const imports = new Set<string>();
-    for (const imp of clean.matchAll(/^import\s+([\w.*]+)/gm)) {
-      imports.add(imp[1]);
-    }
+      const imports = new Set<string>();
+      for (const imp of clean.matchAll(/^import\s+([\w.*]+)/gm)) {
+        imports.add(imp[1]);
+      }
 
-    for (const decl of clean.matchAll(
-      /^(?:data\s+class|sealed\s+class|enum\s+class|class|object|interface)\s+([A-Za-z0-9_]+)/gm
-    )) {
-      topLevelProjectSymbols.set(decl[1], pkg);
-    }
+      for (const decl of clean.matchAll(
+        /^(?:data\s+class|sealed\s+class|enum\s+class|class|object|interface)\s+([A-Za-z0-9_]+)/gm
+      )) {
+        topLevelProjectSymbols.set(decl[1], pkg);
+      }
 
-    // Check balanced {}, (), [] in stripped Kotlin code
-    const pairs: Array<[string, string]> = [
-      ['{', '}'],
-      ['(', ')'],
-      ['[', ']'],
-    ];
-    for (const [openCh, closeCh] of pairs) {
-      let depth = 0;
-      for (const ch of clean) {
-        if (ch === openCh) depth++;
-        else if (ch === closeCh) depth--;
-        assert.ok(
-          depth >= 0,
-          `Unexpected closing "${closeCh}" in ${path.relative(process.cwd(), filePath)}`
+      const pairs: Array<[string, string]> = [
+        ['{', '}'],
+        ['(', ')'],
+        ['[', ']'],
+      ];
+      for (const [openCh, closeCh] of pairs) {
+        let depth = 0;
+        for (const ch of clean) {
+          if (ch === openCh) depth++;
+          else if (ch === closeCh) depth--;
+          assert.ok(
+            depth >= 0,
+            `Unexpected closing "${closeCh}" in ${path.relative(process.cwd(), filePath)} (${flavorName})`
+          );
+        }
+        assert.equal(
+          depth,
+          0,
+          `Unbalanced "${openCh}${closeCh}" in ${path.relative(process.cwd(), filePath)} (net ${depth}, ${flavorName})`
         );
       }
-      assert.equal(
-        depth,
-        0,
-        `Unbalanced "${openCh}${closeCh}" in ${path.relative(process.cwd(), filePath)} (net ${depth})`
-      );
-    }
 
-    return { filePath, pkg, imports, clean };
-  });
+      return { filePath, pkg, imports, clean };
+    });
 
-  // Verify every cross-package project symbol reference has an explicit or wildcard import
-  for (const { filePath, pkg, imports, clean } of parsedFiles) {
-    const rel = path.relative(process.cwd(), filePath);
-    for (const [sym, symPkg] of topLevelProjectSymbols.entries()) {
-      if (symPkg === pkg) continue;
-      const refRegex = new RegExp(`\\b${sym}\\b`);
-      if (refRegex.test(clean)) {
-        const hasImport = imports.has(`${symPkg}.${sym}`) || imports.has(`${symPkg}.*`);
+    for (const { filePath, pkg, imports, clean } of parsedFiles) {
+      const rel = path.relative(process.cwd(), filePath);
+      if (flavorName === 'play') {
         assert.ok(
-          hasImport,
-          `Missing Kotlin import "${symPkg}.${sym}" in ${rel}`
+          !/\bGithubApkUpdater\b/.test(clean),
+          `Google Play flavor must contain zero GithubApkUpdater references (found in ${rel})`
         );
+      }
+      for (const [sym, symPkg] of topLevelProjectSymbols.entries()) {
+        if (symPkg === pkg) continue;
+        const refRegex = new RegExp(`\\b${sym}\\b`);
+        if (refRegex.test(clean)) {
+          const hasImport = imports.has(`${symPkg}.${sym}`) || imports.has(`${symPkg}.*`);
+          assert.ok(
+            hasImport,
+            `Missing Kotlin import "${symPkg}.${sym}" in ${rel} (${flavorName} flavor)`
+          );
+        }
       }
     }
   }
+
+  const mainFiles = collectKtFiles(mainJavaRoot);
+  const githubFiles = collectKtFiles(githubJavaRoot);
+  const playFiles = collectKtFiles(playJavaRoot);
+
+  verifyFlavorSourceSet('github', [...mainFiles, ...githubFiles]);
+  verifyFlavorSourceSet('play', [...mainFiles, ...playFiles]);
 });
 
 

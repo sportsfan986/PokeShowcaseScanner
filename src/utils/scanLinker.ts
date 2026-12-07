@@ -237,6 +237,61 @@ export function applyScannedFrameToLinker(
 
   // Case 2: Summary screen scanned (height + weight visible, appraisal IV bars not open yet)
   if (hasSummary && !hasAppraisal) {
+    // If this Pokémon is ALREADY linked (user closed Appraisal and scrolled down on the same Summary screen
+    // to reveal PURIFY, POWER UP, EVOLVE, or moves), preserve linked IVs and merge newly detected flags!
+    const existingSummary = activePrevState.summaryStep;
+    const existingAppraisal = activePrevState.appraisalStep;
+    const isPostAppraisalSameSummary =
+      activePrevState.isLinked &&
+      existingSummary !== null &&
+      existingAppraisal !== null &&
+      weightsMatch(capture.weight, existingSummary.weight) &&
+      heightsMatchForLink(capture.height, existingSummary.height) &&
+      !speciesConflict(capture.speciesName, existingSummary.speciesName);
+
+    if (isPostAppraisalSameSummary && existingSummary && existingAppraisal) {
+      const mergedPurified =
+        !capture.isShadow && Boolean(currentInput.isPurified || capture.isPurified);
+      const mergedShadow =
+        !mergedPurified && Boolean(currentInput.isShadow || capture.isShadow);
+      const mergedLucky = Boolean(currentInput.isLucky || capture.isLucky);
+      const mergedDualMoved = Boolean(currentInput.dualMoved || capture.dualMoved === true);
+      const mergedLegacyMove = Boolean(currentInput.legacyMove || capture.legacyMove);
+      const mergedMoves = [
+        ...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
+      ];
+      const mergedSummaryStep: ScanStepCapture = {
+        ...existingSummary,
+        cp: existingSummary.cp ?? capture.cp,
+        dualMoved: mergedDualMoved,
+        legacyMove: mergedLegacyMove,
+        isShadow: mergedShadow,
+        isPurified: mergedPurified,
+        isLucky: mergedLucky,
+        detectedMoves: mergedMoves,
+      };
+      const nextInput: ScanInput = {
+        ...currentInput,
+        cp: currentInput.cp ?? capture.cp,
+        dualMoved: mergedDualMoved,
+        legacyMove: mergedLegacyMove,
+        isShadow: mergedShadow,
+        isPurified: mergedPurified,
+        isLucky: mergedLucky,
+        detectedMoves: mergedMoves,
+      };
+      return {
+        nextLinkState: {
+          ...activePrevState,
+          summaryStep: mergedSummaryStep,
+          lastSeenWeightKg: nextSeenWeight,
+        },
+        nextInput,
+        completedFullPokemon: true,
+        didResetForNewWeight: false,
+      };
+    }
+
     const waitingAppraisal = activePrevState.appraisalStep;
     const canLinkWithPriorAppraisal =
       waitingAppraisal !== null &&
@@ -543,9 +598,46 @@ export function applyScannedFrameToLinker(
     };
   }
 
+  // Partial/scrolled Summary frame of the same Pokémon (e.g. scrolled down below WEIGHT/HEIGHT to reveal PURIFY, POWER UP, or moves)
+  const sameSpeciesOnScroll = !speciesConflict(currentInput.speciesName, capture.speciesName);
+  const sameCpOnScroll =
+    !currentInput.cp || !capture.cp || currentInput.cp === capture.cp;
+  const canMergeScrolledFlags = sameSpeciesOnScroll && sameCpOnScroll;
+
+  const mergedPurified = canMergeScrolledFlags
+    ? !capture.isShadow && Boolean(currentInput.isPurified || capture.isPurified)
+    : Boolean(currentInput.isPurified);
+  const mergedShadow = canMergeScrolledFlags
+    ? !mergedPurified && Boolean(currentInput.isShadow || capture.isShadow)
+    : Boolean(currentInput.isShadow);
+  const mergedLucky = canMergeScrolledFlags
+    ? Boolean(currentInput.isLucky || capture.isLucky)
+    : Boolean(currentInput.isLucky);
+  const mergedDualMoved = canMergeScrolledFlags
+    ? Boolean(currentInput.dualMoved || capture.dualMoved === true)
+    : Boolean(currentInput.dualMoved);
+  const mergedLegacyMove = canMergeScrolledFlags
+    ? Boolean(currentInput.legacyMove || capture.legacyMove)
+    : Boolean(currentInput.legacyMove);
+  const mergedMoves = canMergeScrolledFlags
+    ? [...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])])]
+    : currentInput.detectedMoves ?? [];
+
   return {
     nextLinkState: {
       ...activePrevState,
+      summaryStep:
+        canMergeScrolledFlags && activePrevState.summaryStep
+          ? {
+              ...activePrevState.summaryStep,
+              isShadow: mergedShadow,
+              isPurified: mergedPurified,
+              isLucky: mergedLucky,
+              dualMoved: mergedDualMoved,
+              legacyMove: mergedLegacyMove,
+              detectedMoves: mergedMoves,
+            }
+          : activePrevState.summaryStep,
       lastSeenWeightKg: nextSeenWeight,
     },
     nextInput: {
@@ -556,8 +648,15 @@ export function applyScannedFrameToLinker(
       xxlMaxRatio: sp?.xxlMaxRatio ?? currentInput.xxlMaxRatio,
       height: capture.height > 0 ? capture.height : currentInput.height,
       weight: capture.weight > 0 ? capture.weight : currentInput.weight,
+      cp: currentInput.cp ?? capture.cp,
+      isShadow: mergedShadow,
+      isPurified: mergedPurified,
+      isLucky: mergedLucky,
+      dualMoved: mergedDualMoved,
+      legacyMove: mergedLegacyMove,
+      detectedMoves: mergedMoves,
     },
-    completedFullPokemon: false,
+    completedFullPokemon: activePrevState.isLinked,
     didResetForNewWeight: false,
   };
 }
@@ -625,15 +724,31 @@ export function applyScannedFrameToScrollQueue(
 
   if (matchIdx !== -1) {
     const existing = prevQueue[matchIdx];
-    // Upgrade estimated -> linked, or refresh if newly linked with exact IVs
-    if (existing.ivStatus === 'estimated' && candidateIvStatus === 'linked') {
+    const modifiersEnriched =
+      Boolean(nextInput.isShadow) !== Boolean(existing.input.isShadow) ||
+      Boolean(nextInput.isPurified) !== Boolean(existing.input.isPurified) ||
+      Boolean(nextInput.isLucky) !== Boolean(existing.input.isLucky) ||
+      Boolean(nextInput.dualMoved) !== Boolean(existing.input.dualMoved) ||
+      Boolean(nextInput.legacyMove) !== Boolean(existing.input.legacyMove) ||
+      (nextInput.detectedMoves?.length ?? 0) > (existing.input.detectedMoves?.length ?? 0);
+
+    // Upgrade estimated -> linked, or enrich an existing entry with newly scrolled Shadow/Purified/Move flags
+    if (
+      (existing.ivStatus === 'estimated' && candidateIvStatus === 'linked') ||
+      modifiersEnriched
+    ) {
+      const nextStatus: 'linked' | 'estimated' =
+        existing.ivStatus === 'linked' || candidateIvStatus === 'linked' ? 'linked' : 'estimated';
       const updatedEntry: ScrollQueueEntry = {
         ...existing,
         timestamp: now,
         input: nextInput,
         score: candidateScore,
-        ivStatus: 'linked',
-        linkedHeightM: nextLinkState.linkedHeightM ?? nextInput.height,
+        ivStatus: nextStatus,
+        linkedHeightM:
+          nextStatus === 'linked'
+            ? nextLinkState.linkedHeightM ?? existing.linkedHeightM ?? nextInput.height
+            : existing.linkedHeightM,
         previewUrl: options?.previewUrl ?? existing.previewUrl,
       };
       const nextQueue = [...prevQueue];

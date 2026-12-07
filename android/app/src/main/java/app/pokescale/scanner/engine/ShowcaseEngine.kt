@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -320,7 +322,8 @@ object ShowcaseEngine {
                 else -> "15-black-rest-white"
             }
             val resolvedPerfectSym = if (obj.has("perfectIvSymbol")) {
-                takeCodePoints(obj.optString("perfectIvSymbol", "4*"), 4)
+                val migrated = obj.optString("perfectIvSymbol", "4*").replace("💯", "¹⁰⁰")
+                takeCodePoints(migrated, 4)
             } else {
                 "4*"
             }
@@ -443,7 +446,7 @@ object ShowcaseEngine {
         val atk = ivAttack.coerceIn(0, 15)
         val def = ivDefense.coerceIn(0, 15)
         val hp = ivHp.coerceIn(0, 15)
-        val trimmedPerfect = takeCodePoints(perfectIvSymbol, 4)
+        val trimmedPerfect = takeCodePoints(perfectIvSymbol.replace("💯", "¹⁰⁰"), 4)
         if (atk == 15 && def == 15 && hp == 15 && trimmedPerfect.isNotEmpty()) {
             return trimmedPerfect
         }
@@ -708,6 +711,213 @@ object ShowcaseEngine {
     )
 
     private val validEvolveCosts = setOf(0, 10, 12, 22, 25, 45, 50, 90, 100, 180, 200, 360, 400)
+    private val universalPurifiedDiscountEvolveCosts = setOf(10, 22, 45, 90, 180, 360)
+
+    private data class PowerUpBracket(
+        val minLevel: Double,
+        val maxLevel: Double,
+        val baseDust: Int,
+        val baseCandy: Int
+    )
+
+    private val powerUpBrackets = listOf(
+        PowerUpBracket(1.0, 2.5, 200, 1),
+        PowerUpBracket(3.0, 4.5, 400, 1),
+        PowerUpBracket(5.0, 6.5, 600, 1),
+        PowerUpBracket(7.0, 8.5, 800, 1),
+        PowerUpBracket(9.0, 10.5, 1000, 1),
+        PowerUpBracket(11.0, 12.5, 1300, 2),
+        PowerUpBracket(13.0, 14.5, 1600, 2),
+        PowerUpBracket(15.0, 16.5, 1900, 2),
+        PowerUpBracket(17.0, 18.5, 2200, 2),
+        PowerUpBracket(19.0, 20.5, 2500, 2),
+        PowerUpBracket(21.0, 22.5, 3000, 3),
+        PowerUpBracket(23.0, 24.5, 3500, 3),
+        PowerUpBracket(25.0, 25.5, 4000, 3),
+        PowerUpBracket(26.0, 26.5, 4000, 4),
+        PowerUpBracket(27.0, 28.5, 4500, 4),
+        PowerUpBracket(29.0, 30.5, 5000, 4),
+        PowerUpBracket(31.0, 32.5, 6000, 6),
+        PowerUpBracket(33.0, 34.5, 7000, 8),
+        PowerUpBracket(35.0, 36.5, 8000, 10),
+        PowerUpBracket(37.0, 38.5, 9000, 12),
+        PowerUpBracket(39.0, 39.5, 10000, 15),
+        PowerUpBracket(40.0, 41.5, 10000, 10),
+        PowerUpBracket(42.0, 43.5, 11000, 10),
+        PowerUpBracket(44.0, 45.5, 12000, 12),
+        PowerUpBracket(46.0, 47.5, 13000, 15),
+        PowerUpBracket(48.0, 48.5, 14000, 17),
+        PowerUpBracket(49.0, 49.5, 15000, 20)
+    )
+
+    private fun isCpPlausibleForBracket(
+        bracket: PowerUpBracket,
+        cp: Int?,
+        species: PokemonSpeciesEntry?
+    ): Boolean {
+        if (cp == null || cp < 10 || species == null ||
+            species.baseAttack <= 0 || species.baseDefense <= 0 || species.baseStamina <= 0
+        ) {
+            return true
+        }
+        val minCp = PvpRankingEngine.calculatePokemonCpAtLevel(
+            species.baseAttack, species.baseDefense, species.baseStamina, 0, 0, 0, bracket.minLevel
+        )
+        val maxCp = PvpRankingEngine.calculatePokemonCpAtLevel(
+            species.baseAttack, species.baseDefense, species.baseStamina, 15, 15, 15, bracket.maxLevel
+        )
+        return cp in (minCp - 2)..(maxCp + 2)
+    }
+
+    /**
+     * Classifies a Pokémon GO Power-Up (stardust, candy) cost pair as "shadow", "purified", or null.
+     * Accounts for Niantic's IEEE-754 float32 1.2f ceiling (e.g. 800 * 1.2f -> 961 Stardust & 2 Candy).
+     */
+    fun classifyPowerUpStardustCandy(
+        stardust: Int,
+        candy: Int,
+        isLucky: Boolean = false,
+        cp: Int? = null,
+        species: PokemonSpeciesEntry? = null
+    ): String? {
+        if (stardust < 80 || candy < 1 || candy > 30) return null
+        val f32Shadow = 1.2f.toDouble()
+        val f32Purified = 0.9f.toDouble()
+
+        var matchesNormal = false
+        var matchesShadow = false
+        var matchesPurified = false
+
+        for (b in powerUpBrackets) {
+            if (!isCpPlausibleForBracket(b, cp, species)) continue
+
+            val normalDust = b.baseDust
+            val luckyNormalDust = (b.baseDust * 0.5).roundToInt()
+            if (candy == b.baseCandy) {
+                if (!isLucky && stardust == normalDust) matchesNormal = true
+                if (stardust == luckyNormalDust) matchesNormal = true
+            }
+
+            if (!isLucky) {
+                val shDustExact = (b.baseDust * 1.2).roundToInt()
+                val shDustCeilF32 = ceil(b.baseDust * f32Shadow).toInt()
+                val shCandyExact = ceil(b.baseCandy * 1.2 - 1e-9).toInt()
+                val shCandyCeilF32 = ceil(b.baseCandy * f32Shadow).toInt()
+                val dustOk = stardust in min(shDustExact, shDustCeilF32)..max(shDustExact, shDustCeilF32)
+                val candyOk = candy in min(shCandyExact, shCandyCeilF32)..max(shCandyExact, shCandyCeilF32)
+                if (dustOk && candyOk) {
+                    matchesShadow = true
+                }
+            }
+
+            val purDustExact = (b.baseDust * 0.9).roundToInt()
+            val purDustFloorF32 = floor(b.baseDust * f32Purified).toInt()
+            val purDustCeilF32 = ceil(b.baseDust * f32Purified).toInt()
+            val luckyPurDustMin = floor(b.baseDust * 0.45).toInt() - 1
+            val luckyPurDustMax = ceil(b.baseDust * 0.45).toInt() + 1
+
+            val purCandyMin = max(1, floor(b.baseCandy * 0.9).toInt())
+            val purCandyMax = max(1, ceil(b.baseCandy * f32Purified).toInt())
+            if (candy in purCandyMin..purCandyMax) {
+                val nonLuckyPurDustOk = !isLucky &&
+                    stardust in (min(purDustExact, purDustFloorF32) - 1)..(max(purDustExact, purDustCeilF32) + 1)
+                val luckyPurDustOk = stardust in luckyPurDustMin..luckyPurDustMax
+                if (nonLuckyPurDustOk || (isLucky && luckyPurDustOk)) {
+                    matchesPurified = true
+                }
+            }
+        }
+
+        if (matchesShadow && !matchesNormal && !matchesPurified) return "shadow"
+        if (matchesPurified && !matchesNormal && !matchesShadow) return "purified"
+        return null
+    }
+
+    private fun extractPowerUpCost(
+        text: String,
+        ocrLines: List<OcrLineBox>,
+        frameHeight: Int
+    ): Pair<Int, Int>? {
+        // 1. Spatial ML Kit OCR line row pairing: [ POWER UP ] on left, [ 961 ] and [ 2 ] on right sharing centerY
+        if (ocrLines.isNotEmpty()) {
+            val powerLines = ocrLines.filter { line ->
+                Regex("\\bPOWER\\s+UP\\b", RegexOption.IGNORE_CASE).containsMatchIn(line.text)
+            }
+            for (pLine in powerLines) {
+                val inlineMatch = Regex(
+                    "\\bPOWER\\s+UP\\b[^0-9\\n]{0,16}([0-9]{1,2},[0-9]{3}|[0-9]{2,5})[^0-9\\n]{1,16}([0-9]{1,2})\\b",
+                    RegexOption.IGNORE_CASE
+                ).find(pLine.text)
+                if (inlineMatch != null) {
+                    val dust = inlineMatch.groupValues[1].replace(",", "").toIntOrNull()
+                    val candy = inlineMatch.groupValues[2].toIntOrNull()
+                    if (dust != null && candy != null && dust in 80..20000 && candy in 1..30) {
+                        return dust to candy
+                    }
+                }
+
+                val yTol = max((pLine.bottom - pLine.top) * 1.6f, if (frameHeight > 0) frameHeight * 0.035f else 28f)
+                val sameRowRight = ocrLines.filter { other ->
+                    other !== pLine &&
+                        other.left >= pLine.right - 12 &&
+                        abs(other.centerY - pLine.centerY) <= yTol
+                }.sortedBy { it.left }
+
+                val rowNums = ArrayList<Int>(3)
+                for (rLine in sameRowRight) {
+                    for (nm in Regex("\\b([0-9]{1,2},[0-9]{3}|[0-9]{1,5})\\b").findAll(rLine.text)) {
+                        val v = nm.groupValues[1].replace(",", "").toIntOrNull()
+                        if (v != null) rowNums.add(v)
+                    }
+                }
+                if (rowNums.size >= 2) {
+                    val dust = rowNums[0]
+                    val candy = rowNums[1]
+                    if (dust in 80..20000 && candy in 1..30) {
+                        return dust to candy
+                    }
+                }
+            }
+        }
+
+        // 2. Raw text inline / multiline fallback
+        val inlineRe = Regex(
+            "\\bPOWER\\s+UP\\b[^0-9\\n]{0,16}([0-9]{1,2},[0-9]{3}|[0-9]{2,5})[^0-9\\n]{1,16}([0-9]{1,2})\\b",
+            RegexOption.IGNORE_CASE
+        )
+        for (m in inlineRe.findAll(text)) {
+            val dust = m.groupValues[1].replace(",", "").toIntOrNull()
+            val candy = m.groupValues[2].toIntOrNull()
+            if (dust != null && candy != null && dust in 80..20000 && candy in 1..30) {
+                return dust to candy
+            }
+        }
+        val multi = Regex(
+            "\\bPOWER\\s+UP\\b\\s*\\n\\s*([0-9]{1,2},[0-9]{3}|[0-9]{2,5})(?:[^0-9\\n]{1,16}|\\s*\\n\\s*)([0-9]{1,2})\\b",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (multi != null) {
+            val dust = multi.groupValues[1].replace(",", "").toIntOrNull()
+            val candy = multi.groupValues[2].toIntOrNull()
+            if (dust != null && candy != null && dust in 80..20000 && candy in 1..30) {
+                return dust to candy
+            }
+        }
+        return null
+    }
+
+    private fun isPokeScaleHudNoiseLine(rawLine: String): Boolean {
+        val line = rawLine.trim()
+        if (line.isEmpty()) return false
+        if (Regex("^PokeScale\\s*[·•-]", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("\\bCopy\\s+Active\\s+Nickname\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("[0-9]+\\.[0-9]{2}\\s*m\\s*[·•]\\s*[0-9]+\\.[0-9]{2}\\s*kg\\s*[·•]\\s*(?:IVs|Est\\s+IVs)", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (line.contains('✦')) return true
+        if (Regex("^Stats\\s*[▾▴▼▲]$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^[GU]#[0-9]{1,4}\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^Form:\\s+.*↻", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        return false
+    }
 
     private data class EvolutionSignal(
         val evolveCost: Int?,
@@ -725,20 +935,29 @@ object ShowcaseEngine {
         frameHeight: Int = 0,
         detectedGender: PokemonGender = PokemonGender.UNKNOWN
     ): ParsedFrameResult {
-        val unitNormalized = euroDecimalUnitRegex.replace(rawText) { mr ->
+        val cleanedOcrLines = if (ocrLines.isNotEmpty()) {
+            ocrLines.filterNot { isPokeScaleHudNoiseLine(it.text) }
+        } else {
+            emptyList()
+        }
+        val cleanedRawText = rawText.lines()
+            .filterNot { isPokeScaleHudNoiseLine(it) }
+            .joinToString("\n")
+
+        val unitNormalized = euroDecimalUnitRegex.replace(cleanedRawText) { mr ->
             "${mr.groupValues[1]}.${mr.groupValues[2]}"
         }
 
         val isAppraisalMode = detectAppraisalScreen(
             text = unitNormalized,
             appraisalBarsDetected = appraisal.detected,
-            ocrLines = ocrLines,
+            ocrLines = cleanedOcrLines,
             frameWidth = frameWidth,
             frameHeight = frameHeight
         )
 
-        val hasIntactHeightLabel = if (ocrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
-            ocrLines.any { line ->
+        val hasIntactHeightLabel = if (cleanedOcrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+            cleanedOcrLines.any { line ->
                 line.right >= (frameWidth * 0.55f).toInt() &&
                     line.centerY in (frameHeight * 0.25f)..(frameHeight * 0.85f) &&
                     intactHeightLabelRegex.containsMatchIn(line.text)
@@ -749,8 +968,8 @@ object ShowcaseEngine {
 
         val heightEffectiveText = if (isAppraisalMode) {
             ""
-        } else if (ocrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
-            val rightColumnLines = ocrLines.filter { line ->
+        } else if (cleanedOcrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+            val rightColumnLines = cleanedOcrLines.filter { line ->
                 line.right >= (frameWidth * 0.55f).toInt() &&
                     line.centerY in (frameHeight * 0.25f)..(frameHeight * 0.85f)
             }.joinToString("\n") { it.text }
@@ -776,8 +995,8 @@ object ShowcaseEngine {
             0.0
         }
 
-        val weightSourceText = if (ocrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
-            ocrLines.filter { line ->
+        val weightSourceText = if (cleanedOcrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+            cleanedOcrLines.filter { line ->
                 line.left <= (frameWidth * 0.45f).toInt() &&
                     line.centerY in (frameHeight * 0.25f)..(frameHeight * 0.85f)
             }.joinToString("\n") { it.text }.ifBlank { unitNormalized }
@@ -814,7 +1033,7 @@ object ShowcaseEngine {
         val matched = resolveBestSpecies(
             text = unitNormalized,
             catalog = catalog,
-            ocrLines = ocrLines,
+            ocrLines = cleanedOcrLines,
             frameWidth = frameWidth,
             frameHeight = frameHeight,
             heightM = rawHeightVal,
@@ -851,27 +1070,63 @@ object ShowcaseEngine {
         val moveDetection = PvpRankingEngine.detectMovesFromOcrText(unitNormalized, matched)
         val evoSignal = extractEvolutionSignal(
             text = unitNormalized,
-            ocrLines = ocrLines,
+            ocrLines = cleanedOcrLines,
             frameHeight = frameHeight,
             isAppraisalMode = isAppraisalMode
         )
 
-        val hasReturnMove = moveDetection.detectedMoveNames.any { it.equals("Return", ignoreCase = true) }
-        val hasFrustrationMove = moveDetection.detectedMoveNames.any { it.equals("Frustration", ignoreCase = true) }
-        val hasPurifiedDiscountEvolve = matched?.evolveCandyCostPurified != null &&
-            evoSignal.evolveCost != null &&
-            evoSignal.evolveCost == matched.evolveCandyCostPurified &&
-            evoSignal.evolveCost != matched.evolveCandyCost
-        val isPurified = hasReturnMove ||
-            hasPurifiedDiscountEvolve ||
-            Regex("\\bPURIFIED\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
-        val isShadow = !isPurified && (
-            hasFrustrationMove ||
-                Regex("\\bFRUSTRATION\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized) ||
-                Regex("\\bPURIFY\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
-            )
         val isLucky = Regex("\\bLUCKY\\s+POK[EÉ]MON\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized) ||
             Regex("(?m)^\\s*LUCKY\\s*$", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
+
+        val hasPurifyButton = Regex("\\bP\\s*U\\s*R\\s*[I1l]\\s*F\\s*[YV]\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(unitNormalized) ||
+            cleanedOcrLines.any { Regex("\\bP\\s*U\\s*R\\s*[I1l]\\s*F\\s*[YV]\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.text) }
+        val hasFrustrationMove = moveDetection.detectedMoveNames.any { it.equals("Frustration", ignoreCase = true) } ||
+            Regex("\\bFRUSTRATION\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
+        val hasReturnMove = moveDetection.detectedMoveNames.any { it.equals("Return", ignoreCase = true) }
+        val hasPurifiedDiscountEvolve = (
+            matched?.evolveCandyCostPurified != null &&
+                evoSignal.evolveCost != null &&
+                evoSignal.evolveCost == matched.evolveCandyCostPurified &&
+                evoSignal.evolveCost != matched.evolveCandyCost
+            ) || (evoSignal.evolveCost != null && evoSignal.evolveCost in universalPurifiedDiscountEvolveCosts)
+        val hasPurifiedWord = Regex("\\bPUR[I1l]F[I1l]ED\\b", RegexOption.IGNORE_CASE).containsMatchIn(unitNormalized)
+
+        val powerUpCost = extractPowerUpCost(unitNormalized, cleanedOcrLines, frameHeight)
+        val powerUpRatioClass = powerUpCost?.let { (dust, candy) ->
+            classifyPowerUpStardustCandy(
+                stardust = dust,
+                candy = candy,
+                isLucky = isLucky,
+                cp = parsedCp,
+                species = matched
+            )
+        }
+
+        val isShadow: Boolean
+        val isPurified: Boolean
+        when {
+            !isLucky && (hasPurifyButton || hasFrustrationMove) -> {
+                isShadow = true
+                isPurified = false
+            }
+            hasReturnMove || hasPurifiedDiscountEvolve || hasPurifiedWord -> {
+                isShadow = false
+                isPurified = true
+            }
+            powerUpRatioClass == "shadow" -> {
+                isShadow = true
+                isPurified = false
+            }
+            powerUpRatioClass == "purified" -> {
+                isShadow = false
+                isPurified = true
+            }
+            else -> {
+                isShadow = false
+                isPurified = false
+            }
+        }
 
         return ParsedFrameResult(
             speciesName = matched?.name ?: "",
@@ -1252,12 +1507,12 @@ object ShowcaseEngine {
         for (line in nameBandText.lines()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty() || trimmed.contains("HP", ignoreCase = true)) continue
-            // Extract alphabetic chunks (e.g. "X1055Weed327", "⇑1077Pidg⑨⑭⑫", or "X1178Pidge4*" -> strip leading symbol+score and trailing 4*/100/💯/circled/hex IVs)
+            // Extract alphabetic chunks (e.g. "X1055Weed327", "⇑1077Pidg⑨⑭⑫", or "X1178Pidge4*" -> strip leading symbol+score and trailing 4*/100/¹⁰⁰/circled/hex IVs)
             val withoutLeadingScorePrefix = trimmed.replace(
                 Regex("^[^0-9A-Za-z]*[A-Za-z]{0,3}[0-9]{2,5}"),
                 ""
             ).replace(
-                Regex("(?:4[*★xX]|100|💯|[★✪]|[\\u2460-\\u246E\\u24EA-\\u24EF\\u24FF\\u2776-\\u277F]{1,3}|[0-9A-Fa-f]{3})$"),
+                Regex("(?:4[*★xX]|100|¹⁰⁰|[★✪]|[\\u2460-\\u246E\\u24EA-\\u24EF\\u24FF\\u2776-\\u277F]{1,3}|[0-9A-Fa-f]{3})$"),
                 ""
             )
             for (run in Regex("[A-Za-zÀ-ÖØ-öø-ÿ]{3,}").findAll(withoutLeadingScorePrefix)) {
@@ -1912,12 +2167,68 @@ class TwoStepScanLinker {
         }
 
         if (!isSummaryFrame && !isAppraisalBarsFrame) {
-            return currentActive
+            // Scrolled or HUD-occluded lower Summary view of the SAME Pokémon (e.g. user scrolled down to reveal
+            // PURIFY, POWER UP 961 2, EVOLVE, or moves while WEIGHT/HEIGHT are off-screen or covered by the HUD):
+            // merge newly detected modifiers & moves into currentActive (and pendingSummary) without resetting!
+            val active = currentActive ?: return null
+            val parsedBase = parsed.matchedSpecies?.baseSpeciesName
+                ?: parsed.speciesName.substringBefore(" (").trim()
+            val activeBase = active.speciesName.substringBefore(" (").trim()
+            val speciesCompatible = parsedBase.isEmpty() ||
+                activeBase.isEmpty() ||
+                parsedBase.equals(activeBase, ignoreCase = true)
+            val cpCompatible = parsed.cp == null || active.cp == null || parsed.cp == active.cp
+            val hasModifierOrMoveUpdate = parsed.isShadow || parsed.isPurified || parsed.isLucky ||
+                parsed.dualMoved != null || parsed.legacyMove || parsed.detectedMoves.isNotEmpty()
+
+            if (speciesCompatible && cpCompatible && hasModifierOrMoveUpdate) {
+                val mergedPurified = !parsed.isShadow && (active.isPurified || parsed.isPurified)
+                val mergedShadow = !mergedPurified && (active.isShadow || parsed.isShadow)
+                val mergedLucky = active.isLucky || parsed.isLucky
+                val mergedDualMoved = active.dualMoved || (parsed.dualMoved == true)
+                val mergedLegacyMove = active.legacyMove || parsed.legacyMove
+                val mergedMoves = LinkedHashSet<String>().apply {
+                    addAll(active.detectedMoves)
+                    addAll(parsed.detectedMoves)
+                }.toList()
+                val updated = active.copy(
+                    cp = active.cp ?: parsed.cp,
+                    isShadow = mergedShadow,
+                    isPurified = mergedPurified,
+                    isLucky = mergedLucky,
+                    dualMoved = mergedDualMoved,
+                    legacyMove = mergedLegacyMove,
+                    detectedMoves = mergedMoves
+                )
+                currentActive = updated
+                pendingSummary = pendingSummary?.let { ps ->
+                    ps.copy(
+                        cp = ps.cp ?: parsed.cp,
+                        isShadow = mergedShadow,
+                        isPurified = mergedPurified,
+                        isLucky = mergedLucky,
+                        dualMoved = if (mergedDualMoved) true else ps.dualMoved,
+                        legacyMove = mergedLegacyMove,
+                        detectedMoves = mergedMoves
+                    )
+                }
+                return updated
+            }
+            return active
         }
 
         if (isSummaryFrame) {
             val existing = currentActive
             if (existing != null && existing.ivLinked && isExactSameSummaryAfterAppraisal(existing, parsed)) {
+                val mergedPurified = !parsed.isShadow && (existing.isPurified || parsed.isPurified)
+                val mergedShadow = !mergedPurified && (existing.isShadow || parsed.isShadow)
+                val mergedLucky = existing.isLucky || parsed.isLucky
+                val mergedDualMoved = existing.dualMoved || (parsed.dualMoved == true)
+                val mergedLegacyMove = existing.legacyMove || parsed.legacyMove
+                val mergedMoves = LinkedHashSet<String>().apply {
+                    addAll(existing.detectedMoves)
+                    addAll(parsed.detectedMoves)
+                }.toList()
                 val refreshedNick = ShowcaseEngine.formatShowcaseNickname(
                     speciesName = existing.speciesName,
                     sizeClass = existing.sizeClass,
@@ -1928,7 +2239,16 @@ class TwoStepScanLinker {
                     ivHp = existing.ivHp,
                     includeHexIvs = true
                 )
-                val updated = existing.copy(nickname = refreshedNick)
+                val updated = existing.copy(
+                    cp = existing.cp ?: parsed.cp,
+                    nickname = refreshedNick,
+                    dualMoved = mergedDualMoved,
+                    legacyMove = mergedLegacyMove,
+                    isShadow = mergedShadow,
+                    isPurified = mergedPurified,
+                    isLucky = mergedLucky,
+                    detectedMoves = mergedMoves
+                )
                 currentActive = updated
                 return updated
             }

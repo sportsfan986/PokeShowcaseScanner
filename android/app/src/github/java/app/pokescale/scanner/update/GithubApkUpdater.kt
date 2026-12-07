@@ -13,12 +13,10 @@ import java.net.URL
 import java.util.Locale
 
 /**
- * Lightweight GitHub Releases Link & Version Checker for PokeScale Android APK.
+ * Lightweight GitHub Releases Link & Version Checker for the GitHub Ad-Free PokeScale APK flavor.
  *
- * Instead of running background auto-updates or requesting `REQUEST_INSTALL_PACKAGES`,
- * provides a direct HTTPS download link (`.../releases/latest/download/PokeScale.apk`)
- * plus an optional on-demand version check so the user downloads & installs via Android's
- * standard browser/Downloads flow whenever they choose.
+ * Scoped strictly to `src/github/` so the Google Play `.aab` bundle contains zero external APK
+ * self-updater URLs or bytecode.
  */
 object GithubApkUpdater {
 
@@ -80,9 +78,6 @@ object GithubApkUpdater {
         return normalized
     }
 
-    /**
-     * Direct GitHub permalink that always resolves to the latest Release's `PokeScale.apk`.
-     */
     fun buildDirectLatestApkUrl(rawRepoInput: String): String {
         val slug = normalizeRepoSlug(rawRepoInput)
         if (slug.isEmpty()) return ""
@@ -169,7 +164,7 @@ object GithubApkUpdater {
             val code = conn.responseCode
             if (code == 404) {
                 return@withContext Result.failure(
-                    IllegalStateException("No public GitHub Release found for $repoSlug — use Direct Download or Releases ↗ if private.")
+                    IllegalStateException("No public GitHub Release found for $repoSlug — use Direct Download or Releases if private.")
                 )
             }
             if (code !in 200..299) {

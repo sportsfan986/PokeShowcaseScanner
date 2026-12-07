@@ -45,8 +45,14 @@ export const DEFAULT_NAMING_CONFIG: NamingConfig = {
 };
 
 export const XXL_SYMBOL_PRESETS = ['X', '⇑', '⇈', '▲', 'XXL'] as const;
-export const XXS_SYMBOL_PRESETS = ['x', '⇓', '⇊', '▼', 's', 'xxs'] as const;
-export const PERFECT_IV_SYMBOL_PRESETS = ['4*', '💯', '100', '★', '✪'] as const;
+export const XXS_SYMBOL_PRESETS = ['x', '⇓', '⇊', '▽', '▾', 's', 'xxs'] as const;
+export const PERFECT_IV_SYMBOL_PRESETS = ['4*', '¹⁰⁰', '100', '★', '✪'] as const;
+
+export function sanitizePerfectIvSymbol(symbol: string | undefined): string {
+  if (symbol === undefined) return '4*';
+  const migrated = symbol.replace(/💯/gu, '¹⁰⁰');
+  return sliceCodePoints(migrated, 4);
+}
 
 export const WHITE_CIRCLED_IVS = [
   '⓪',
@@ -121,10 +127,7 @@ export function formatIvSuffix(
   const def = clampIv(ivDefense);
   const hp = clampIv(ivHp);
 
-  const perfectSymbol =
-    options?.perfectIvSymbol !== undefined
-      ? sliceCodePoints(options.perfectIvSymbol, 4)
-      : '4*';
+  const perfectSymbol = sanitizePerfectIvSymbol(options?.perfectIvSymbol);
   if (atk === 15 && def === 15 && hp === 15 && perfectSymbol.length > 0) {
     return perfectSymbol;
   }

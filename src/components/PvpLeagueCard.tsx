@@ -486,7 +486,7 @@ export function PvpLeagueCard({
               : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
           }`}
         >
-          🌑 Shd
+          Shd
         </button>
 
         <button
@@ -510,7 +510,7 @@ export function PvpLeagueCard({
               : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
           }`}
         >
-          ✨ Pur
+          Pur
         </button>
 
         <button
@@ -528,7 +528,7 @@ export function PvpLeagueCard({
               : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
           }`}
         >
-          🍀 Lck
+          Lck
         </button>
       </div>
 
@@ -692,7 +692,7 @@ export function PvpLeagueCard({
                 : 'text-slate-600'
             }`}
           >
-            {isMasterEligible ? 'IVs · 👑 ML' : 'IVs'}
+            {isMasterEligible ? 'IVs · ML' : 'IVs'}
           </span>
 
           {/* Top Option: IVs Only (highlights with 👑 ML and logs Master League when ivTotal >= 42) */}
@@ -874,7 +874,7 @@ export function PvpLeagueCard({
                   isOverlay ? 'text-amber-300' : 'text-amber-800'
                 }`}
               >
-                👑 ML Lv50 {masterPreview.targetSpecies.name}: CP {masterPreview.rankEntry.targetCp} (#
+                ML Lv50 {masterPreview.targetSpecies.name}: CP {masterPreview.rankEntry.targetCp} (#
                 {masterPreview.rankEntry.rank} · {masterPreview.rankEntry.statProductPct.toFixed(1)}%)
               </span>
             )}

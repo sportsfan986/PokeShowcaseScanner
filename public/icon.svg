@@ -1,16 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" rx="112" fill="#0f172a" />
-  <!-- Top blue showcase arc -->
-  <path d="M120 244a136 136 0 0 1 272 0H316a60 60 0 0 0-120 0H120Z" fill="#2563eb" />
-  <!-- Bottom crisp white measurement arc -->
-  <path d="M392 268a136 136 0 0 1-272 0h76a60 60 0 0 0 120 0h76Z" fill="#f8fafc" />
-  <!-- Center XXL gold calibration node -->
-  <circle cx="256" cy="256" r="34" fill="#f59e0b" />
-  <!-- Precision ruler ticks along bottom -->
-  <rect x="148" y="420" width="216" height="12" rx="6" fill="#334155" />
-  <rect x="168" y="402" width="10" height="30" rx="5" fill="#60a5fa" />
-  <rect x="210" y="408" width="10" height="24" rx="5" fill="#94a3b8" />
-  <rect x="251" y="396" width="10" height="36" rx="5" fill="#f59e0b" />
-  <rect x="292" y="408" width="10" height="24" rx="5" fill="#94a3b8" />
-  <rect x="334" y="402" width="10" height="30" rx="5" fill="#60a5fa" />
+  <!-- Base & ruler calibration ticks -->
+  <rect x="148" y="408" width="216" height="22" rx="11" fill="#334155" />
+  <rect x="176" y="392" width="10" height="20" rx="5" fill="#64748b" />
+  <rect x="251" y="386" width="10" height="26" rx="5" fill="#f59e0b" />
+  <rect x="326" y="392" width="10" height="20" rx="5" fill="#38bdf8" />
+  <!-- Central fulcrum pillar -->
+  <rect x="242" y="156" width="28" height="254" rx="8" fill="#94a3b8" />
+  <!-- Fulcrum apex -->
+  <polygon points="256,104 290,160 222,160" fill="#38bdf8" />
+  <!-- Tilted precision balance beam -->
+  <polygon points="104,196 406,146 410,170 108,220" fill="#f59e0b" />
+  <circle cx="256" cy="183" r="18" fill="#f8fafc" />
+  <!-- Left XXL lowered scale pan -->
+  <line x1="126" y1="214" x2="92" y2="306" stroke="#64748b" stroke-width="10" stroke-linecap="round" />
+  <line x1="126" y1="214" x2="160" y2="306" stroke="#64748b" stroke-width="10" stroke-linecap="round" />
+  <path d="M72 306h108a54 40 0 0 1-108 0Z" fill="#f59e0b" />
+  <!-- Right XXS raised scale pan -->
+  <line x1="386" y1="170" x2="352" y2="256" stroke="#64748b" stroke-width="10" stroke-linecap="round" />
+  <line x1="386" y1="170" x2="420" y2="256" stroke="#64748b" stroke-width="10" stroke-linecap="round" />
+  <path d="M332 256h108a54 40 0 0 1-108 0Z" fill="#38bdf8" />
 </svg>

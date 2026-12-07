@@ -655,7 +655,7 @@ class PokeScaleOverlayService : Service() {
                         if (record != null) {
                             PvpCandidateStore.upsert(this, record)
                             GoogleDrivePvpSync.scheduleSync(this)
-                            logFeedbackBadge = "Logged 👑 ML #${record.rank} ✓"
+                            logFeedbackBadge = "Logged ML #${record.rank} ✓"
                         }
                     }
                 }
@@ -918,7 +918,7 @@ class PokeScaleOverlayService : Service() {
             }
         }
         val shadowBtn = TextView(this).apply {
-            text = "🌑 Shd"
+            text = "Shadow ✦"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(7), dp(4), dp(7), dp(4))
@@ -934,7 +934,7 @@ class PokeScaleOverlayService : Service() {
             }
         }
         val purifiedBtn = TextView(this).apply {
-            text = "✨ Pur"
+            text = "Purified ✦"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(7), dp(4), dp(7), dp(4))
@@ -950,7 +950,7 @@ class PokeScaleOverlayService : Service() {
             }
         }
         val luckyBtn = TextView(this).apply {
-            text = "🍀 Lck"
+            text = "Lucky ✦"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(7), dp(4), dp(7), dp(4))
@@ -1177,13 +1177,13 @@ class PokeScaleOverlayService : Service() {
         btnToggleXxlCombo?.text = "XXL+PvP: ${if (includeXxlComboInPvp) "ON" else "OFF"}"
         styleFlagChip(btnToggleXxlCombo, includeXxlComboInPvp, "#CCD97706", "#EEFBBF24")
 
-        btnToggleShadow?.text = "🌑 Shd${if (isShadow) " ✓" else ""}"
+        btnToggleShadow?.text = "Shadow ✦${if (isShadow) " ✓" else ""}"
         styleFlagChip(btnToggleShadow, isShadow, "#B36D28D9", "#CCA78BFA")
 
-        btnTogglePurified?.text = "✨ Pur${if (isPurified) " ✓" else ""}"
+        btnTogglePurified?.text = "Purified ✦${if (isPurified) " ✓" else ""}"
         styleFlagChip(btnTogglePurified, isPurified, "#B30284C7", "#CC7DD3FC")
 
-        btnToggleLucky?.text = "🍀 Lck${if (isLucky) " ✓" else ""}"
+        btnToggleLucky?.text = "Lucky ✦${if (isLucky) " ✓" else ""}"
         styleFlagChip(btnToggleLucky, isLucky, "#B3D97706", "#EEFBBF24")
 
         // Column Headers: Great | Ultra | IVs
@@ -1208,7 +1208,7 @@ class PokeScaleOverlayService : Service() {
         )
         ivCol.addView(
             buildHudOptionButton(
-                topLabel = if (isMasterEligible) "$ivPctInt% 👑 ML" else "IVs Only",
+                topLabel = if (isMasterEligible) "$ivPctInt% · ML" else "IVs Only",
                 subLabel = ivsOnlyString,
                 isSelected = selectedHudOption is SelectedHudOption.IvsOnly,
                 bgHex = if (isMasterEligible) "#9978350F" else "#991E293B",
@@ -1445,9 +1445,20 @@ class PokeScaleOverlayService : Service() {
         } else {
             "Est IVs"
         }
+        val statusTags = buildList {
+            if (effectiveLucky(scan)) add("Lucky")
+            if (effectiveShadow(scan)) add("Shadow")
+            else if (effectivePurified(scan)) add("Purified")
+        }
+        val statusPrefix = if (statusTags.isNotEmpty()) {
+            "${statusTags.joinToString(" · ")} · "
+        } else {
+            ""
+        }
         tvMeta?.text = String.format(
             Locale.US,
-            "%s (%s) · %.2fm · %.2fkg · %s",
+            "%s%s (%s) · %.2fm · %.2fkg · %s",
+            statusPrefix,
             scan.speciesName,
             scan.sizeClass,
             scan.heightM,

@@ -1,6 +1,6 @@
 import { editDistance, findSpeciesByName } from '../data/pokemonSpecies';
 import type { LocalScanResult, PokemonSpecies, SizeClass } from '../types/showcase';
-import { detectMovesFromOcrText } from './pvpRanking';
+import { CP_MULTIPLIERS, calculatePokemonCp, detectMovesFromOcrText } from './pvpRanking';
 import { inferSizeClassFromRatio } from './showcase';
 
 export type PokemonGender = 'male' | 'female' | 'unknown';
@@ -831,10 +831,10 @@ function extractCustomNicknameHints(lines: string[]): string[] {
     if (/\b(?:CP|HP|WEIGHT|HEIGHT|STARDUST|CANDY|POWER|EVOLVE|SHOWCASE)\b/i.test(line)) {
       continue;
     }
-    const withoutCircledOrEmoji = line
-      .replace(/💯/gu, '')
+    const withoutCircledOrSuperscript = line
+      .replace(/¹⁰⁰/gu, '')
       .replace(/[\u2460-\u246E\u24EA-\u24EF\u24FF\u2776-\u277F]{1,3}$/u, '');
-    const preCompact = withoutCircledOrEmoji.replace(/[^A-Za-z0-9*★✪⇑⇈▲⇓⇊▼▾]/g, '');
+    const preCompact = withoutCircledOrSuperscript.replace(/[^A-Za-z0-9*★✪⇑⇈▲⇓⇊▽▾]/g, '');
     if (preCompact.length < 4 || preCompact.length > 16) continue;
     // Strip leading Showcase prefix like "X1055", "⇑1077", or "⇓085" and trailing "4*" / "100" / 3-char hex IVs like "327" / "9EC"
     const stripped = preCompact
@@ -1004,6 +1004,217 @@ function rankBestCandidateInCandyFamily(
   return bestSpecies;
 }
 
+interface PowerUpBracket {
+  minLevel: number;
+  maxLevel: number;
+  baseDust: number;
+  baseCandy: number;
+}
+
+/**
+ * Standard Pokémon GO Power-Up (Stardust, Candy/Candy XL) brackets across Levels 1.0–49.5.
+ * - Normal:   (baseDust, baseCandy) or Lucky (baseDust / 2, baseCandy)
+ * - Shadow:   1.2x Stardust & 1.2x Candy (Unity IEEE-754 float32 CeilToInt(base * 1.2f), e.g. 800 -> 961, 1 -> 2)
+ * - Purified: 0.9x Stardust & 0.9x Candy (or Lucky Purified 0.45x Stardust & 0.9x Candy)
+ */
+const POWER_UP_BRACKETS: readonly PowerUpBracket[] = [
+  { minLevel: 1.0, maxLevel: 2.5, baseDust: 200, baseCandy: 1 },
+  { minLevel: 3.0, maxLevel: 4.5, baseDust: 400, baseCandy: 1 },
+  { minLevel: 5.0, maxLevel: 6.5, baseDust: 600, baseCandy: 1 },
+  { minLevel: 7.0, maxLevel: 8.5, baseDust: 800, baseCandy: 1 },
+  { minLevel: 9.0, maxLevel: 10.5, baseDust: 1000, baseCandy: 1 },
+  { minLevel: 11.0, maxLevel: 12.5, baseDust: 1300, baseCandy: 2 },
+  { minLevel: 13.0, maxLevel: 14.5, baseDust: 1600, baseCandy: 2 },
+  { minLevel: 15.0, maxLevel: 16.5, baseDust: 1900, baseCandy: 2 },
+  { minLevel: 17.0, maxLevel: 18.5, baseDust: 2200, baseCandy: 2 },
+  { minLevel: 19.0, maxLevel: 20.5, baseDust: 2500, baseCandy: 2 },
+  { minLevel: 21.0, maxLevel: 22.5, baseDust: 3000, baseCandy: 3 },
+  { minLevel: 23.0, maxLevel: 24.5, baseDust: 3500, baseCandy: 3 },
+  { minLevel: 25.0, maxLevel: 25.5, baseDust: 4000, baseCandy: 3 },
+  { minLevel: 26.0, maxLevel: 26.5, baseDust: 4000, baseCandy: 4 },
+  { minLevel: 27.0, maxLevel: 28.5, baseDust: 4500, baseCandy: 4 },
+  { minLevel: 29.0, maxLevel: 30.5, baseDust: 5000, baseCandy: 4 },
+  { minLevel: 31.0, maxLevel: 32.5, baseDust: 6000, baseCandy: 6 },
+  { minLevel: 33.0, maxLevel: 34.5, baseDust: 7000, baseCandy: 8 },
+  { minLevel: 35.0, maxLevel: 36.5, baseDust: 8000, baseCandy: 10 },
+  { minLevel: 37.0, maxLevel: 38.5, baseDust: 9000, baseCandy: 12 },
+  { minLevel: 39.0, maxLevel: 39.5, baseDust: 10000, baseCandy: 15 },
+  { minLevel: 40.0, maxLevel: 41.5, baseDust: 10000, baseCandy: 10 },
+  { minLevel: 42.0, maxLevel: 43.5, baseDust: 11000, baseCandy: 10 },
+  { minLevel: 44.0, maxLevel: 45.5, baseDust: 12000, baseCandy: 12 },
+  { minLevel: 46.0, maxLevel: 47.5, baseDust: 13000, baseCandy: 15 },
+  { minLevel: 48.0, maxLevel: 48.5, baseDust: 14000, baseCandy: 17 },
+  { minLevel: 49.0, maxLevel: 49.5, baseDust: 15000, baseCandy: 20 },
+];
+
+function isCpPlausibleForBracket(
+  bracket: PowerUpBracket,
+  cp?: number,
+  species?: PokemonSpecies
+): boolean {
+  if (
+    !cp ||
+    cp < 10 ||
+    !species ||
+    !(species.baseAttack && species.baseDefense && species.baseStamina)
+  ) {
+    return true;
+  }
+  const minIdx = Math.max(
+    0,
+    Math.min(CP_MULTIPLIERS.length - 1, Math.round((bracket.minLevel - 1) * 2))
+  );
+  const maxIdx = Math.max(
+    0,
+    Math.min(CP_MULTIPLIERS.length - 1, Math.round((bracket.maxLevel - 1) * 2))
+  );
+  const minCp = calculatePokemonCp(
+    species.baseAttack,
+    species.baseDefense,
+    species.baseStamina,
+    0,
+    0,
+    0,
+    CP_MULTIPLIERS[minIdx]
+  );
+  const maxCp = calculatePokemonCp(
+    species.baseAttack,
+    species.baseDefense,
+    species.baseStamina,
+    15,
+    15,
+    15,
+    CP_MULTIPLIERS[maxIdx]
+  );
+  // Allow ±2 CP margin for rounding / half-level edge cases
+  return cp >= minCp - 2 && cp <= maxCp + 2;
+}
+
+/**
+ * Classifies a Pokémon's Power-Up (stardust, candy) cost pair as `'shadow'`, `'purified'`, or `null`
+ * (Normal or ambiguous boundary). Handles Niantic's IEEE-754 single-precision float32 `1.2f` ceiling
+ * (e.g. `800 * 1.2f -> 961` Stardust and `2` Candy for Level 7.0–8.5 Shadow Pokémon).
+ */
+export function classifyPowerUpStardustCandy(
+  stardust: number,
+  candy: number,
+  options?: { isLucky?: boolean; cp?: number; species?: PokemonSpecies }
+): 'shadow' | 'purified' | null {
+  if (!Number.isInteger(stardust) || !Number.isInteger(candy) || stardust < 80 || candy < 1 || candy > 30) {
+    return null;
+  }
+  const isLucky = Boolean(options?.isLucky);
+  const cp = options?.cp;
+  const species = options?.species;
+  const f32Shadow = Math.fround(1.2);
+  const f32Purified = Math.fround(0.9);
+
+  let matchesNormal = false;
+  let matchesShadow = false;
+  let matchesPurified = false;
+
+  for (const b of POWER_UP_BRACKETS) {
+    if (!isCpPlausibleForBracket(b, cp, species)) continue;
+
+    // 1. Normal & Lucky Normal
+    const normalDust = b.baseDust;
+    const luckyNormalDust = Math.round(b.baseDust * 0.5);
+    if (candy === b.baseCandy) {
+      if (!isLucky && stardust === normalDust) matchesNormal = true;
+      if (stardust === luckyNormalDust) matchesNormal = true;
+    }
+
+    // 2. Shadow (Shadow Pokémon cannot be traded, so they are never Lucky)
+    if (!isLucky) {
+      const shDustExact = Math.round(b.baseDust * 1.2);
+      const shDustCeilF32 = Math.ceil(b.baseDust * f32Shadow);
+      const shCandyExact = Math.ceil(b.baseCandy * 1.2 - 1e-9);
+      const shCandyCeilF32 = Math.ceil(b.baseCandy * f32Shadow);
+      const dustOk = stardust >= Math.min(shDustExact, shDustCeilF32) && stardust <= Math.max(shDustExact, shDustCeilF32);
+      const candyOk = candy >= Math.min(shCandyExact, shCandyCeilF32) && candy <= Math.max(shCandyExact, shCandyCeilF32);
+      if (dustOk && candyOk) {
+        matchesShadow = true;
+      }
+    }
+
+    // 3. Purified & Lucky Purified (0.9x and 0.45x)
+    const purDustExact = Math.round(b.baseDust * 0.9);
+    const purDustFloorF32 = Math.floor(b.baseDust * f32Purified);
+    const purDustCeilF32 = Math.ceil(b.baseDust * f32Purified);
+    const luckyPurDustMin = Math.floor(b.baseDust * 0.45) - 1;
+    const luckyPurDustMax = Math.ceil(b.baseDust * 0.45) + 1;
+
+    const purCandyMin = Math.max(1, Math.floor(b.baseCandy * 0.9));
+    const purCandyMax = Math.max(1, Math.ceil(b.baseCandy * f32Purified));
+    if (candy >= purCandyMin && candy <= purCandyMax) {
+      const nonLuckyPurDustOk =
+        !isLucky &&
+        stardust >= Math.min(purDustExact, purDustFloorF32) - 1 &&
+        stardust <= Math.max(purDustExact, purDustCeilF32) + 1;
+      const luckyPurDustOk = stardust >= luckyPurDustMin && stardust <= luckyPurDustMax;
+      if (nonLuckyPurDustOk || (isLucky && luckyPurDustOk)) {
+        matchesPurified = true;
+      }
+    }
+  }
+
+  if (matchesShadow && !matchesNormal && !matchesPurified) return 'shadow';
+  if (matchesPurified && !matchesNormal && !matchesShadow) return 'purified';
+  return null;
+}
+
+/**
+ * Extracts the (stardust, candy) cost pair printed directly to the right of Pokémon GO's
+ * green `POWER UP` pill button (e.g. `POWER UP  961  2` or `POWER UP  1,980  2`).
+ */
+export function extractPowerUpCostFromText(
+  rawText: string
+): { stardust: number; candy: number } | null {
+  const powerUpRe =
+    /\bPOWER\s+UP\b[^\d\n]{0,16}(\d{1,2},\d{3}|\d{2,5})[^\d\n]{1,16}(\d{1,2})\b/gi;
+  for (const match of rawText.matchAll(powerUpRe)) {
+    const stardust = Number(match[1].replace(/,/g, ''));
+    const candy = Number(match[2]);
+    if (stardust >= 80 && stardust <= 20000 && candy >= 1 && candy <= 30) {
+      return { stardust, candy };
+    }
+  }
+  const multilineRe =
+    /\bPOWER\s+UP\b\s*\n\s*(\d{1,2},\d{3}|\d{2,5})(?:[^\d\n]{1,16}|\s*\n\s*)(\d{1,2})\b/i;
+  const multi = multilineRe.exec(rawText);
+  if (multi) {
+    const stardust = Number(multi[1].replace(/,/g, ''));
+    const candy = Number(multi[2]);
+    if (stardust >= 80 && stardust <= 20000 && candy >= 1 && candy <= 30) {
+      return { stardust, candy };
+    }
+  }
+  return null;
+}
+
+/**
+ * Strips lines rendered by PokeScale's own Android Floating HUD if the user uploaded a screenshot
+ * captured while the floating overlay was visible on screen.
+ */
+function stripPokeScaleHudLines(text: string): string {
+  return text
+    .split('\n')
+    .filter((rawLine) => {
+      const line = rawLine.trim();
+      if (!line) return false;
+      if (/^PokeScale\s*[·•-]/i.test(line)) return false;
+      if (/\bCopy\s+Active\s+Nickname\b/i.test(line)) return false;
+      if (/\d+\.\d{2}\s*m\s*[·•]\s*\d+\.\d{2}\s*kg\s*[·•]\s*(?:IVs|Est\s+IVs)/i.test(line)) {
+        return false;
+      }
+      if (/^(?:Shadow|Purified|Lucky)\s*✦$/i.test(line)) return false;
+      if (/^Stats\s*[▾▴▼▲]$/i.test(line)) return false;
+      if (/^[GU]#\d{1,4}\s+/i.test(line)) return false;
+      return true;
+    })
+    .join('\n');
+}
+
 /**
  * Pure OCR text parser that extracts Pokémon species, CP, height (m), weight (kg),
  * and size badge (XXL, XL, XS, XXS) from raw Tesseract OCR output.
@@ -1014,7 +1225,8 @@ export function parsePokemonScreenshotText(
   barsResult?: AppraisalBarScanResult,
   detectedGender: PokemonGender = 'unknown'
 ): LocalScanResult {
-  const normalized = rawText.replace(/[|]/g, 'I').replace(/\r/g, '\n');
+  const hudCleaned = stripPokeScaleHudLines(rawText.replace(/\r/g, '\n'));
+  const normalized = hudCleaned.replace(/[|]/g, 'I');
   const lines = normalized
     .split('\n')
     .map((l) => l.trim())
@@ -1396,21 +1608,49 @@ export function parsePokemonScreenshotText(
 
   const moveDetection = detectMovesFromOcrText(normalized, matchedSpecies);
 
-  // Detect Shadow, Purified, and Lucky flags (Shadow vs Purified strictly mutually exclusive)
+  const isLucky =
+    /\bLUCKY\s+POK[EÉ]MON\b/i.test(normalized) || /^\s*LUCKY\s*$/im.test(upperCardSlice);
+
+  // Detect Shadow and Purified flags (strictly mutually exclusive):
+  // 1. Seeing the pink "PURIFY" button (not "PURIFIED") or "FRUSTRATION" ALWAYS triggers Shadow immediately.
+  // 2. Seeing "PURIFIED", "RETURN", or a 10%-discounted Purified evolve cost triggers Purified.
+  // 3. Power-Up Candy-to-Stardust ratio (e.g. "POWER UP 961 2" -> Shadow, "POWER UP 720 1" -> Purified)
+  //    catches both Shadow and Purified even when PURIFY/moves are scrolled off screen!
+  const hasPurifyButton = /\bP\s*U\s*R\s*[I1l]\s*F\s*[YV]\b/i.test(normalized);
+  const hasFrustrationMove =
+    moveDetection.detectedMoveNames.some((m) => m.toLowerCase() === 'frustration') ||
+    /\bFRUSTRATION\b/i.test(normalized);
   const hasPurifiedMoveOrBadge =
+    moveDetection.detectedMoveNames.some((m) => m.toLowerCase() === 'return') ||
     /\bRETURN\b/i.test(normalized) ||
-    /\bPURIFIED\b/i.test(normalized) ||
+    /\bPUR[I1l]F[I1l]ED\b/i.test(normalized) ||
     (evoSignal.evolveCandyCost !== null &&
       matchedSpecies?.evolveCandyCostPurified != null &&
       matchedSpecies.evolveCandyCostPurified !== matchedSpecies.evolveCandyCost &&
       evoSignal.evolveCandyCost === matchedSpecies.evolveCandyCostPurified) ||
     (evoSignal.evolveCandyCost !== null &&
       [10, 22, 45, 90, 180, 360].includes(evoSignal.evolveCandyCost));
-  const hasShadowMoveOrButton =
-    /\bFRUSTRATION\b/i.test(normalized) || /\bPURIFY\b/i.test(normalized);
-  const isPurified = hasPurifiedMoveOrBadge;
-  const isShadow = !isPurified && hasShadowMoveOrButton;
-  const isLucky = /\bLUCKY\s+POK[EÉ]MON\b/i.test(normalized) || /^\s*LUCKY\s*$/im.test(upperCardSlice);
+
+  const powerUpCost = extractPowerUpCostFromText(normalized);
+  const powerUpRatioClass = powerUpCost
+    ? classifyPowerUpStardustCandy(powerUpCost.stardust, powerUpCost.candy, {
+        isLucky,
+        cp,
+        species: matchedSpecies,
+      })
+    : null;
+
+  let isShadow = false;
+  let isPurified = false;
+  if (!isLucky && (hasPurifyButton || hasFrustrationMove)) {
+    isShadow = true;
+  } else if (hasPurifiedMoveOrBadge) {
+    isPurified = true;
+  } else if (powerUpRatioClass === 'shadow') {
+    isShadow = true;
+  } else if (powerUpRatioClass === 'purified') {
+    isPurified = true;
+  }
 
   return {
     speciesName: matchedSpecies?.name ?? '',
