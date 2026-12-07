@@ -2197,7 +2197,9 @@ class MainActivity : AppCompatActivity() {
             ivDefense = def,
             ivHp = hp,
             includeHexIvs = true,
-            ivsOnly = true
+            ivsOnly = true,
+            dualMoved = manualDualMoveFlag,
+            legacyMove = manualLegacyFlag
         )
         val xlSizeNick = if (manualSizeClass == "XL") {
             ShowcaseEngine.formatShowcaseNickname(
@@ -3415,7 +3417,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.3.1"
+            val vName = pkgInfo.versionName ?: "1.3.2"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -3423,7 +3425,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.3.1" to 0L
+            "1.3.2" to 0L
         }
     }
 

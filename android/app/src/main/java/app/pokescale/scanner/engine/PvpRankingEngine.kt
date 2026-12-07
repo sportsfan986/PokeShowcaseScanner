@@ -190,10 +190,38 @@ object PvpRankingEngine {
         "quaquaval" to listOf("Hydro Cannon")
     )
 
-    private val commonMoveRegex = Regex(
-        "\\b(?:VINE\\s+WHIP|RAZOR\\s+LEAF|BULLET\\s+SEED|MAGICAL\\s+LEAF|FRENZY\\s+PLANT|SLUDGE\\s+BOMB|SLUDGE\\s+WAVE|PETAL\\s+BLIZZARD|SEED\\s+BOMB|POWER\\s+WHIP|LEAF\\s+BLADE|GRASS\\s+KNOT|ENERGY\\s+BALL|SOLAR\\s+BEAM|TRAILBLAZE|WING\\s+ATTACK|DRAGON\\s+BREATH|FIRE\\s+SPIN|EMBER|INCINERATE|BLAST\\s+BURN|DRAGON\\s+CLAW|FLAMETHROWER|OVERHEAT|FIRE\\s+BLAST|FLAME\\s+CHARGE|WATER\\s+GUN|WATERFALL|BUBBLE|MUD\\s+SHOT|MUD[- ]SLAP|HYDRO\\s+CANNON|HYDRO\\s+PUMP|SURF|SCALD|AQUA\\s+TAIL|AQUA\\s+JET|LIQUIDATION|MUDDY\\s+WATER|ICE\\s+BEAM|ICE\\s+PUNCH|ICY\\s+WIND|AVALANCHE|ICICLE\\s+SPEAR|POWDER\\s+SNOW|ICE\\s+SHARD|BLIZZARD|TRIPLE\\s+AXEL|COUNTER|KARATE\\s+CHOP|DOUBLE\\s+KICK|FORCE\\s+PALM|CROSS\\s+CHOP|DYNAMIC\\s+PUNCH|CLOSE\\s+COMBAT|SUPERPOWER|AURA\\s+SPHERE|BRICK\\s+BREAK|SACRED\\s+SWORD|RAGE\\s+FIST|SHADOW\\s+CLAW|SHADOW\\s+BALL|SHADOW\\s+PUNCH|SHADOW\\s+BONE|SHADOW\\s+FORCE|HEX|LICK|ASTONISH|POLTERGEIST|OMINOUS\\s+WIND|NIGHT\\s+SHADE|SNARL|BITE|SUCKER\\s+PUNCH|FEINT\\s+ATTACK|FOUL\\s+PLAY|CRUNCH|DARK\\s+PULSE|NIGHT\\s+SLASH|BRUTAL\\s+SWING|PAYBACK|OBSTRUCT|THROAT\\s+CHOP|POISON\\s+JAB|POISON\\s+STING|POISON\\s+FANG|ACID|ACID\\s+SPRAY|GUNK\\s+SHOT|CROSS\\s+POISON|EARTHQUAKE|EARTH\\s+POWER|DRILL\\s+RUN|BULLDOZE|SCORCHING\\s+SANDS|HIGH\\s+HORSEPOWER|SAND\\s+TOMB|PRECIPICE\\s+BLADES|ROCK\\s+THROW|SMACK\\s+DOWN|ROLLOUT|ROCK\\s+SLIDE|STONE\\s+EDGE|ROCK\\s+BLAST|ROCK\\s+WRECKER|POWER\\s+GEM|METEOR\\s+BEAM|ANCIENT\\s+POWER|METAL\\s+CLAW|BULLET\\s+PUNCH|STEEL\\s+WING|IRON\\s+TAIL|IRON\\s+HEAD|METEOR\\s+MASH|FLASH\\s+CANNON|HEAVY\\s+SLAM|GYRO\\s+BALL|MAGNET\\s+BOMB|MIRROR\\s+SHOT|THUNDER\\s+SHOCK|VOLT\\s+SWITCH|SPARK|CHARGE\\s+BEAM|WILD\\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\\s+CANNON|THUNDER\\s+PUNCH|CONFUSION|PSYCHO\\s+CUT|EXTRASENSORY|ZEN\\s+HEADBUTT|PSYCHIC|PSYSHOCK|PSYBEAM|FUTURE\\s+SIGHT|PSYSTRIKE|SYNCHRONOISE|PSYCHIC\\s+FANGS|CHARM|FAIRY\\s+WIND|PLAY\\s+ROUGH|MOONBLAST|DAZZLING\\s+GLEAM|DISARMING\\s+VOICE|DRAGON\\s+TAIL|OUTRAGE|DRACO\\s+METEOR|BREAKING\\s+SWIPE|DRAGON\\s+PULSE|TACKLE|QUICK\\s+ATTACK|SCRATCH|POUND|LOCK[- ]ON|BODY\\s+SLAM|HYPER\\s+BEAM|HYPER\\s+FANG|RETURN|FRUSTRATION|LAST\\s+RESORT|TRI\\s+ATTACK|SWIFT|WEATHER\\s+BALL|BUG\\s+BITE|FURY\\s+CUTTER|X[- ]SCISSOR|MEGAHORN|LUNGE|AIR\\s+SLASH|GUST|PECK|SKY\\s+ATTACK|BRAVE\\s+BIRD|HURRICANE|DRILL\\s+PECK|AERIAL\\s+ACE|ACROBATICS|FLY|WATER\\s+SHURIKEN|MYSTICAL\\s+FIRE|BLAZE\\s+KICK|DRAIN\\s+PUNCH)\\b",
+    private val fastMoveRegex = Regex(
+        "\\b(?:INCINERATE|EXTRASENSORY|STEEL\\s+WING|HIDDEN\\s+POWER|MAGICAL\\s+LEAF|VINE\\s+WHIP|RAZOR\\s+LEAF|BULLET\\s+SEED|LEAFAGE|WING\\s+ATTACK|DRAGON\\s+BREATH|FIRE\\s+SPIN|FIRE\\s+FANG|EMBER|WATER\\s+GUN|WATERFALL|BUBBLE(?!\\s+BEAM)|WATER\\s+SHURIKEN|MUD\\s+SHOT|MUD[- ]SLAP|SAND\\s+ATTACK|POWDER\\s+SNOW|ICE\\s+SHARD|FROST\\s+BREATH|ICE\\s+FANG|COUNTER|KARATE\\s+CHOP|DOUBLE\\s+KICK|FORCE\\s+PALM|LOW\\s+KICK|ROCK\\s+SMASH|SHADOW\\s+CLAW|HEX|LICK|ASTONISH|SNARL|BITE|SUCKER\\s+PUNCH|FEINT\\s+ATTACK|POISON\\s+JAB|POISON\\s+STING|ACID(?!\\s+SPRAY)|ROCK\\s+THROW|SMACK\\s+DOWN|ROLLOUT|METAL\\s+CLAW|BULLET\\s+PUNCH|IRON\\s+TAIL|METAL\\s+SOUND|THUNDER\\s+SHOCK|VOLT\\s+SWITCH|SPARK|CHARGE\\s+BEAM|THUNDER\\s+FANG|CONFUSION|PSYCHO\\s+CUT|ZEN\\s+HEADBUTT|PSYWAVE|CHARM|FAIRY\\s+WIND|GEOMANCY|DRAGON\\s+TAIL|TACKLE|QUICK\\s+ATTACK|SCRATCH|POUND|LOCK[- ]ON|TAKE\\s+DOWN|YAWN|PRESENT|BUG\\s+BITE|FURY\\s+CUTTER|INFESTATION|STRUGGLE\\s+BUG|AIR\\s+SLASH|GUST|PECK)\\b",
         RegexOption.IGNORE_CASE
     )
+
+    private val chargedMoveRegex = Regex(
+        "\\b(?:BRAVE\\s+BIRD|SACRED\\s+FIRE|EARTHQUAKE|FIRE\\s+BLAST|SOLAR\\s+BEAM|FRENZY\\s+PLANT|SLUDGE\\s+BOMB|SLUDGE\\s+WAVE|SLUDGE(?!\\s+(?:BOMB|WAVE))|PETAL\\s+BLIZZARD|SEED\\s+BOMB|POWER\\s+WHIP|LEAF\\s+BLADE|LEAF\\s+STORM|GRASS\\s+KNOT|ENERGY\\s+BALL|TRAILBLAZE|FLOWER\\s+TRICK|SEED\\s+FLARE|BLAST\\s+BURN|FLAMETHROWER|OVERHEAT|FLAME\\s+CHARGE|FLAME\\s+WHEEL|HEAT\\s+WAVE|MYSTICAL\\s+FIRE|BLAZE\\s+KICK|FUSION\\s+FLARE|MAGMA\\s+STORM|TORCH\\s+SONG|V[- ]CREATE|HYDRO\\s+CANNON|HYDRO\\s+PUMP|SURF|SCALD|AQUA\\s+TAIL|AQUA\\s+JET|LIQUIDATION|MUDDY\\s+WATER|ORIGIN\\s+PULSE|WATER\\s+PULSE|BUBBLE\\s+BEAM|RAZOR\\s+SHELL|CRABHAMMER|OCTAZOOKA|BRINE|CHILLING\\s+WATER|ICE\\s+BEAM|ICE\\s+PUNCH|ICY\\s+WIND|AVALANCHE|ICICLE\\s+SPEAR|BLIZZARD|TRIPLE\\s+AXEL|GLACIATE|AURORA\\s+BEAM|FREEZE[- ]DRY|FREEZE\\s+SHOCK|ICE\\s+BURN|CROSS\\s+CHOP|DYNAMIC\\s+PUNCH|CLOSE\\s+COMBAT|SUPERPOWER|AURA\\s+SPHERE|BRICK\\s+BREAK|SACRED\\s+SWORD|DRAIN\\s+PUNCH|POWER[- ]UP\\s+PUNCH|FOCUS\\s+BLAST|LOW\\s+SWEEP|HIGH\\s+JUMP\\s+KICK|SUBMISSION|FLYING\\s+PRESS|RAGE\\s+FANG|RAGE\\s+FIST|SHADOW\\s+BALL|SHADOW\\s+PUNCH|SHADOW\\s+BONE|SHADOW\\s+FORCE|SHADOW\\s+SNEAK|POLTERGEIST|OMINOUS\\s+WIND|NIGHT\\s+SHADE|MOONGEIST\\s+BEAM|SPIRIT\\s+SHACKLE|FOUL\\s+PLAY|CRUNCH|DARK\\s+PULSE|NIGHT\\s+SLASH|BRUTAL\\s+SWING|PAYBACK|OBSTRUCT|THROAT\\s+CHOP|DARKEST\\s+LARIAT|POISON\\s+FANG|ACID\\s+SPRAY|GUNK\\s+SHOT|CROSS\\s+POISON|VENOSHOCK|EARTH\\s+POWER|DRILL\\s+RUN|BULLDOZE|SCORCHING\\s+SANDS|HIGH\\s+HORSEPOWER|SAND\\s+TOMB|PRECIPICE\\s+BLADES|MUD\\s+BOMB|BONE\\s+CLUB|DIG|SANDSEAR\\s+STORM|ROCK\\s+SLIDE|STONE\\s+EDGE|ROCK\\s+BLAST|ROCK\\s+WRECKER|POWER\\s+GEM|METEOR\\s+BEAM|ANCIENT\\s+POWER|ROCK\\s+TOMB|IRON\\s+HEAD|METEOR\\s+MASH|FLASH\\s+CANNON|HEAVY\\s+SLAM|GYRO\\s+BALL|MAGNET\\s+BOMB|MIRROR\\s+SHOT|DOOM\\s+DESIRE|DOUBLE\\s+IRON\\s+BASH|SUNSTEEL\\s+STRIKE|BEHEMOTH\\s+BLADE|BEHEMOTH\\s+BASH|GIGATON\\s+HAMMER|WILD\\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\\s+CANNON|THUNDER\\s+PUNCH|FUSION\\s+BOLT|THUNDER\\s+CAGE|THUNDER(?!\\s+(?:SHOCK|PUNCH|FANG|CAGE))|AURA\\s+WHEEL|WILDBOLT\\s+STORM|PARABOLIC\\s+CHARGE|PSYCHIC\\s+FANGS|PSYCHIC(?!\\s+FANGS)|PSYSHOCK|PSYBEAM|FUTURE\\s+SIGHT|PSYSTRIKE|SYNCHRONOISE|MIST\\s+BALL|LUSTER\\s+PURGE|PSYCHO\\s+BOOST|MIRROR\\s+COAT|PLAY\\s+ROUGH|MOONBLAST|DAZZLING\\s+GLEAM|DISARMING\\s+VOICE|DRAINING\\s+KISS|NATURE'?S\\s+MADNESS|SPRINGTIDE\\s+STORM|DRAGON\\s+CLAW|OUTRAGE|DRACO\\s+METEOR|BREAKING\\s+SWIPE|DRAGON\\s+PULSE|SPACIAL\\s+REND|ROAR\\s+OF\\s+TIME|CLANGING\\s+SCALES|DRAGON\\s+ENERGY|TWISTER|BODY\\s+SLAM|HYPER\\s+BEAM|HYPER\\s+FANG|RETURN|FRUSTRATION|LAST\\s+RESORT|TRI\\s+ATTACK|SWIFT|STOMP|HEADBUTT|GIGA\\s+IMPACT|WEATHER\\s+BALL|BOOMBURST|SKULL\\s+BASH|TECHNO\\s+BLAST|CRUSH\\s+GRIP|X[- ]SCISSOR|MEGAHORN|SIGNAL\\s+BEAM|BUG\\s+BUZZ|LUNGE|SKY\\s+ATTACK|HURRICANE|DRILL\\s+PECK|AERIAL\\s+ACE|ACROBATICS|FLY|OBLIVION\\s+WING|AEROBLAST|DRAGON\\s+ASCENT|AIR\\s+CUTTER|FEATHER\\s+DANCE|BLEAKWIND\\s+STORM)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val moveOcrGlitchRegex = Regex(
+        "\\b[l1|](ncinerate|ce\\s+(?:beam|shard|punch|fang|burn)|cy\\s+wind|cicle\\s+spear|ron\\s+(?:head|tail)|nfestation)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun normalizeMoveOcrGlitches(text: String): String =
+        moveOcrGlitchRegex.replace(text) { m -> "I${m.groupValues[1]}" }
+
+    fun inferDualMovedFromMoves(moves: List<String>): Boolean {
+        val uniqueLower = LinkedHashSet<String>()
+        val chargedLower = LinkedHashSet<String>()
+        for (raw in moves) {
+            val clean = raw.replace(Regex("\\s+"), " ").trim()
+            if (clean.isEmpty()) continue
+            val key = clean.lowercase(Locale.US)
+            uniqueLower.add(key)
+            if (chargedMoveRegex.containsMatchIn(clean) && !fastMoveRegex.containsMatchIn(clean)) {
+                chargedLower.add(key)
+            }
+        }
+        return uniqueLower.size >= 3 || chargedLower.size >= 2
+    }
 
     fun calculatePokemonCp(
         baseAttack: Int,
@@ -612,20 +640,70 @@ object PvpRankingEngine {
 
     fun detectMovesFromOcrText(
         rawText: String,
-        species: PokemonSpeciesEntry?
+        species: PokemonSpeciesEntry?,
+        ocrLines: List<OcrLineBox> = emptyList(),
+        frameHeight: Int = 0
     ): MoveDetectionResult {
         val normalized = rawText.replace("\r", "\n")
         val hasNewAttack = Regex("\\bNEW\\s+ATTACK\\b", RegexOption.IGNORE_CASE).containsMatchIn(normalized)
-        val hasMoveTabs = Regex("\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES)\\b", RegexOption.IGNORE_CASE)
+        val hasMoveTabs = Regex("\\b(?:GYMS\\s*(?:[&8+]\\s*)?RAIDS|TRAINER\\s*BATTLES)\\b", RegexOption.IGNORE_CASE)
             .containsMatchIn(normalized)
 
-        val zoneMatch = Regex("\\b(?:GYMS\\s*&\\s*RAIDS|TRAINER\\s*BATTLES|POWER\\s+UP)\\b", RegexOption.IGNORE_CASE)
-            .find(normalized)
-        val moveSlice = if (zoneMatch != null) normalized.substring(zoneMatch.range.first) else normalized
+        val anchorRegex = Regex(
+            "\\b(?:GYMS\\s*(?:[&8+]\\s*)?RAIDS|TRAINER\\s*BATTLES|POWER\\s+UP|NEW\\s+ATTACK)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val resourceRegex = Regex("\\b(?:CANDY(?:\\s*XL)?|STARDUST)\\b", RegexOption.IGNORE_CASE)
+
+        val rawMoveSlice = if (ocrLines.isNotEmpty()) {
+            val sortedLines = ocrLines.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
+            val anchorTop = sortedLines
+                .filter { anchorRegex.containsMatchIn(it.text) }
+                .minOfOrNull { it.top }
+            if (anchorTop != null) {
+                sortedLines
+                    .filter { it.bottom >= anchorTop - 16 }
+                    .joinToString("\n") { it.text }
+            } else {
+                val resourceBottom = sortedLines
+                    .filter { resourceRegex.containsMatchIn(it.text) }
+                    .maxOfOrNull { it.bottom }
+                if (resourceBottom != null) {
+                    sortedLines
+                        .filter { it.top >= resourceBottom - 8 }
+                        .joinToString("\n") { it.text }
+                } else {
+                    sortedLines.joinToString("\n") { it.text }
+                }
+            }
+        } else {
+            val primaryZoneMatch = Regex(
+                "\\b(?:GYMS\\s*(?:[&8+]\\s*)?RAIDS|POWER\\s+UP|NEW\\s+ATTACK)\\b",
+                RegexOption.IGNORE_CASE
+            ).find(normalized)
+            if (primaryZoneMatch != null) {
+                normalized.substring(primaryZoneMatch.range.first)
+            } else {
+                val trainerMatch = Regex("\\bTRAINER\\s*BATTLES\\b", RegexOption.IGNORE_CASE).find(normalized)
+                if (trainerMatch != null) {
+                    val resourceMatch = resourceRegex.find(normalized)
+                    if (resourceMatch != null && resourceMatch.range.first < trainerMatch.range.first) {
+                        normalized.substring(resourceMatch.range.last + 1)
+                    } else {
+                        normalized.substring(trainerMatch.range.first)
+                    }
+                } else {
+                    normalized
+                }
+            }
+        }
+
+        val moveSlice = normalizeMoveOcrGlitches(rawMoveSlice)
 
         val detectedDisplayMoves = LinkedHashSet<String>()
         val detectedLowerMoves = LinkedHashSet<String>()
-        fun recordDetectedMove(rawMove: String) {
+        val detectedChargedLower = LinkedHashSet<String>()
+        fun recordDetectedMove(rawMove: String, isCharged: Boolean) {
             val clean = rawMove.replace(Regex("\\s+"), " ").trim()
             if (clean.isEmpty()) return
             val key = clean.lowercase(Locale.US)
@@ -637,10 +715,16 @@ object PvpRankingEngine {
                 }
                 detectedDisplayMoves.add(formatted)
             }
+            if (isCharged) {
+                detectedChargedLower.add(key)
+            }
         }
 
-        for (m in commonMoveRegex.findAll(moveSlice)) {
-            recordDetectedMove(m.value)
+        for (m in fastMoveRegex.findAll(moveSlice)) {
+            recordDetectedMove(m.value, false)
+        }
+        for (m in chargedMoveRegex.findAll(moveSlice)) {
+            recordDetectedMove(m.value, true)
         }
 
         val baseKey = species?.baseSpeciesName?.lowercase(Locale.US).orEmpty()
@@ -654,14 +738,14 @@ object PvpRankingEngine {
             val pattern = Regex("\\b$escapedTokens\\b", RegexOption.IGNORE_CASE)
             if (pattern.containsMatchIn(moveSlice)) {
                 detectedLegacy.add(move)
-                recordDetectedMove(move)
+                recordDetectedMove(move, !fastMoveRegex.containsMatchIn(move))
             }
         }
 
-        val movesVisible = hasMoveTabs || hasNewAttack || detectedLowerMoves.size >= 2
+        val movesVisible = hasMoveTabs || hasNewAttack || detectedLowerMoves.size >= 2 || detectedChargedLower.size >= 2
         val hasSecondMove = when {
             hasNewAttack -> false
-            movesVisible && detectedLowerMoves.size >= 3 -> true
+            movesVisible && (detectedLowerMoves.size >= 3 || detectedChargedLower.size >= 2) -> true
             else -> null
         }
 

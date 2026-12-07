@@ -51,7 +51,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = autoVersionCode
-        versionName = "1.3.1"
+        versionName = "1.3.2"
         resValue("string", "default_github_repo", safeGithubRepo)
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }
@@ -158,6 +158,7 @@ dependencies {
     // Google Play flavor ONLY (keeps the GitHub release APK 100% free of ad & billing SDKs)
     "playImplementation"("com.google.android.gms:play-services-ads:23.3.0")
     "playImplementation"("com.android.billingclient:billing-ktx:7.0.0")
+    "playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")
 }
 
 // Automatically bundle /src/data/speciesSeed.json into Android assets when building from the hybrid repo

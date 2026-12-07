@@ -783,7 +783,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.3.1"'));
+  assert.ok(appGradle.includes('versionName = "1.3.2"'));
   assert.ok(appGradle.includes('compileSdk = 35'));
   assert.ok(appGradle.includes('targetSdk = 35'));
   assert.ok(appGradle.includes('create("github")'));
@@ -791,6 +791,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(appGradle.includes('"playImplementation"("com.google.android.gms:play-services-ads:23.3.0")'));
   assert.ok(appGradle.includes('"playImplementation"("com.android.billingclient:billing-ktx:7.0.0")'));
+  assert.ok(appGradle.includes('"playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
@@ -817,9 +818,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(overlayKt.includes('cycleFormOverride'));
   assert.ok(overlayKt.includes('newlyClosedIvBars'));
   assert.ok(overlayKt.includes('detectGenderIcon'));
-  // Floating overlay service NEVER renders AdMob views over Pokémon GO
+  // Floating overlay service NEVER renders AdMob views or UMP consent over Pokémon GO
   assert.ok(!overlayKt.includes('AdView'));
   assert.ok(!overlayKt.includes('MobileAds'));
+  assert.ok(!overlayKt.includes('UserMessagingPlatform'));
   assert.ok(mainActivityKt.includes('refreshManualFormOverrideChips'));
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('DistributionHooks.buildDistributionSettingsCard'));
@@ -839,8 +841,11 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(githubHooksKt.includes('GithubApkUpdater.buildDirectLatestApkUrl'));
   assert.ok(!githubHooksKt.includes('AdView'));
   assert.ok(!githubHooksKt.includes('BillingClient'));
+  assert.ok(!githubHooksKt.includes('UserMessagingPlatform'));
   assert.ok(playHooksKt.includes('BillingClient'));
   assert.ok(playHooksKt.includes('AdView'));
+  assert.ok(playHooksKt.includes('UserMessagingPlatform'));
+  assert.ok(playHooksKt.includes('showPrivacyOptionsForm'));
   assert.ok(playHooksKt.includes('https://play.google.com/redeem'));
   assert.ok(playHooksKt.includes('"remove_ads_pro"'));
   assert.ok(proUnlockStoreKt.includes('KEY_AD_FREE_UNLOCKED = "pro_ad_free_unlocked"'));
@@ -857,6 +862,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'includeHexIvs',
     'forceIncludeSize',
     'ivsOnly',
+    'dualMoved',
+    'legacyMove',
   ]);
   for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, githubUpdaterKt, githubHooksKt, playHooksKt]) {
     for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
@@ -885,7 +892,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.3.1'));
+  assert.ok(workflow.includes('v1.3.2'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-35'));
   assert.ok(workflow.includes('speciesSeed.json'));
@@ -4031,6 +4038,247 @@ test('Pokémon with >3 tags (4-tag Shadow Mewtwo CP 4679): masks Appraisal-medal
   assert.ok(showcaseKt.includes('summaryRestoresTrueWeightForPendingAppraisal'));
   assert.ok(overlayKt.includes(' · CP ${scan.cp}'));
 });
+
+test('Ho-Oh 2nd move + Legacy OCR detection (including lncinerate glitch, out-of-order TRAINER BATTLES, 2 charged moves, cross-frame merge) and IVs Only 2+ suffix formatting', async () => {
+  const hoOh = findSpeciesByName('Ho-Oh', POKEMON_SPECIES);
+  assert.ok(hoOh);
+
+  // 1. Standard Ho-Oh Summary with Incinerate + Brave Bird + Sacred Fire
+  const standardHoOh = detectMovesFromOcrText(
+    `CP 4340
+     Ho-Oh
+     131.67kg  FIRE / FLYING  3.18m
+     WEIGHT    HEIGHT
+     8,248,403 STARDUST  162 HO-OH CANDY
+     GYMS & RAIDS   TRAINER BATTLES
+     Incinerate 32+6
+     Brave Bird 130
+     Sacred Fire 120+24`,
+    hoOh
+  );
+  assert.equal(standardHoOh.movesSectionVisible, true);
+  assert.equal(standardHoOh.hasSecondMove, true);
+  assert.equal(standardHoOh.hasLegacyMove, true);
+  assert.ok(standardHoOh.detectedLegacyMoves.includes('Sacred Fire'));
+
+  // 2. ML Kit capital-I -> lowercase-l glitch ("lncinerate")
+  const glitchedIncinerate = detectMovesFromOcrText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     lncinerate 32+6
+     Brave Bird 130
+     Sacred Fire 120+24`,
+    hoOh
+  );
+  assert.equal(glitchedIncinerate.hasSecondMove, true);
+  assert.equal(glitchedIncinerate.hasLegacyMove, true);
+  assert.ok(glitchedIncinerate.detectedMoveNames.some((m) => m.toLowerCase() === 'incinerate'));
+
+  // 3. Out-of-order TRAINER BATTLES emitted after Incinerate & Brave Bird
+  const outOfOrderBlocks = detectMovesFromOcrText(
+    `162 HO-OH CANDY
+     Incinerate 32+6
+     Brave Bird 130
+     Sacred Fire 120+24
+     TRAINER BATTLES`,
+    hoOh
+  );
+  assert.equal(outOfOrderBlocks.movesSectionVisible, true);
+  assert.equal(outOfOrderBlocks.hasSecondMove, true);
+  assert.equal(outOfOrderBlocks.hasLegacyMove, true);
+
+  // 4. Fast move occluded / missed -> 2 distinct Charged Moves without NEW ATTACK still proves 2nd move
+  const twoChargedOnly = detectMovesFromOcrText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     Brave Bird 130
+     Sacred Fire 120+24`,
+    hoOh
+  );
+  assert.equal(twoChargedOnly.movesSectionVisible, true);
+  assert.equal(twoChargedOnly.hasSecondMove, true);
+  assert.equal(twoChargedOnly.hasLegacyMove, true);
+
+  // 5. Single-moved Ho-Oh with NEW ATTACK visible
+  const singleMovedHoOh = detectMovesFromOcrText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     Incinerate 32+6
+     Sacred Fire 120+24
+     NEW ATTACK 100,000 100`,
+    hoOh
+  );
+  assert.equal(singleMovedHoOh.movesSectionVisible, true);
+  assert.equal(singleMovedHoOh.hasSecondMove, false);
+  assert.equal(singleMovedHoOh.hasLegacyMove, true);
+
+  // 6. Cross-frame move merge in applyScannedFrameToLinker:
+  // Frame 1 (Summary) sees Incinerate + Brave Bird; Frame 2 (scrolled down) sees Sacred Fire -> merges to dualMoved: true
+  const initialInput: ScanInput = {
+    speciesName: 'Ho-Oh',
+    baseHeight: hoOh.baseHeight,
+    baseWeight: hoOh.baseWeight,
+    xxlMaxRatio: hoOh.xxlMaxRatio,
+    height: 3.18,
+    weight: 131.67,
+    sizeClass: 'Normal',
+    ivAttack: 15,
+    ivDefense: 14,
+    ivHp: 13,
+  };
+  const frame1 = parsePokemonScreenshotText(
+    `CP 4340
+     Ho-Oh
+     131.67kg  FIRE / FLYING  3.18m
+     WEIGHT    HEIGHT
+     162 HO-OH CANDY
+     GYMS & RAIDS   TRAINER BATTLES
+     Incinerate 32+6
+     Brave Bird 130`,
+    POKEMON_SPECIES
+  );
+  const frame2 = parsePokemonScreenshotText(
+    `CP 4340
+     162 HO-OH CANDY
+     GYMS & RAIDS   TRAINER BATTLES
+     Brave Bird 130
+     Sacred Fire 120+24`,
+    POKEMON_SPECIES
+  );
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    frame1,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    frame2,
+    POKEMON_SPECIES,
+    { now: 2000 }
+  );
+  assert.equal(step2.nextInput.dualMoved, true);
+  assert.equal(step2.nextInput.legacyMove, true);
+
+  // 7. formatShowcaseNickname with ivsOnly: true appends 2 / + while honoring 12-char limit
+  const hoOhIvs = { ivAttack: 15, ivDefense: 14, ivHp: 13 };
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, DEFAULT_NAMING_CONFIG, hoOhIvs, {
+      ivsOnly: true,
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'HoOhFED2+'
+  );
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, DEFAULT_NAMING_CONFIG, hoOhIvs, {
+      ivsOnly: true,
+      dualMoved: true,
+      legacyMove: false,
+    }).text,
+    'HoOhFED2'
+  );
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, DEFAULT_NAMING_CONFIG, hoOhIvs, {
+      ivsOnly: true,
+      dualMoved: false,
+      legacyMove: true,
+    }).text,
+    'HoOhFED+'
+  );
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, DEFAULT_NAMING_CONFIG, hoOhIvs, {
+      ivsOnly: true,
+      dualMoved: false,
+      legacyMove: false,
+    }).text,
+    'HoOhFED'
+  );
+
+  // Long species truncation under 12-char budget
+  assert.equal(
+    formatShowcaseNickname('Feraligatr', 'Normal', 0, DEFAULT_NAMING_CONFIG, { ivAttack: 15, ivDefense: 15, ivHp: 14 }, {
+      ivsOnly: true,
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'FeraligFFE2+'
+  );
+
+  // Perfect IVs (4*) + 2+
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, DEFAULT_NAMING_CONFIG, { ivAttack: 15, ivDefense: 15, ivHp: 15 }, {
+      ivsOnly: true,
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'HoOh4*2+'
+  );
+
+  // Circled IVs + 2+
+  const circledConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    ivFormat: 'circled',
+  };
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, circledConfig, hoOhIvs, {
+      ivsOnly: true,
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'HoOh⓯⑭⑬2+'
+  );
+
+  // Custom dualMoveSymbol / legacyMoveSymbol
+  const customMoveConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    pvpNaming: {
+      ...DEFAULT_NAMING_CONFIG.pvpNaming!,
+      dualMoveSymbol: '②',
+      legacyMoveSymbol: '†',
+    },
+  };
+  assert.equal(
+    formatShowcaseNickname('Ho-Oh', 'Normal', 0, customMoveConfig, hoOhIvs, {
+      ivsOnly: true,
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'HoOhFED②†'
+  );
+
+  // 8. Static Kotlin parity checks across PvpRankingEngine, ShowcaseEngine, PokeScaleOverlayService, and MainActivity
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const pvpEngineKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt'),
+    'utf8'
+  );
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+
+  assert.ok(pvpEngineKt.includes('fun inferDualMovedFromMoves'));
+  assert.ok(pvpEngineKt.includes('chargedMoveRegex'));
+  assert.ok(pvpEngineKt.includes('fastMoveRegex'));
+  assert.ok(showcaseKt.includes('ocrLines = cleanedOcrLines'));
+  assert.ok(showcaseKt.includes('dualMoved: Boolean = false'));
+  assert.ok(showcaseKt.includes('legacyMove: Boolean = false'));
+  assert.ok(overlayKt.includes('dualMoved = effectiveDualMoved(scan)'));
+  assert.ok(overlayKt.includes('legacyMove = effectiveLegacyMove(scan)'));
+  assert.ok(mainActivityKt.includes('dualMoved = manualDualMoveFlag'));
+  assert.ok(mainActivityKt.includes('legacyMove = manualLegacyFlag'));
+});
+
 
 
 

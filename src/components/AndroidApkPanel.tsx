@@ -411,7 +411,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.3.1');
+      const res = await checkGithubLatestRelease(normalized, '1.3.2');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -598,7 +598,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Google Play Edition &amp; Ad-Free GitHub APK (v1.3.1)
+                    03. Google Play Edition &amp; Ad-Free GitHub APK (v1.3.2)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -617,7 +617,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                     </li>
                     <li>
                       <strong>Cloud CI &amp; Local Android Studio:</strong> GitHub Actions builds
-                      both signed <code className="font-mono">v1.3.1</code> artifacts automatically,
+                      both signed <code className="font-mono">v1.3.2</code> artifacts automatically,
                       or run <code className="font-mono">./gradlew assembleGithubRelease bundlePlayRelease</code>{' '}
                       locally with JDK 17 + SDK 35.
                     </li>
@@ -712,7 +712,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.3.1`
+                        ? `Newer than v1.3.2`
                         : 'Matches latest Release'}
                     </span>
                   </div>

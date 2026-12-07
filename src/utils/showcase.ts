@@ -388,6 +388,10 @@ export interface NicknameFormatOptions {
   forceIncludeSize?: boolean;
   /** When true, strips all sizing symbol and showcase score segments even for XXL/XXS. */
   ivsOnly?: boolean;
+  /** Appends configured dual-move symbol (default "2") after IVs without an extra separator. */
+  dualMoved?: boolean;
+  /** Appends configured legacy/elite move symbol (default "+") after IVs/dual-move symbol. */
+  legacyMove?: boolean;
 }
 
 /**
@@ -535,6 +539,11 @@ export function formatShowcaseNickname(
     return raw.filter((seg) => seg.text.length > 0);
   };
 
+  const pvpCfg = { ...DEFAULT_PVP_NAMING_CONFIG, ...(config.pvpNaming ?? {}) };
+  const moveSuffix = `${options?.dualMoved ? (pvpCfg.dualMoveSymbol ?? '2') : ''}${
+    options?.legacyMove ? (pvpCfg.legacyMoveSymbol ?? '+') : ''
+  }`;
+
   const nonNameSegments = buildOrderedSegments('').length;
   const sepCodeLen = codePointLength(sep);
   const fullNameCodeLen = codePointLength(fullNormalizedName);
@@ -542,6 +551,7 @@ export function formatShowcaseNickname(
     codePointLength(symbolPart) +
     codePointLength(scorePart) +
     codePointLength(ivPart) +
+    codePointLength(moveSuffix) +
     (nonNameSegments > 1 ? sepCodeLen * (nonNameSegments - 1) : 0);
 
   const extraSepForName = nonNameSegments > 0 && fullNameCodeLen > 0 ? sepCodeLen : 0;
@@ -569,6 +579,15 @@ export function formatShowcaseNickname(
       }
     }
   });
+
+  if (moveSuffix.length > 0) {
+    for (const ch of moveSuffix) {
+      if (slots.length < maxLength) {
+        slots.push({ char: ch, kind: 'iv' });
+        text += ch;
+      }
+    }
+  }
 
   return {
     text,

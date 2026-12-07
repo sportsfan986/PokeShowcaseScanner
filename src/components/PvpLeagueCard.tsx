@@ -187,9 +187,9 @@ export function PvpLeagueCard({
         score.totalScore,
         namingConfig,
         ivPayload,
-        { ivsOnly: true }
+        { ivsOnly: true, dualMoved, legacyMove }
       ),
-    [input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload]
+    [input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload, dualMoved, legacyMove]
   );
 
   const xlSizeNick = useMemo(

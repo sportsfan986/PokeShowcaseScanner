@@ -548,7 +548,9 @@ object ShowcaseEngine {
         ivHp: Int = 10,
         includeHexIvs: Boolean = false,
         forceIncludeSize: Boolean = false,
-        ivsOnly: Boolean = false
+        ivsOnly: Boolean = false,
+        dualMoved: Boolean = false,
+        legacyMove: Boolean = false
     ): String {
         val maxLen = config.maxLength.coerceIn(4, 20)
         val includeSize = !ivsOnly && shouldPrependSizeInfo(sizeClass, forceIncludeSize)
@@ -577,6 +579,8 @@ object ShowcaseEngine {
         } else {
             ""
         }
+        val moveSuffix = (if (dualMoved) config.pvpDualMoveSymbol else "") +
+            (if (legacyMove) config.pvpLegacyMoveSymbol else "")
         val normalizedName = normalizeSpeciesForNickname(speciesName, config.lettersOnly, config.nameCase)
 
         fun ordered(namePart: String): List<String> {
@@ -591,12 +595,13 @@ object ShowcaseEngine {
         val nonNameSegs = ordered("")
         val sepCpLen = codePointCountOf(sep)
         val fixedLen = nonNameSegs.sumOf { codePointCountOf(it) } +
+            codePointCountOf(moveSuffix) +
             if (nonNameSegs.size > 1) sepCpLen * (nonNameSegs.size - 1) else 0
         val extraSep = if (nonNameSegs.isNotEmpty() && normalizedName.isNotEmpty()) sepCpLen else 0
         val availableForName = max(0, maxLen - fixedLen - extraSep)
         val nameSlice = takeCodePoints(normalizedName, availableForName)
 
-        return takeCodePoints(ordered(nameSlice).joinToString(sep), maxLen)
+        return takeCodePoints(ordered(nameSlice).joinToString(sep) + moveSuffix, maxLen)
     }
 
     private fun normalizeSpeciesForNickname(
@@ -1092,7 +1097,12 @@ object ShowcaseEngine {
 
         val parsedCp = Regex("\\bCP\\s*([0-9]{1,2},[0-9]{3}|[0-9]{2,5})\\b", RegexOption.IGNORE_CASE)
             .find(unitNormalized)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-        val moveDetection = PvpRankingEngine.detectMovesFromOcrText(unitNormalized, matched)
+        val moveDetection = PvpRankingEngine.detectMovesFromOcrText(
+            rawText = unitNormalized,
+            species = matched,
+            ocrLines = cleanedOcrLines,
+            frameHeight = frameHeight
+        )
         val evoSignal = extractEvolutionSignal(
             text = unitNormalized,
             ocrLines = cleanedOcrLines,
@@ -2236,12 +2246,16 @@ class TwoStepScanLinker {
                 val mergedPurified = !parsed.isShadow && (active.isPurified || parsed.isPurified)
                 val mergedShadow = !mergedPurified && (active.isShadow || parsed.isShadow)
                 val mergedLucky = active.isLucky || parsed.isLucky
-                val mergedDualMoved = active.dualMoved || (parsed.dualMoved == true)
-                val mergedLegacyMove = active.legacyMove || parsed.legacyMove
                 val mergedMoves = LinkedHashSet<String>().apply {
                     addAll(active.detectedMoves)
                     addAll(parsed.detectedMoves)
                 }.toList()
+                val mergedDualMoved = if (parsed.dualMoved == false || pendingSummary?.dualMoved == false) {
+                    false
+                } else {
+                    active.dualMoved || (parsed.dualMoved == true) || PvpRankingEngine.inferDualMovedFromMoves(mergedMoves)
+                }
+                val mergedLegacyMove = active.legacyMove || parsed.legacyMove
                 val updated = active.copy(
                     cp = active.cp ?: parsed.cp,
                     isShadow = mergedShadow,
@@ -2274,12 +2288,16 @@ class TwoStepScanLinker {
                 val mergedPurified = !parsed.isShadow && (existing.isPurified || parsed.isPurified)
                 val mergedShadow = !mergedPurified && (existing.isShadow || parsed.isShadow)
                 val mergedLucky = existing.isLucky || parsed.isLucky
-                val mergedDualMoved = existing.dualMoved || (parsed.dualMoved == true)
-                val mergedLegacyMove = existing.legacyMove || parsed.legacyMove
                 val mergedMoves = LinkedHashSet<String>().apply {
                     addAll(existing.detectedMoves)
                     addAll(parsed.detectedMoves)
                 }.toList()
+                val mergedDualMoved = if (parsed.dualMoved == false) {
+                    false
+                } else {
+                    existing.dualMoved || (parsed.dualMoved == true) || PvpRankingEngine.inferDualMovedFromMoves(mergedMoves)
+                }
+                val mergedLegacyMove = existing.legacyMove || parsed.legacyMove
                 val refreshedNick = ShowcaseEngine.formatShowcaseNickname(
                     speciesName = existing.speciesName,
                     sizeClass = existing.sizeClass,
@@ -2534,19 +2552,19 @@ class TwoStepScanLinker {
             includeHexIvs = ivLinked
         )
 
+        val resolvedMoves = LinkedHashSet<String>().apply {
+            addAll(summary.detectedMoves)
+            appraisal?.detectedMoves?.let { addAll(it) }
+        }.toList()
         val resolvedDualMoved = when {
-            summary.dualMoved != null -> summary.dualMoved
-            appraisal?.dualMoved != null -> appraisal.dualMoved
-            else -> false
+            summary.dualMoved == false || appraisal?.dualMoved == false -> false
+            summary.dualMoved == true || appraisal?.dualMoved == true -> true
+            else -> PvpRankingEngine.inferDualMovedFromMoves(resolvedMoves)
         }
         val resolvedLegacyMove = summary.legacyMove || (appraisal?.legacyMove == true)
         val resolvedPurified = summary.isPurified || (appraisal?.isPurified == true)
         val resolvedShadow = !resolvedPurified && (summary.isShadow || (appraisal?.isShadow == true))
         val resolvedLucky = summary.isLucky || (appraisal?.isLucky == true)
-        val resolvedMoves = LinkedHashSet<String>().apply {
-            addAll(summary.detectedMoves)
-            appraisal?.detectedMoves?.let { addAll(it) }
-        }.toList()
 
         return ActivePokemonScan(
             speciesName = speciesName,

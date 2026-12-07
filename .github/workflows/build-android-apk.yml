@@ -67,7 +67,7 @@ jobs:
           # Monotonic UTC 10-second timestamp guarantees newVersionCode > oldVersionCode across releases
           export POKE_VERSION_CODE=$(( $(date +%s) / 10 ))
           echo "POKE_VERSION_CODE=${POKE_VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "Building PokeScale v1.3.1 (${POKE_GITHUB_REPO}) with monotonic versionCode=${POKE_VERSION_CODE}"
+          echo "Building PokeScale v1.3.2 (${POKE_GITHUB_REPO}) with monotonic versionCode=${POKE_VERSION_CODE}"
 
           gradle assembleGithubRelease bundlePlayRelease --no-daemon --stacktrace
 
@@ -76,13 +76,13 @@ jobs:
             GITHUB_APK_PATH=$(find app/build/outputs/apk/github/release -name "*.apk" -type f | head -n 1)
           fi
           cp "$GITHUB_APK_PATH" ../PokeScale.apk
-          cp "$GITHUB_APK_PATH" "../PokeScale-v1.3.1-b${POKE_VERSION_CODE}.apk"
+          cp "$GITHUB_APK_PATH" "../PokeScale-v1.3.2-b${POKE_VERSION_CODE}.apk"
 
           PLAY_AAB_PATH="app/build/outputs/bundle/playRelease/app-play-release.aab"
           if [ ! -f "$PLAY_AAB_PATH" ]; then
             PLAY_AAB_PATH=$(find app/build/outputs/bundle -name "*play*release*.aab" -type f | head -n 1)
           fi
-          cp "$PLAY_AAB_PATH" "../PokeScale-PlayStore-v1.3.1-b${POKE_VERSION_CODE}.aab"
+          cp "$PLAY_AAB_PATH" "../PokeScale-PlayStore-v1.3.2-b${POKE_VERSION_CODE}.aab"
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
@@ -91,7 +91,7 @@ jobs:
               "$APKSIGNER_BIN" verify --print-certs ../PokeScale.apk
             fi
           fi
-          ls -lh ../PokeScale.apk "../PokeScale-v1.3.1-b${POKE_VERSION_CODE}.apk" "../PokeScale-PlayStore-v1.3.1-b${POKE_VERSION_CODE}.aab"
+          ls -lh ../PokeScale.apk "../PokeScale-v1.3.2-b${POKE_VERSION_CODE}.apk" "../PokeScale-PlayStore-v1.3.2-b${POKE_VERSION_CODE}.aab"
 
       - name: Upload Ad-Free GitHub APK to Actions Artifacts
         uses: actions/upload-artifact@v4
@@ -99,7 +99,7 @@ jobs:
           name: PokeScale-GitHub-AdFree-APK
           path: |
             PokeScale.apk
-            PokeScale-v1.3.1-b*.apk
+            PokeScale-v1.3.2-b*.apk
           if-no-files-found: error
 
       - name: Upload Google Play Store AAB Bundle to Actions Artifacts
@@ -107,19 +107,19 @@ jobs:
         with:
           name: PokeScale-PlayStore-AAB
           path: |
-            PokeScale-PlayStore-v1.3.1-b*.aab
+            PokeScale-PlayStore-v1.3.2-b*.aab
           if-no-files-found: error
 
       - name: Publish Ad-Free PokeScale.apk to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          RELEASE_TAG="v1.3.1-b${POKE_VERSION_CODE}"
-          VERSIONED_APK="PokeScale-v1.3.1-b${POKE_VERSION_CODE}.apk"
+          RELEASE_TAG="v1.3.2-b${POKE_VERSION_CODE}"
+          VERSIONED_APK="PokeScale-v1.3.2-b${POKE_VERSION_CODE}.apk"
           gh release create "${RELEASE_TAG}" PokeScale.apk "${VERSIONED_APK}" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --latest \
-            --title "PokeScale v1.3.1 (Build #${POKE_VERSION_CODE}) — Shadow/Purified Power-Up Ratio OCR, Superscript ¹⁰⁰, XXS Triangles & Play Store Edition" \
-            --notes "Ad-Free GitHub Release APK v1.3.1 (versionCode ${POKE_VERSION_CODE}, Android API 35): Replaces invalid 100-emoji with valid superscript ¹⁰⁰; adds unshaded (▽) & small (▾) XXS downward triangles; detects Shadow & Purified Pokémon via PURIFY button + Power-Up Candy-to-Stardust ratios (including post-Appraisal scroll merging and main HUD indicator); adds original precision balance-scale app icon, clean 4-tab layout with Settings tab, and companion SilphScope PvP export link. Signed Google Play .aab bundle (with AdMob + one-time Remove Ads Billing unlock) is available in Actions Artifacts as PokeScale-PlayStore-AAB." || \
+            --title "PokeScale v1.3.2 (Build #${POKE_VERSION_CODE}) — Ho-Oh 2nd-Move OCR Fix, IVs Only 2+ Suffixes & Play UMP Consent" \
+            --notes "Ad-Free GitHub Release APK v1.3.2 (versionCode ${POKE_VERSION_CODE}, Android API 35): Fixes 2nd charged-move OCR detection on Ho-Oh and dual-moved Pokémon (spatial ML Kit OCR line sorting, I/l glitch normalization, 2-charged-move detection, and cross-frame move merging); includes 2 (dual move) and + (legacy move) symbols on IVs Only / Master League nicknames; adds Google UMP GDPR consent gate for the Play Store flavor. Signed Google Play .aab bundle (with AdMob + one-time Remove Ads Billing unlock) is available in Actions Artifacts as PokeScale-PlayStore-AAB." || \
             echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-GitHub-AdFree-APK from Artifacts."

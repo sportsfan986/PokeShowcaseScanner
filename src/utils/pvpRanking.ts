@@ -203,11 +203,65 @@ export const SPECIES_LEGACY_MOVES: Readonly<Record<string, readonly string[]>> =
 };
 
 /**
- * Common Pokémon GO Fast & Charged move names used to count distinct visible moves on screen
+ * Disjoint Pokémon GO Fast & Charged move regexes used to count distinct visible moves on screen
  * when auto-detecting whether a Pokémon is dual-moved (`2`) without a `NEW ATTACK` button.
+ * Longer multi-word names are ordered before shorter prefixes with negative lookaheads where needed.
  */
-const COMMON_CHARGED_AND_FAST_MOVE_PATTERN =
-  /\b(?:VINE\s+WHIP|RAZOR\s+LEAF|BULLET\s+SEED|MAGICAL\s+LEAF|LEAFAGE|FRENZY\s+PLANT|SLUDGE\s+BOMB|SLUDGE\s+WAVE|PETAL\s+BLIZZARD|SEED\s+BOMB|POWER\s+WHIP|LEAF\s+BLADE|GRASS\s+KNOT|ENERGY\s+BALL|SOLAR\s+BEAM|TRAILBLAZE|WING\s+ATTACK|DRAGON\s+BREATH|FIRE\s+SPIN|EMBER|INCINERATE|BLAST\s+BURN|DRAGON\s+CLAW|FLAMETHROWER|OVERHEAT|FIRE\s+BLAST|FLAME\s+CHARGE|WATER\s+GUN|WATERFALL|BUBBLE|MUD\s+SHOT|MUD[- ]SLAP|HYDRO\s+CANNON|HYDRO\s+PUMP|SURF|SCALD|AQUA\s+TAIL|AQUA\s+JET|LIQUIDATION|MUDDY\s+WATER|ICE\s+BEAM|ICE\s+PUNCH|ICY\s+WIND|AVALANCHE|ICICLE\s+SPEAR|POWDER\s+SNOW|ICE\s+SHARD|BLIZZARD|TRIPLE\s+AXEL|COUNTER|KARATE\s+CHOP|DOUBLE\s+KICK|FORCE\s+PALM|CROSS\s+CHOP|DYNAMIC\s+PUNCH|CLOSE\s+COMBAT|SUPERPOWER|AURA\s+SPHERE|BRICK\s+BREAK|SACRED\s+SWORD|RAGE\s+FANG|RAGE\s+FIST|SHADOW\s+CLAW|SHADOW\s+BALL|SHADOW\s+PUNCH|SHADOW\s+BONE|SHADOW\s+FORCE|HEX|LICK|ASTONISH|POLTERGEIST|OMINOUS\s+WIND|NIGHT\s+SHADE|SNARL|BITE|SUCKER\s+PUNCH|FEINT\s+ATTACK|FOUL\s+PLAY|CRUNCH|DARK\s+PULSE|NIGHT\s+SLASH|BRUTAL\s+SWING|PAYBACK|OBSTRUCT|THROAT\s+CHOP|POISON\s+JAB|POISON\s+STING|POISON\s+FANG|ACID|ACID\s+SPRAY|GUNK\s+SHOT|CROSS\s+POISON|EARTHQUAKE|EARTH\s+POWER|DRILL\s+RUN|BULLDOZE|SCORCHING\s+SANDS|HIGH\s+HORSEPOWER|SAND\s+TOMB|PRECIPICE\s+BLADES|ROCK\s+THROW|SMACK\s+DOWN|ROLLOUT|ROCK\s+SLIDE|STONE\s+EDGE|ROCK\s+BLAST|ROCK\s+WRECKER|POWER\s+GEM|METEOR\s+BEAM|ANCIENT\s+POWER|METAL\s+CLAW|BULLET\s+PUNCH|STEEL\s+WING|IRON\s+TAIL|IRON\s+HEAD|METEOR\s+MASH|FLASH\s+CANNON|HEAVY\s+SLAM|GYRO\s+BALL|MAGNET\s+BOMB|MIRROR\s+SHOT|DOOM\s+DESIRE|THUNDER\s+SHOCK|VOLT\s+SWITCH|SPARK|CHARGE\s+BEAM|WILD\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\s+CANNON|THUNDER\s+PUNCH|FUSION\s+BOLT|CONFUSION|PSYCHO\s+CUT|EXTRASENSORY|ZEN\s+HEADBUTT|PSYCHIC|PSYSHOCK|PSYBEAM|FUTURE\s+SIGHT|PSYSTRIKE|SYNCHRONOISE|PSYCHIC\s+FANGS|CHARM|FAIRY\s+WIND|GEOMANCY|PLAY\s+ROUGH|MOONBLAST|DAZZLING\s+GLEAM|DISARMING\s+VOICE|DRAGON\s+TAIL|OUTRAGE|DRACO\s+METEOR|BREAKING\s+SWIPE|DRAGON\s+PULSE|SPACIAL\s+REND|ROAR\s+OF\s+TIME|TACKLE|QUICK\s+ATTACK|SCRATCH|POUND|LOCK[- ]ON|BODY\s+SLAM|HYPER\s+BEAM|HYPER\s+FANG|RETURN|FRUSTRATION|LAST\s+RESORT|TRI\s+ATTACK|SWIFT|STOMP|HEADBUTT|GIGA\s+IMPACT|WEATHER\s+BALL|BUG\s+BITE|FURY\s+CUTTER|INFESTATION|STRUGGLE\s+BUG|X[- ]SCISSOR|MEGAHORN|SIGNAL\s+BEAM|BUG\s+BUZZ|LUNGE|AIR\s+SLASH|GUST|PECK|SKY\s+ATTACK|BRAVE\s+BIRD|HURRICANE|DRILL\s+PECK|AERIAL\s+ACE|ACROBATICS|FLY|OBLIVION\s+WING|ORIGIN\s+PULSE|FUSION\s+FLARE|SACRED\s+FIRE|AEROBLAST|GLACIATE|MAGMA\s+STORM|WATER\s+SHURIKEN|MYSTICAL\s+FIRE|BLAZE\s+KICK|DRAIN\s+PUNCH|BOOMBURST)\b/gi;
+const FAST_MOVE_PATTERN =
+  /\b(?:INCINERATE|EXTRASENSORY|STEEL\s+WING|HIDDEN\s+POWER|MAGICAL\s+LEAF|VINE\s+WHIP|RAZOR\s+LEAF|BULLET\s+SEED|LEAFAGE|WING\s+ATTACK|DRAGON\s+BREATH|FIRE\s+SPIN|FIRE\s+FANG|EMBER|WATER\s+GUN|WATERFALL|BUBBLE(?!\s+BEAM)|WATER\s+SHURIKEN|MUD\s+SHOT|MUD[- ]SLAP|SAND\s+ATTACK|POWDER\s+SNOW|ICE\s+SHARD|FROST\s+BREATH|ICE\s+FANG|COUNTER|KARATE\s+CHOP|DOUBLE\s+KICK|FORCE\s+PALM|LOW\s+KICK|ROCK\s+SMASH|SHADOW\s+CLAW|HEX|LICK|ASTONISH|SNARL|BITE|SUCKER\s+PUNCH|FEINT\s+ATTACK|POISON\s+JAB|POISON\s+STING|ACID(?!\s+SPRAY)|ROCK\s+THROW|SMACK\s+DOWN|ROLLOUT|METAL\s+CLAW|BULLET\s+PUNCH|IRON\s+TAIL|METAL\s+SOUND|THUNDER\s+SHOCK|VOLT\s+SWITCH|SPARK|CHARGE\s+BEAM|THUNDER\s+FANG|CONFUSION|PSYCHO\s+CUT|ZEN\s+HEADBUTT|PSYWAVE|CHARM|FAIRY\s+WIND|GEOMANCY|DRAGON\s+TAIL|TACKLE|QUICK\s+ATTACK|SCRATCH|POUND|LOCK[- ]ON|TAKE\s+DOWN|YAWN|PRESENT|BUG\s+BITE|FURY\s+CUTTER|INFESTATION|STRUGGLE\s+BUG|AIR\s+SLASH|GUST|PECK)\b/gi;
+
+const CHARGED_MOVE_PATTERN =
+  /\b(?:BRAVE\s+BIRD|SACRED\s+FIRE|EARTHQUAKE|FIRE\s+BLAST|SOLAR\s+BEAM|FRENZY\s+PLANT|SLUDGE\s+BOMB|SLUDGE\s+WAVE|SLUDGE(?!\s+(?:BOMB|WAVE))|PETAL\s+BLIZZARD|SEED\s+BOMB|POWER\s+WHIP|LEAF\s+BLADE|LEAF\s+STORM|GRASS\s+KNOT|ENERGY\s+BALL|TRAILBLAZE|FLOWER\s+TRICK|SEED\s+FLARE|BLAST\s+BURN|FLAMETHROWER|OVERHEAT|FLAME\s+CHARGE|FLAME\s+WHEEL|HEAT\s+WAVE|MYSTICAL\s+FIRE|BLAZE\s+KICK|FUSION\s+FLARE|MAGMA\s+STORM|TORCH\s+SONG|V[- ]CREATE|HYDRO\s+CANNON|HYDRO\s+PUMP|SURF|SCALD|AQUA\s+TAIL|AQUA\s+JET|LIQUIDATION|MUDDY\s+WATER|ORIGIN\s+PULSE|WATER\s+PULSE|BUBBLE\s+BEAM|RAZOR\s+SHELL|CRABHAMMER|OCTAZOOKA|BRINE|CHILLING\s+WATER|ICE\s+BEAM|ICE\s+PUNCH|ICY\s+WIND|AVALANCHE|ICICLE\s+SPEAR|BLIZZARD|TRIPLE\s+AXEL|GLACIATE|AURORA\s+BEAM|FREEZE[- ]DRY|FREEZE\s+SHOCK|ICE\s+BURN|CROSS\s+CHOP|DYNAMIC\s+PUNCH|CLOSE\s+COMBAT|SUPERPOWER|AURA\s+SPHERE|BRICK\s+BREAK|SACRED\s+SWORD|DRAIN\s+PUNCH|POWER[- ]UP\s+PUNCH|FOCUS\s+BLAST|LOW\s+SWEEP|HIGH\s+JUMP\s+KICK|SUBMISSION|FLYING\s+PRESS|RAGE\s+FANG|RAGE\s+FIST|SHADOW\s+BALL|SHADOW\s+PUNCH|SHADOW\s+BONE|SHADOW\s+FORCE|SHADOW\s+SNEAK|POLTERGEIST|OMINOUS\s+WIND|NIGHT\s+SHADE|MOONGEIST\s+BEAM|SPIRIT\s+SHACKLE|FOUL\s+PLAY|CRUNCH|DARK\s+PULSE|NIGHT\s+SLASH|BRUTAL\s+SWING|PAYBACK|OBSTRUCT|THROAT\s+CHOP|DARKEST\s+LARIAT|POISON\s+FANG|ACID\s+SPRAY|GUNK\s+SHOT|CROSS\s+POISON|VENOSHOCK|EARTH\s+POWER|DRILL\s+RUN|BULLDOZE|SCORCHING\s+SANDS|HIGH\s+HORSEPOWER|SAND\s+TOMB|PRECIPICE\s+BLADES|MUD\s+BOMB|BONE\s+CLUB|DIG|SANDSEAR\s+STORM|ROCK\s+SLIDE|STONE\s+EDGE|ROCK\s+BLAST|ROCK\s+WRECKER|POWER\s+GEM|METEOR\s+BEAM|ANCIENT\s+POWER|ROCK\s+TOMB|IRON\s+HEAD|METEOR\s+MASH|FLASH\s+CANNON|HEAVY\s+SLAM|GYRO\s+BALL|MAGNET\s+BOMB|MIRROR\s+SHOT|DOOM\s+DESIRE|DOUBLE\s+IRON\s+BASH|SUNSTEEL\s+STRIKE|BEHEMOTH\s+BLADE|BEHEMOTH\s+BASH|GIGATON\s+HAMMER|WILD\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\s+CANNON|THUNDER\s+PUNCH|FUSION\s+BOLT|THUNDER\s+CAGE|THUNDER(?!\s+(?:SHOCK|PUNCH|FANG|CAGE))|AURA\s+WHEEL|WILDBOLT\s+STORM|PARABOLIC\s+CHARGE|PSYCHIC\s+FANGS|PSYCHIC(?!\s+FANGS)|PSYSHOCK|PSYBEAM|FUTURE\s+SIGHT|PSYSTRIKE|SYNCHRONOISE|MIST\s+BALL|LUSTER\s+PURGE|PSYCHO\s+BOOST|MIRROR\s+COAT|PLAY\s+ROUGH|MOONBLAST|DAZZLING\s+GLEAM|DISARMING\s+VOICE|DRAINING\s+KISS|NATURE'?S\s+MADNESS|SPRINGTIDE\s+STORM|DRAGON\s+CLAW|OUTRAGE|DRACO\s+METEOR|BREAKING\s+SWIPE|DRAGON\s+PULSE|SPACIAL\s+REND|ROAR\s+OF\s+TIME|CLANGING\s+SCALES|DRAGON\s+ENERGY|TWISTER|BODY\s+SLAM|HYPER\s+BEAM|HYPER\s+FANG|RETURN|FRUSTRATION|LAST\s+RESORT|TRI\s+ATTACK|SWIFT|STOMP|HEADBUTT|GIGA\s+IMPACT|WEATHER\s+BALL|BOOMBURST|SKULL\s+BASH|TECHNO\s+BLAST|CRUSH\s+GRIP|X[- ]SCISSOR|MEGAHORN|SIGNAL\s+BEAM|BUG\s+BUZZ|LUNGE|SKY\s+ATTACK|HURRICANE|DRILL\s+PECK|AERIAL\s+ACE|ACROBATICS|FLY|OBLIVION\s+WING|AEROBLAST|DRAGON\s+ASCENT|AIR\s+CUTTER|FEATHER\s+DANCE|BLEAKWIND\s+STORM)\b/gi;
+
+function normalizeMoveOcrGlitches(text: string): string {
+  return text.replace(
+    /\b[l1|](ncinerate|ce\s+(?:beam|shard|punch|fang|burn)|cy\s+wind|cicle\s+spear|ron\s+(?:head|tail)|nfestation)\b/gi,
+    (_m, stem: string) => `I${stem}`
+  );
+}
+
+function formatMoveDisplayName(rawMove: string): string {
+  return rawMove
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .map((word) =>
+      word
+        .split('-')
+        .map((seg) => (seg ? seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase() : seg))
+        .join('-')
+    )
+    .join(' ');
+}
+
+function isFastMoveName(moveName: string): boolean {
+  FAST_MOVE_PATTERN.lastIndex = 0;
+  return FAST_MOVE_PATTERN.test(moveName);
+}
+
+function isChargedMoveName(moveName: string): boolean {
+  CHARGED_MOVE_PATTERN.lastIndex = 0;
+  return CHARGED_MOVE_PATTERN.test(moveName);
+}
+
+/**
+ * Determines whether a combined list of distinct move names proves the Pokémon has a 2nd Charged Move
+ * (3+ total moves OR 2+ distinct Charged Moves).
+ */
+export function inferDualMovedFromMoves(moves: readonly string[]): boolean {
+  const uniqueLower = new Set<string>();
+  const chargedLower = new Set<string>();
+  for (const raw of moves) {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    uniqueLower.add(key);
+    if (isChargedMoveName(clean) && !isFastMoveName(clean)) {
+      chargedLower.add(key);
+    }
+  }
+  return uniqueLower.size >= 3 || chargedLower.size >= 2;
+}
 
 /**
  * Computes exact Pokémon GO CP for given base stats, IVs, and CPM.
@@ -747,7 +801,7 @@ export function formatPvpNickname(params: {
 /**
  * Auto-detects Dual-Move (`2`) and Legacy/Elite Move (`+`) flags from Pokémon GO Summary OCR text.
  * - `NEW ATTACK` visible -> `hasSecondMove = false` (confirmed single-moved)
- * - No `NEW ATTACK` + moves section visible + 3+ distinct move names -> `hasSecondMove = true`
+ * - No `NEW ATTACK` + moves section visible + (3+ distinct moves OR 2+ distinct charged moves) -> `hasSecondMove = true`
  * - Any move name matching `species.eliteMoves` or `SPECIES_LEGACY_MOVES` -> `hasLegacyMove = true`
  */
 export function detectMovesFromOcrText(
@@ -756,16 +810,49 @@ export function detectMovesFromOcrText(
 ): MoveDetectionResult {
   const normalized = rawText.replace(/\r/g, '\n');
   const hasNewAttack = /\bNEW\s+ATTACK\b/i.test(normalized);
-  const hasMoveTabs = /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i.test(normalized);
+  const hasMoveTabs = /\b(?:GYMS\s*(?:[&8+]\s*)?RAIDS|TRAINER\s*BATTLES)\b/i.test(normalized);
 
-  // Slice from POWER UP / GYMS & RAIDS downward when present to avoid matching species/tag words
-  const moveZoneMatch = /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES|POWER\s+UP)\b/i.exec(normalized);
-  const moveSlice = moveZoneMatch ? normalized.slice(moveZoneMatch.index) : normalized;
+  // Slice from POWER UP / GYMS & RAIDS / NEW ATTACK downward when present to avoid matching species/tag words.
+  // If only TRAINER BATTLES appears (e.g. out-of-order right-column block), anchor from CANDY/STARDUST when earlier
+  // so moves emitted before TRAINER BATTLES are preserved.
+  const primaryZoneMatch = /\b(?:GYMS\s*(?:[&8+]\s*)?RAIDS|POWER\s+UP|NEW\s+ATTACK)\b/i.exec(normalized);
+  let moveSlice = normalized;
+  if (primaryZoneMatch) {
+    moveSlice = normalized.slice(primaryZoneMatch.index);
+  } else {
+    const trainerMatch = /\bTRAINER\s*BATTLES\b/i.exec(normalized);
+    if (trainerMatch) {
+      const resourceMatch = /\b(?:CANDY(?:\s+XL)?|STARDUST)\b/i.exec(normalized);
+      if (resourceMatch && resourceMatch.index < trainerMatch.index) {
+        moveSlice = normalized.slice(resourceMatch.index + resourceMatch[0].length);
+      } else {
+        moveSlice = normalized.slice(trainerMatch.index);
+      }
+    }
+  }
 
-  const detectedMovesSet = new Set<string>();
-  for (const m of moveSlice.matchAll(COMMON_CHARGED_AND_FAST_MOVE_PATTERN)) {
-    const clean = m[0].replace(/\s+/g, ' ').trim();
-    if (clean) detectedMovesSet.add(clean);
+  moveSlice = normalizeMoveOcrGlitches(moveSlice);
+
+  const detectedMovesMap = new Map<string, string>();
+  const detectedChargedLower = new Set<string>();
+
+  const recordMove = (rawMove: string, isCharged: boolean) => {
+    const clean = rawMove.replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!detectedMovesMap.has(key)) {
+      detectedMovesMap.set(key, formatMoveDisplayName(clean));
+    }
+    if (isCharged) {
+      detectedChargedLower.add(key);
+    }
+  };
+
+  for (const m of moveSlice.matchAll(FAST_MOVE_PATTERN)) {
+    recordMove(m[0], false);
+  }
+  for (const m of moveSlice.matchAll(CHARGED_MOVE_PATTERN)) {
+    recordMove(m[0], true);
   }
 
   // Check species-specific legacy/elite moves
@@ -780,17 +867,24 @@ export function detectMovesFromOcrText(
     const escaped = move.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     if (new RegExp(`\\b${escaped}\\b`, 'i').test(moveSlice)) {
       detectedLegacyMoves.push(move);
-      detectedMovesSet.add(move);
+      recordMove(move, !isFastMoveName(move));
     }
   }
 
-  const detectedMoveNames = [...detectedMovesSet];
-  const movesSectionVisible = hasMoveTabs || hasNewAttack || detectedMoveNames.length >= 2;
+  const detectedMoveNames = [...detectedMovesMap.values()];
+  const movesSectionVisible =
+    hasMoveTabs ||
+    hasNewAttack ||
+    detectedMoveNames.length >= 2 ||
+    detectedChargedLower.size >= 2;
 
   let hasSecondMove: boolean | null = null;
   if (hasNewAttack) {
     hasSecondMove = false;
-  } else if (movesSectionVisible && detectedMoveNames.length >= 3) {
+  } else if (
+    movesSectionVisible &&
+    (detectedMoveNames.length >= 3 || detectedChargedLower.size >= 2)
+  ) {
     hasSecondMove = true;
   }
 

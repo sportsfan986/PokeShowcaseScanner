@@ -30,12 +30,16 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.MobileAds
+import com.google.android.ump.ConsentInformation
+import com.google.android.ump.ConsentRequestParameters
+import com.google.android.ump.UserMessagingPlatform
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Google Play Store Edition hooks:
  * - Zero external GitHub APK self-updater code (100% Google Play Device & Network Abuse policy compliant).
  * - Anchored adaptive AdMob banner strictly at the bottom of MainActivity (NEVER in the floating Pokémon GO overlay).
+ * - Google UMP GDPR/EEA consent gate before requesting ads + optional Privacy Choices trigger.
  * - Google Play Billing v7 one-time "remove_ads_pro" purchase + Restore Purchase + Play Console Promo Code redemption.
  */
 object DistributionHooks {
@@ -44,7 +48,10 @@ object DistributionHooks {
     const val IS_PLAY_STORE_BUILD: Boolean = true
 
     private val adsSdkInitialized = AtomicBoolean(false)
+    private val umpFlowRequested = AtomicBoolean(false)
     private var activeAdView: AdView? = null
+    private var pendingBannerHost: LinearLayout? = null
+    private var consentInfoRef: ConsentInformation? = null
     private var billingClient: BillingClient? = null
     private var cachedRemoveAdsProduct: ProductDetails? = null
     private var entitlementCallback: (() -> Unit)? = null
@@ -71,6 +78,8 @@ object DistributionHooks {
         } catch (_: Exception) {
         }
         activeAdView = null
+        pendingBannerHost = null
+        umpFlowRequested.set(false)
         try {
             billingClient?.endConnection()
         } catch (_: Exception) {
@@ -90,6 +99,7 @@ object DistributionHooks {
             } catch (_: Exception) {
             }
             activeAdView = null
+            pendingBannerHost = null
             bannerHost.removeAllViews()
             bannerHost.visibility = View.GONE
             return
@@ -101,6 +111,59 @@ object DistributionHooks {
             ""
         }
         if (unitId.isEmpty()) {
+            bannerHost.visibility = View.GONE
+            return
+        }
+
+        pendingBannerHost = bannerHost
+        val consentInfo = UserMessagingPlatform.getConsentInformation(activity)
+        consentInfoRef = consentInfo
+
+        if (consentInfo.canRequestAds()) {
+            loadBannerNow(activity, bannerHost, unitId)
+        } else {
+            bannerHost.visibility = View.GONE
+        }
+
+        if (umpFlowRequested.compareAndSet(false, true)) {
+            val params = ConsentRequestParameters.Builder().build()
+            consentInfo.requestConsentInfoUpdate(
+                activity,
+                params,
+                {
+                    if (activity.isFinishing || activity.isDestroyed) return@requestConsentInfoUpdate
+                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { _ ->
+                        if (activity.isFinishing || activity.isDestroyed) return@loadAndShowConsentFormIfRequired
+                        activity.runOnUiThread {
+                            if (!ProUnlockStore.isAdFreeUnlocked(activity) && consentInfo.canRequestAds()) {
+                                pendingBannerHost?.let { host ->
+                                    loadBannerNow(activity, host, unitId)
+                                }
+                            }
+                            entitlementCallback?.invoke()
+                        }
+                    }
+                },
+                { _ ->
+                    if (activity.isFinishing || activity.isDestroyed) return@requestConsentInfoUpdate
+                    activity.runOnUiThread {
+                        if (!ProUnlockStore.isAdFreeUnlocked(activity) && consentInfo.canRequestAds()) {
+                            pendingBannerHost?.let { host ->
+                                loadBannerNow(activity, host, unitId)
+                            }
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private fun loadBannerNow(
+        activity: AppCompatActivity,
+        bannerHost: LinearLayout,
+        unitId: String
+    ) {
+        if (ProUnlockStore.isAdFreeUnlocked(activity)) {
             bannerHost.visibility = View.GONE
             return
         }
@@ -442,6 +505,46 @@ object DistributionHooks {
             secondaryRow.addView(restoreBtn)
             secondaryRow.addView(redeemBtn)
             card.addView(secondaryRow)
+
+            val privacyRequired =
+                consentInfoRef?.privacyOptionsRequirementStatus ==
+                    ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+            if (privacyRequired) {
+                val privacyBtn = TextView(activity).apply {
+                    text = "Manage Ad Privacy Choices"
+                    setTextColor(Color.parseColor("#CBD5E1"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                    minHeight = dp(42)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(Color.parseColor("#0F172A"))
+                        setStroke(dp(1), Color.parseColor("#334155"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = dp(8)
+                    }
+                    setOnClickListener {
+                        UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError ->
+                            if (formError != null) {
+                                Toast.makeText(
+                                    activity,
+                                    formError.message.ifBlank { "Unable to open privacy choices right now." },
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                entitlementCallback?.invoke()
+                            }
+                        }
+                    }
+                }
+                card.addView(privacyBtn)
+            }
         }
 
         return card

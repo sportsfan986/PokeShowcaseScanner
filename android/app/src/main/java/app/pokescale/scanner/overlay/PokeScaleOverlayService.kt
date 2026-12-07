@@ -495,7 +495,9 @@ class PokeScaleOverlayService : Service() {
                 ivDefense = scan.ivDefense,
                 ivHp = scan.ivHp,
                 includeHexIvs = scan.ivLinked,
-                ivsOnly = true
+                ivsOnly = true,
+                dualMoved = effectiveDualMoved(scan),
+                legacyMove = effectiveLegacyMove(scan)
             )
             is SelectedHudOption.XlSize -> ShowcaseEngine.formatShowcaseNickname(
                 speciesName = scan.speciesName,
@@ -1204,7 +1206,9 @@ class PokeScaleOverlayService : Service() {
             ivDefense = scan.ivDefense,
             ivHp = scan.ivHp,
             includeHexIvs = scan.ivLinked,
-            ivsOnly = true
+            ivsOnly = true,
+            dualMoved = dualMoved,
+            legacyMove = legacyMove
         )
         ivCol.addView(
             buildHudOptionButton(

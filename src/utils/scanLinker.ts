@@ -7,6 +7,7 @@ import type {
   SizeClass,
 } from '../types/showcase';
 import { calculateShowcaseScore, inferSizeClassFromRatio } from './showcase';
+import { inferDualMovedFromMoves } from './pvpRanking';
 
 export interface ScanStepCapture {
   timestamp: number;
@@ -306,11 +307,13 @@ export function applyScannedFrameToLinker(
       const mergedShadow =
         !mergedPurified && Boolean(currentInput.isShadow || capture.isShadow);
       const mergedLucky = Boolean(currentInput.isLucky || capture.isLucky);
-      const mergedDualMoved = Boolean(currentInput.dualMoved || capture.dualMoved === true);
-      const mergedLegacyMove = Boolean(currentInput.legacyMove || capture.legacyMove);
       const mergedMoves = [
         ...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
       ];
+      const mergedDualMoved =
+        Boolean(currentInput.dualMoved || capture.dualMoved === true) ||
+        (capture.dualMoved !== false && inferDualMovedFromMoves(mergedMoves));
+      const mergedLegacyMove = Boolean(currentInput.legacyMove || capture.legacyMove);
       const mergedSummaryStep: ScanStepCapture = {
         ...existingSummary,
         cp: existingSummary.cp ?? capture.cp,
@@ -393,6 +396,15 @@ export function applyScannedFrameToLinker(
     };
 
     if (canLinkWithPriorAppraisal && waitingAppraisal) {
+      const linkedMoves = [
+        ...new Set([...(capture.detectedMoves ?? []), ...(waitingAppraisal.detectedMoves ?? [])]),
+      ];
+      const linkedDualMoved =
+        capture.dualMoved === false || waitingAppraisal.dualMoved === false
+          ? false
+          : capture.dualMoved === true ||
+            waitingAppraisal.dualMoved === true ||
+            inferDualMovedFromMoves(linkedMoves);
       const nextInput: ScanInput = {
         ...currentInput,
         speciesName: enrichedSummary.speciesName,
@@ -406,19 +418,14 @@ export function applyScannedFrameToLinker(
         ivDefense: waitingAppraisal.ivDefense,
         ivHp: waitingAppraisal.ivHp,
         cp: capture.cp ?? waitingAppraisal.cp,
-        dualMoved:
-          capture.dualMoved !== null && capture.dualMoved !== undefined
-            ? capture.dualMoved
-            : waitingAppraisal.dualMoved === true,
+        dualMoved: linkedDualMoved,
         legacyMove: Boolean(capture.legacyMove || waitingAppraisal.legacyMove),
         isPurified: Boolean(capture.isPurified || waitingAppraisal.isPurified),
         isShadow:
           !Boolean(capture.isPurified || waitingAppraisal.isPurified) &&
           Boolean(capture.isShadow || waitingAppraisal.isShadow),
         isLucky: Boolean(capture.isLucky || waitingAppraisal.isLucky),
-        detectedMoves: [
-          ...new Set([...(capture.detectedMoves ?? []), ...(waitingAppraisal.detectedMoves ?? [])]),
-        ],
+        detectedMoves: linkedMoves,
       };
       const appraisalFirstLinkVia = priorAppraisalWeightMatches
         ? `${capture.weight.toFixed(2)} kg weight`
@@ -545,6 +552,16 @@ export function applyScannedFrameToLinker(
           ? 'XXL'
           : waitingSummary.sizeClass;
 
+      const linkedMoves = [
+        ...new Set([...(waitingSummary.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
+      ];
+      const linkedDualMoved =
+        waitingSummary.dualMoved === false || capture.dualMoved === false
+          ? false
+          : waitingSummary.dualMoved === true ||
+            capture.dualMoved === true ||
+            inferDualMovedFromMoves(linkedMoves);
+
       const nextInput: ScanInput = {
         ...currentInput,
         speciesName: finalSpeciesName,
@@ -558,19 +575,14 @@ export function applyScannedFrameToLinker(
         ivDefense: capture.ivDefense,
         ivHp: capture.ivHp,
         cp: waitingSummary.cp ?? capture.cp,
-        dualMoved:
-          waitingSummary.dualMoved !== null && waitingSummary.dualMoved !== undefined
-            ? waitingSummary.dualMoved
-            : capture.dualMoved === true,
+        dualMoved: linkedDualMoved,
         legacyMove: Boolean(waitingSummary.legacyMove || capture.legacyMove),
         isPurified: Boolean(waitingSummary.isPurified || capture.isPurified),
         isShadow:
           !Boolean(waitingSummary.isPurified || capture.isPurified) &&
           Boolean(waitingSummary.isShadow || capture.isShadow),
         isLucky: Boolean(waitingSummary.isLucky || capture.isLucky),
-        detectedMoves: [
-          ...new Set([...(waitingSummary.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
-        ],
+        detectedMoves: linkedMoves,
       };
 
       const linkNote = weightMatches
@@ -694,15 +706,16 @@ export function applyScannedFrameToLinker(
   const mergedLucky = canMergeScrolledFlags
     ? Boolean(currentInput.isLucky || capture.isLucky)
     : Boolean(currentInput.isLucky);
+  const mergedMoves = canMergeScrolledFlags
+    ? [...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])])]
+    : currentInput.detectedMoves ?? [];
   const mergedDualMoved = canMergeScrolledFlags
-    ? Boolean(currentInput.dualMoved || capture.dualMoved === true)
+    ? Boolean(currentInput.dualMoved || capture.dualMoved === true) ||
+      (capture.dualMoved !== false && inferDualMovedFromMoves(mergedMoves))
     : Boolean(currentInput.dualMoved);
   const mergedLegacyMove = canMergeScrolledFlags
     ? Boolean(currentInput.legacyMove || capture.legacyMove)
     : Boolean(currentInput.legacyMove);
-  const mergedMoves = canMergeScrolledFlags
-    ? [...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])])]
-    : currentInput.detectedMoves ?? [];
 
   return {
     nextLinkState: {
