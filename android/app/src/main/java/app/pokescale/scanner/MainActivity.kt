@@ -33,6 +33,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
@@ -223,6 +224,76 @@ class MainActivity : AppCompatActivity() {
         } else {
             Toast.makeText(this, "Screen capture permission cancelled", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private val driveAuthLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        GoogleDrivePvpSync.handleNativeAuthorizationActivityResult(
+            activity = this,
+            resultCode = result.resultCode,
+            data = result.data,
+            onAuthorized = { merged, email ->
+                isDriveSyncBusy = false
+                val who = if (!email.isNullOrBlank()) email else "Google Drive"
+                Toast.makeText(
+                    this,
+                    "Connected $who · Synced ${merged.size} PvP scan(s) ✓",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshPvpScansList()
+            },
+            onError = { err ->
+                isDriveSyncBusy = false
+                Toast.makeText(
+                    this,
+                    err.message ?: "Google Drive sign-in cancelled",
+                    Toast.LENGTH_LONG
+                ).show()
+                refreshPvpScansList()
+            }
+        )
+    }
+
+    private fun startNativeDriveAuthorization() {
+        if (isDriveSyncBusy) return
+        isDriveSyncBusy = true
+        refreshPvpScansList()
+        GoogleDrivePvpSync.beginNativeAuthorization(
+            activity = this,
+            onPendingResolution = { sender ->
+                try {
+                    driveAuthLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                } catch (err: Exception) {
+                    isDriveSyncBusy = false
+                    Toast.makeText(
+                        this,
+                        "Could not open Google sign-in prompt: ${err.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    refreshPvpScansList()
+                }
+            },
+            onAuthorized = { merged, email ->
+                isDriveSyncBusy = false
+                val who = if (!email.isNullOrBlank()) email else "Google Drive"
+                Toast.makeText(
+                    this,
+                    "Connected $who · Synced ${merged.size} PvP scan(s) ✓",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshPvpScansList()
+            },
+            onError = { err ->
+                isDriveSyncBusy = false
+                Toast.makeText(
+                    this,
+                    err.message ?: "Google Drive sign-in unavailable",
+                    Toast.LENGTH_LONG
+                ).show()
+                refreshPvpScansList()
+            }
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -629,14 +700,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleOAuthRedirectIfPresent(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "app.pokescale.scanner" && (uri.path == "/oauth2redirect" || uri.host == "oauth2redirect")) {
+        val scheme = uri.scheme.orEmpty()
+        val isSupportedScheme =
+            scheme == "app.pokescale.scanner" || scheme.startsWith("com.googleusercontent.apps.")
+        if (isSupportedScheme && (uri.path == "/oauth2redirect" || uri.host == "oauth2redirect")) {
             isDriveSyncBusy = true
             refreshPvpScansList()
             activityScope.launch {
                 val res = GoogleDrivePvpSync.handleAuthRedirectIntent(this@MainActivity, uri)
                 isDriveSyncBusy = false
                 res.onSuccess {
-                    Toast.makeText(this@MainActivity, "Google Drive synced (${it.size} PvP scans) ✓", Toast.LENGTH_SHORT).show()
+                    val email = GoogleDrivePvpSync.getConnectedEmail(this@MainActivity)
+                    val who = if (!email.isNullOrBlank()) email else "Google Drive"
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Connected $who · Synced ${it.size} PvP scan(s) ✓",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }.onFailure { err ->
                     Toast.makeText(this@MainActivity, err.message ?: "Google Drive auth failed", Toast.LENGTH_LONG).show()
                 }
@@ -2324,10 +2404,17 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(2))
         }
         tvDriveSyncStatus = TextView(this).apply {
-            setTextColor(Color.parseColor("#0369A1"))
+            setTextColor(Color.parseColor("#475569"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(8))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(8)
+            }
         }
 
         val syncActionRow = LinearLayout(this).apply {
@@ -2410,11 +2497,7 @@ class MainActivity : AppCompatActivity() {
         }
         val btnConnectDrive = smallHeaderBtn("Sign in with Google", "#2563EB", "#FFFFFF", 6) {
             GoogleDrivePvpSync.saveClientId(this, etDriveClientId.text.toString())
-            val startRes = GoogleDrivePvpSync.startOAuthSignIn(this)
-            startRes.onFailure { err ->
-                Toast.makeText(this, err.message ?: "Google sign-in unavailable", Toast.LENGTH_LONG).show()
-            }
-            refreshPvpScansList()
+            startNativeDriveAuthorization()
         }
         val btnDisconnectDrive = smallHeaderBtn("Disconnect", "#F1F5F9", "#B91C1C", 0) {
             GoogleDrivePvpSync.disconnect(this)
@@ -2622,10 +2705,8 @@ class MainActivity : AppCompatActivity() {
         if (!GoogleDrivePvpSync.isConnected(this)) {
             if (!silent) {
                 if (GoogleDrivePvpSync.getClientId(this).isNotEmpty()) {
-                    val startRes = GoogleDrivePvpSync.startOAuthSignIn(this)
-                    startRes.onFailure { err ->
-                        Toast.makeText(this, err.message ?: "Google sign-in unavailable", Toast.LENGTH_LONG).show()
-                    }
+                    startNativeDriveAuthorization()
+                    return
                 } else {
                     pvpDriveSetupBox.visibility = View.VISIBLE
                     Toast.makeText(this, "Connect Google Drive first", Toast.LENGTH_LONG).show()
@@ -2642,14 +2723,25 @@ class MainActivity : AppCompatActivity() {
             isDriveSyncBusy = false
             res.onSuccess { merged ->
                 if (!silent) {
-                    Toast.makeText(this@MainActivity, "Synced ${merged.size} PvP scan(s) with Google Drive ✓", Toast.LENGTH_SHORT).show()
+                    val email = GoogleDrivePvpSync.getConnectedEmail(this@MainActivity)
+                    val who = if (!email.isNullOrBlank()) email else "Google Drive"
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Synced ${merged.size} PvP scan(s) with $who ✓",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
+                refreshPvpScansList()
             }.onFailure { err ->
-                if (!silent) {
-                    Toast.makeText(this@MainActivity, err.message ?: "Drive sync failed", Toast.LENGTH_LONG).show()
+                if (!silent && err.message?.contains("expired", ignoreCase = true) == true) {
+                    startNativeDriveAuthorization()
+                } else {
+                    if (!silent) {
+                        Toast.makeText(this@MainActivity, err.message ?: "Drive sync failed", Toast.LENGTH_LONG).show()
+                    }
+                    refreshPvpScansList()
                 }
             }
-            refreshPvpScansList()
         }
     }
 
@@ -2688,11 +2780,30 @@ class MainActivity : AppCompatActivity() {
         tvPvpCountStatus.text = "${pvpActiveList.size} logged candidate(s) · $unsentCount unsent · Tap GL/UL or ≥94% ML IVs Only to log"
 
         val driveSnap = GoogleDrivePvpSync.getStatusSnapshot(this)
-        tvDriveSyncStatus.text = if (isDriveSyncBusy) "Syncing with Google Drive…" else driveSnap.statusText
+        tvDriveSyncStatus.text = if (isDriveSyncBusy) {
+            "↻ Authorizing & syncing with Google Drive…"
+        } else {
+            driveSnap.statusText
+        }
+        val (badgeBg, badgeBorder, badgeText) = when {
+            isDriveSyncBusy -> Triple("#E0F2FE", "#7DD3FC", "#0369A1")
+            driveSnap.connected -> Triple("#ECFDF5", "#6EE7B7", "#047857")
+            else -> Triple("#F1F5F9", "#CBD5E1", "#475569")
+        }
+        tvDriveSyncStatus.setTextColor(Color.parseColor(badgeText))
+        tvDriveSyncStatus.background = GradientDrawable().apply {
+            cornerRadius = dp(9).toFloat()
+            setColor(Color.parseColor(badgeBg))
+            setStroke(dp(1), Color.parseColor(badgeBorder))
+        }
         btnDriveSyncNow.text = when {
             isDriveSyncBusy -> "Syncing…"
             driveSnap.connected -> "↻ Sync Now"
             else -> "Sign in & Sync Drive"
+        }
+        btnDriveSyncNow.background = GradientDrawable().apply {
+            cornerRadius = dp(9).toFloat()
+            setColor(Color.parseColor(if (driveSnap.connected) "#0F172A" else "#0284C7"))
         }
 
         for ((key, chip) in pvpFilterChipViews) {
@@ -3139,7 +3250,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.2.18"
+            val vName = pkgInfo.versionName ?: "1.2.19"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -3147,7 +3258,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.2.18" to 0L
+            "1.2.19" to 0L
         }
     }
 
@@ -3160,7 +3271,7 @@ class MainActivity : AppCompatActivity() {
                 PackageManager.GET_SIGNATURES
             }
             val pkgInfo = packageManager.getPackageInfo(packageName, flags)
-            val vName = pkgInfo.versionName ?: "1.2.18"
+            val vName = pkgInfo.versionName ?: "1.2.19"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -3181,7 +3292,7 @@ class MainActivity : AppCompatActivity() {
             }
             "v$vName (#$vCode · Key $keyTag)"
         } catch (_: Exception) {
-            "v1.2.18"
+            "v1.2.19"
         }
     }
 

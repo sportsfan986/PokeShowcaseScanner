@@ -751,7 +751,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.2.18"'));
+  assert.ok(appGradle.includes('versionName = "1.2.19"'));
+  assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
@@ -828,7 +829,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('apksigner'));
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
-  assert.ok(workflow.includes('v1.2.18'));
+  assert.ok(workflow.includes('v1.2.19'));
   assert.ok(workflow.includes('platforms;android-34'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
@@ -915,7 +916,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(pvpStoreKt.includes('parseImportedPvpCsv'));
   assert.ok(driveSyncKt.includes('https://www.googleapis.com/auth/drive.file'));
   assert.ok(driveSyncKt.includes('PokeScale_PvP_Scans_v1.json'));
-  assert.ok(driveSyncKt.includes('app.pokescale.scanner:/oauth2redirect'));
+  assert.ok(driveSyncKt.includes('Identity.getAuthorizationClient'));
+  assert.ok(driveSyncKt.includes('AuthorizationRequest.builder()'));
+  assert.ok(driveSyncKt.includes('com.googleusercontent.apps.$prefix:/oauth2redirect'));
+  assert.ok(driveSyncKt.includes('drive/v3/about?fields=user(emailAddress,displayName)'));
   assert.ok(
     driveSyncKt.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com')
   );
@@ -928,15 +932,25 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
       '236324788978-l7u676kn9nnmf8jvi27jfcfo2b23vpq7.apps.googleusercontent.com'
     )
   );
+  assert.ok(
+    webDriveSyncTs.includes('drive/v3/about?fields=user(emailAddress,displayName)')
+  );
   assert.ok(!webDriveSyncTs.includes('GOCSPX-'));
   assert.ok(!driveSyncKt.includes('GOCSPX-'));
   assert.ok(manifest.includes('com.gbl.overlay'));
   assert.ok(manifest.includes('oauth2redirect'));
+  assert.ok(
+    manifest.includes(
+      'com.googleusercontent.apps.236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm'
+    )
+  );
   assert.ok(overlayKt.includes('btnToggleShadow'));
   assert.ok(overlayKt.includes('btnTogglePurified'));
   assert.ok(overlayKt.includes('btnToggleLucky'));
   assert.ok(overlayKt.includes('PvpCandidateStore.upsert'));
   assert.ok(mainActivityKt.includes('tabBtnPvpScans'));
+  assert.ok(mainActivityKt.includes('StartIntentSenderForResult'));
+  assert.ok(mainActivityKt.includes('startNativeDriveAuthorization'));
   assert.ok(mainActivityKt.includes('openCsvImportDialog'));
 });
 

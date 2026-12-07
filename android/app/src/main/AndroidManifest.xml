@@ -35,11 +35,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Google OAuth 2.0 PKCE custom URI redirect: app.pokescale.scanner:/oauth2redirect -->
+            <!-- Google OAuth 2.0 PKCE custom URI redirect fallback: com.googleusercontent.apps.236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm:/oauth2redirect -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.action.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.action.BROWSABLE" />
+                <data android:scheme="com.googleusercontent.apps.236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm" />
                 <data android:scheme="app.pokescale.scanner" />
             </intent-filter>
         </activity>

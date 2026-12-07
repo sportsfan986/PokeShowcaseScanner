@@ -27,7 +27,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = autoVersionCode
-        versionName = "1.2.18"
+        versionName = "1.2.19"
         resValue("string", "default_github_repo", safeGithubRepo)
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }
@@ -90,6 +90,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.activity:activity-ktx:1.9.1")
+
+    // Native in-app Google Drive bottom-sheet authorization (Identity.getAuthorizationClient, drive.file scope only)
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 
     // 100% On-Device Offline OCR (Google ML Kit Bundled Latin Text Recognizer — zero cloud/LLM API calls)
     implementation("com.google.mlkit:text-recognition:16.0.1")

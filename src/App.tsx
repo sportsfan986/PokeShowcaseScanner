@@ -44,6 +44,8 @@ import type {
   SpeciesDatabasePayload,
 } from './types/showcase';
 import {
+  clearDriveSessionToken,
+  getConnectedGoogleDriveEmail,
   getLastGoogleDriveSyncMs,
   hasActiveDriveSessionToken,
   syncPvpCandidatesWithGoogleDrive,
@@ -154,6 +156,12 @@ export default function App() {
     loadStoredPvpCandidates
   );
   const [driveSyncing, setDriveSyncing] = useState<boolean>(false);
+  const [driveConnected, setDriveConnected] = useState<boolean>(
+    hasActiveDriveSessionToken
+  );
+  const [driveAccountEmail, setDriveAccountEmail] = useState<string | null>(
+    getConnectedGoogleDriveEmail
+  );
   const [lastDriveSyncMs, setLastDriveSyncMs] = useState<number | null>(
     getLastGoogleDriveSyncMs
   );
@@ -462,7 +470,10 @@ export default function App() {
       });
       setPvpCandidates(result.merged);
       setLastDriveSyncMs(result.syncedAtMs);
+      setDriveConnected(hasActiveDriveSessionToken());
+      setDriveAccountEmail(result.connectedEmail ?? getConnectedGoogleDriveEmail());
     } catch (err) {
+      setDriveConnected(hasActiveDriveSessionToken());
       if (interactive) {
         setDriveError(
           err instanceof Error ? err.message : 'Unable to sync with Google Drive.'
@@ -471,6 +482,13 @@ export default function App() {
     } finally {
       setDriveSyncing(false);
     }
+  }
+
+  function handleDisconnectDrive() {
+    clearDriveSessionToken();
+    setDriveConnected(false);
+    setDriveAccountEmail(null);
+    setDriveError(null);
   }
 
   function scheduleDebouncedDriveSync() {
@@ -1002,11 +1020,13 @@ export default function App() {
             candidates={pvpCandidates}
             speciesCatalog={speciesCatalog}
             namingConfig={namingConfig}
-            driveConnected={hasActiveDriveSessionToken()}
+            driveConnected={driveConnected && hasActiveDriveSessionToken()}
+            driveAccountEmail={driveAccountEmail}
             driveSyncing={driveSyncing}
             lastDriveSyncMs={lastDriveSyncMs}
             driveError={driveError}
             onSyncDriveNow={() => handleSyncDriveNow(true)}
+            onDisconnectDrive={handleDisconnectDrive}
             onDeleteCandidate={handleDeletePvpCandidate}
             onDeleteSelectedCandidates={handleDeleteSelectedPvpCandidates}
             onPruneSentCandidates={handlePruneSentPvpCandidates}

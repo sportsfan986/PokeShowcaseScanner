@@ -44,10 +44,12 @@ interface PvpScansPanelProps {
   speciesCatalog: PokemonSpecies[];
   namingConfig: NamingConfig;
   driveConnected: boolean;
+  driveAccountEmail: string | null;
   driveSyncing: boolean;
   lastDriveSyncMs: number | null;
   driveError: string | null;
   onSyncDriveNow: () => Promise<void>;
+  onDisconnectDrive: () => void;
   onDeleteCandidate: (id: string) => void;
   onDeleteSelectedCandidates: (ids: string[]) => void;
   onPruneSentCandidates: () => void;
@@ -86,10 +88,12 @@ export function PvpScansPanel({
   speciesCatalog,
   namingConfig,
   driveConnected,
+  driveAccountEmail,
   driveSyncing,
   lastDriveSyncMs,
   driveError,
   onSyncDriveNow,
+  onDisconnectDrive,
   onDeleteCandidate,
   onDeleteSelectedCandidates,
   onPruneSentCandidates,
@@ -294,23 +298,42 @@ export function PvpScansPanel({
       {/* Status Header + Google Drive Sync + Import Trigger */}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-baseline gap-2.5">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-base font-bold text-slate-900">
                 <span data-testid="pvp-active-count" className="font-mono tabular-nums">
                   {activeCandidates.length}
                 </span>{' '}
                 Logged PvP Candidate{activeCandidates.length === 1 ? '' : 's'}
               </h2>
-              <span className="text-xs text-slate-500">
-                ·{' '}
-                {driveConnected
-                  ? `Google Drive Synced ${formatRelativeTime(lastDriveSyncMs)}`
-                  : lastDriveSyncMs
-                  ? `Last synced ${formatRelativeTime(lastDriveSyncMs)} · Sign in to refresh`
-                  : configuredClientId
-                  ? 'Sign in with Google to sync across your devices'
-                  : 'Local Only — Connect Google Drive'}
+              <span
+                data-testid="pvp-drive-auth-badge"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                  driveSyncing
+                    ? 'bg-sky-50 border-sky-200 text-sky-800'
+                    : driveConnected
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-slate-100 border-slate-200 text-slate-600'
+                }`}
+              >
+                {driveSyncing ? (
+                  <>↻ Syncing with Google Drive…</>
+                ) : driveConnected ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    Connected{driveAccountEmail ? `: ${driveAccountEmail}` : ' to Google Drive'} ·{' '}
+                    Synced {formatRelativeTime(lastDriveSyncMs)}
+                  </>
+                ) : driveAccountEmail && lastDriveSyncMs ? (
+                  <>
+                    Session paused ({driveAccountEmail}) · Last synced{' '}
+                    {formatRelativeTime(lastDriveSyncMs)} · Click Sync to refresh
+                  </>
+                ) : configuredClientId ? (
+                  <>Not signed in — Local Only</>
+                ) : (
+                  <>Local Only — Connect Google Drive</>
+                )}
               </span>
             </div>
             <p className="text-xs text-slate-500">
@@ -392,10 +415,14 @@ export function PvpScansPanel({
                   unless testing your own custom Google Cloud project.
                 </p>
               </div>
-              {driveConnected && (
+              {(driveConnected || driveAccountEmail) && (
                 <button
                   type="button"
-                  onClick={() => clearDriveSessionToken()}
+                  data-testid="pvp-drive-signout-btn"
+                  onClick={() => {
+                    clearDriveSessionToken();
+                    onDisconnectDrive();
+                  }}
                   className="text-xs font-semibold text-rose-600 hover:underline shrink-0"
                 >
                   Sign Out

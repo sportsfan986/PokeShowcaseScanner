@@ -8,6 +8,7 @@ export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const DRIVE_SYNC_FILE_NAME = 'PokeScale_PvP_Scans_v1.json';
 export const GOOGLE_DRIVE_CLIENT_ID_KEY = 'pokescale_google_drive_client_id_v1';
 export const GOOGLE_DRIVE_LAST_SYNC_KEY = 'pokescale_google_drive_last_sync_v1';
+export const GOOGLE_DRIVE_ACCOUNT_EMAIL_KEY = 'pokescale_google_drive_email_v1';
 export const DEFAULT_WEB_GOOGLE_DRIVE_CLIENT_ID =
   '236324788978-l7u676kn9nnmf8jvi27jfcfo2b23vpq7.apps.googleusercontent.com';
 
@@ -75,6 +76,27 @@ export function saveGoogleDriveClientId(clientId: string): void {
   inMemoryToken = null;
 }
 
+export function getConnectedGoogleDriveEmail(): string | null {
+  try {
+    const raw = (localStorage.getItem(GOOGLE_DRIVE_ACCOUNT_EMAIL_KEY) ?? '').trim();
+    return raw || null;
+  } catch {
+    return null;
+  }
+}
+
+function setConnectedGoogleDriveEmail(email: string | null): void {
+  try {
+    if (email && email.trim()) {
+      localStorage.setItem(GOOGLE_DRIVE_ACCOUNT_EMAIL_KEY, email.trim());
+    } else {
+      localStorage.removeItem(GOOGLE_DRIVE_ACCOUNT_EMAIL_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export function getLastGoogleDriveSyncMs(): number | null {
   try {
     const raw = localStorage.getItem(GOOGLE_DRIVE_LAST_SYNC_KEY);
@@ -101,6 +123,7 @@ export function hasActiveDriveSessionToken(): boolean {
 export function clearDriveSessionToken(): void {
   const token = inMemoryToken?.accessToken;
   inMemoryToken = null;
+  setConnectedGoogleDriveEmail(null);
   if (token && window.google?.accounts?.oauth2?.revoke) {
     try {
       window.google.accounts.oauth2.revoke(token);
@@ -149,7 +172,7 @@ export async function requestGoogleDriveAccessToken(interactive = true): Promise
   const clientId = getConfiguredGoogleDriveClientId();
   if (!clientId) {
     throw new Error(
-      'Google Drive Client ID is not configured yet. Add VITE_GOOGLE_DRIVE_CLIENT_ID or paste your OAuth Client ID in Drive Setup.'
+      'Google Drive Client ID is not configured yet. Add VITE_GOOGLE_DRIVE_CLIENT_ID or paste your OAuth Client ID in Drive Options.'
     );
   }
 
@@ -158,6 +181,8 @@ export async function requestGoogleDriveAccessToken(interactive = true): Promise
   if (!oauth2?.initTokenClient) {
     throw new Error('Google Identity OAuth2 client unavailable in this browser.');
   }
+
+  const hasKnownAccount = Boolean(getConnectedGoogleDriveEmail());
 
   return new Promise<string>((resolve, reject) => {
     const client = oauth2.initTokenClient({
@@ -178,8 +203,32 @@ export async function requestGoogleDriveAccessToken(interactive = true): Promise
         resolve(resp.access_token);
       },
     });
-    client.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+    // Use empty prompt when user previously connected so returning sessions avoid redundant consent prompts
+    client.requestAccessToken({ prompt: interactive && !hasKnownAccount ? 'consent' : '' });
   });
+}
+
+async function fetchDriveAccountEmail(accessToken: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)',
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (!res.ok) return getConnectedGoogleDriveEmail();
+    const data = (await res.json()) as {
+      user?: { emailAddress?: string; displayName?: string };
+    };
+    const email = (data.user?.emailAddress ?? data.user?.displayName ?? '').trim();
+    if (email) {
+      setConnectedGoogleDriveEmail(email);
+      return email;
+    }
+    return getConnectedGoogleDriveEmail();
+  } catch {
+    return getConnectedGoogleDriveEmail();
+  }
 }
 
 async function findSyncFileId(accessToken: string): Promise<string | null> {
@@ -283,9 +332,16 @@ async function uploadSyncFile(
 export async function syncPvpCandidatesWithGoogleDrive(
   localCandidates: PvpCandidateRecord[],
   options?: { interactive?: boolean }
-): Promise<{ merged: PvpCandidateRecord[]; syncedAtMs: number }> {
+): Promise<{
+  merged: PvpCandidateRecord[];
+  syncedAtMs: number;
+  connectedEmail: string | null;
+}> {
   const token = await requestGoogleDriveAccessToken(options?.interactive ?? true);
-  const existingFileId = await findSyncFileId(token);
+  const [connectedEmail, existingFileId] = await Promise.all([
+    fetchDriveAccountEmail(token),
+    findSyncFileId(token),
+  ]);
   const remoteCandidates = existingFileId
     ? await downloadSyncFile(token, existingFileId)
     : [];
@@ -294,5 +350,5 @@ export async function syncPvpCandidatesWithGoogleDrive(
   const merged = mergePvpCandidateLists(localCandidates, remoteCandidates, nowMs);
   await uploadSyncFile(token, existingFileId, merged);
   setLastGoogleDriveSyncMs(nowMs);
-  return { merged, syncedAtMs: nowMs };
+  return { merged, syncedAtMs: nowMs, connectedEmail };
 }
