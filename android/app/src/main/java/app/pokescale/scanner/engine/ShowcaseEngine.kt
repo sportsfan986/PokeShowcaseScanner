@@ -995,6 +995,16 @@ object ShowcaseEngine {
             0.0
         }
 
+        val hasIntactWeightLabel = if (cleanedOcrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+            cleanedOcrLines.any { line ->
+                line.left <= (frameWidth * 0.48f).toInt() &&
+                    line.centerY in (frameHeight * 0.25f)..(frameHeight * 0.85f) &&
+                    intactWeightLabelRegex.containsMatchIn(line.text)
+            }
+        } else {
+            intactWeightLabelRegex.containsMatchIn(unitNormalized)
+        }
+
         val weightSourceText = if (cleanedOcrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
             cleanedOcrLines.filter { line ->
                 line.left <= (frameWidth * 0.45f).toInt() &&
@@ -1003,10 +1013,25 @@ object ShowcaseEngine {
         } else {
             unitNormalized
         }
-        val weightRaw = decimalWeightRegex.find(weightSourceText)?.groupValues?.get(1)
-            ?: integerWeightRegex.find(weightSourceText)?.groupValues?.get(1)
-            ?: decimalWeightRegex.find(unitNormalized)?.groupValues?.get(1)
-            ?: integerWeightRegex.find(unitNormalized)?.groupValues?.get(1)
+        val weightRaw = if (isAppraisalMode) {
+            // When a Pokémon has >3 tags (2+ tag rows), the 3-star Appraisal Stamp Medallion overlaps
+            // WEIGHT, covering "WEIGHT" ("'T") and clipping "141.66kg" -> "66kg". Mask clipped weights
+            // on Appraisal so Secondary CP Linking pairs Summary + Appraisal without false resets.
+            if (!hasIntactWeightLabel) {
+                null
+            } else {
+                decimalWeightRegex.find(weightSourceText)?.groupValues?.get(1)
+                    ?: decimalWeightRegex.find(unitNormalized)?.groupValues?.get(1)
+                    ?: (integerWeightRegex.find(weightSourceText)?.groupValues?.get(1)
+                        ?: integerWeightRegex.find(unitNormalized)?.groupValues?.get(1))
+                        ?.takeIf { (it.replace(",", "").toDoubleOrNull() ?: 0.0) >= 1000.0 }
+            }
+        } else {
+            decimalWeightRegex.find(weightSourceText)?.groupValues?.get(1)
+                ?: integerWeightRegex.find(weightSourceText)?.groupValues?.get(1)
+                ?: decimalWeightRegex.find(unitNormalized)?.groupValues?.get(1)
+                ?: integerWeightRegex.find(unitNormalized)?.groupValues?.get(1)
+        }
         val weightVal = weightRaw?.replace(",", "")?.toDoubleOrNull() ?: 0.0
 
         val badgeSourceText = if (isAppraisalMode) "" else unitNormalized
@@ -2141,22 +2166,48 @@ class TwoStepScanLinker {
     ): ActivePokemonScan? {
         didResetForNewWeight = false
 
-        // CRITICAL: The instant a new Weight is detected on screen, discard ALL cached previous scans & form overrides!
-        if (parsed.weightKg > 0.0) {
-            if (lastSeenWeightKg > 0.0 && abs(parsed.weightKg - lastSeenWeightKg) > 0.01) {
-                pendingSummary = null
-                pendingAppraisal = null
-                currentActive = null
-                manualFormOverride = null
-                didResetForNewWeight = true
-            }
-            lastSeenWeightKg = parsed.weightKg
-        }
-
         val isSummaryFrame = !parsed.isAppraisalScreen && !parsed.ivVisible &&
             parsed.heightM > 0.0 && parsed.weightKg > 0.0
         val isAppraisalBarsFrame = parsed.ivVisible
         val isAppraisalIntroWithoutBars = parsed.isAppraisalScreen && !parsed.ivVisible
+        val isAppraisalLikeFrame = parsed.isAppraisalScreen || parsed.ivVisible || parsed.heightM <= 0.0
+
+        // CRITICAL: Discard cached previous scans when a new Weight appears, EXCEPT when transitioning
+        // between Summary <-> Appraisal of the SAME Pokémon where >3 tags caused the 3-star Appraisal
+        // medallion to clip WEIGHT while CP matches as a secondary link!
+        if (parsed.weightKg > 0.0) {
+            if (lastSeenWeightKg > 0.0 && abs(parsed.weightKg - lastSeenWeightKg) > 0.01) {
+                val sum = pendingSummary
+                val act = currentActive
+                val waitApp = pendingAppraisal
+                val matchesSummaryViaCp = isAppraisalLikeFrame && sum != null &&
+                    (nowMs - pendingSummaryAtMs) <= 90_000L &&
+                    cpsMatchForSecondaryLink(sum.cp, parsed.cp) &&
+                    isSpeciesCompatibleForCpLink(sum.speciesName, sum.matchedSpecies, parsed.speciesName, parsed.matchedSpecies)
+                val matchesActiveViaCp = isAppraisalLikeFrame && act != null &&
+                    cpsMatchForSecondaryLink(act.cp, parsed.cp) &&
+                    isSpeciesCompatibleForCpLink(act.speciesName, null, parsed.speciesName, parsed.matchedSpecies)
+                val summaryRestoresTrueWeightForPendingAppraisal = isSummaryFrame &&
+                    (act == null || !act.ivLinked) &&
+                    waitApp != null &&
+                    (nowMs - pendingAppraisalAtMs) <= 90_000L &&
+                    cpsMatchForSecondaryLink(parsed.cp, waitApp.cp) &&
+                    isSpeciesCompatibleForCpLink(parsed.speciesName, parsed.matchedSpecies, waitApp.speciesName, waitApp.matchedSpecies)
+
+                if (!matchesSummaryViaCp && !matchesActiveViaCp && !summaryRestoresTrueWeightForPendingAppraisal) {
+                    pendingSummary = null
+                    pendingAppraisal = null
+                    currentActive = null
+                    manualFormOverride = null
+                    didResetForNewWeight = true
+                    lastSeenWeightKg = parsed.weightKg
+                } else if (summaryRestoresTrueWeightForPendingAppraisal) {
+                    lastSeenWeightKg = parsed.weightKg
+                }
+            } else {
+                lastSeenWeightKg = parsed.weightKg
+            }
+        }
 
         if (isAppraisalIntroWithoutBars) {
             val active = currentActive ?: return null
@@ -2351,12 +2402,40 @@ class TwoStepScanLinker {
         return true
     }
 
+    private fun cpsMatchForSecondaryLink(cpA: Int?, cpB: Int?): Boolean {
+        return cpA != null && cpB != null && cpA >= 10 && cpA == cpB
+    }
+
+    private fun cpsClearlyConflictWhenWeightMissing(cpA: Int?, cpB: Int?): Boolean {
+        if (cpA == null || cpB == null || cpA < 10 || cpB < 10) return false
+        if (cpA == cpB) return false
+        val sA = cpA.toString()
+        val sB = cpB.toString()
+        if (sA.contains(sB) || sB.contains(sA)) return false
+        return true
+    }
+
+    private fun isSpeciesCompatibleForCpLink(
+        nameA: String,
+        matchedA: PokemonSpeciesEntry?,
+        nameB: String,
+        matchedB: PokemonSpeciesEntry?
+    ): Boolean {
+        val baseA = matchedA?.baseSpeciesName ?: nameA.substringBefore(" (").trim()
+        val baseB = matchedB?.baseSpeciesName ?: nameB.substringBefore(" (").trim()
+        if (baseA.isEmpty() || baseB.isEmpty()) return true
+        if (baseA.equals(baseB, ignoreCase = true)) return true
+        val famA = matchedA?.familyId
+        val famB = matchedB?.familyId
+        return !famA.isNullOrBlank() && famA == famB
+    }
+
     private fun canLinkByWeight(summary: ParsedFrameResult, appraisal: ParsedFrameResult): Boolean {
         if (summary.heightM <= 0.0 || summary.weightKg <= 0.0) return false
 
-        if (appraisal.weightKg > 0.0 && abs(summary.weightKg - appraisal.weightKg) > 0.02) {
-            return false
-        }
+        val primaryWeightMatches = appraisal.weightKg > 0.0 &&
+            abs(summary.weightKg - appraisal.weightKg) <= 0.02
+        val secondaryCpMatches = cpsMatchForSecondaryLink(summary.cp, appraisal.cp)
 
         val sumBase = summary.matchedSpecies?.baseSpeciesName
             ?: summary.speciesName.substringBefore(" (").trim()
@@ -2365,20 +2444,31 @@ class TwoStepScanLinker {
         if (sumBase.isNotEmpty() && appBase.isNotEmpty() && !sumBase.equals(appBase, ignoreCase = true)) {
             val sameFamily = !summary.matchedSpecies?.familyId.isNullOrBlank() &&
                 summary.matchedSpecies?.familyId == appraisal.matchedSpecies?.familyId
-            val exactWeightLinked = appraisal.weightKg > 0.0 && abs(summary.weightKg - appraisal.weightKg) <= 0.02
-            if (!(sameFamily && exactWeightLinked)) {
+            if (!(sameFamily && (primaryWeightMatches || secondaryCpMatches))) {
                 return false
             }
         }
+
+        if (primaryWeightMatches) return true
+        if (secondaryCpMatches) return true
+
+        // Appraisal weight differed and CP did not match as secondary anchor -> different Pokémon
+        if (appraisal.weightKg > 0.0) return false
+
+        // Appraisal weight was occluded (0.0kg): reject if both CPs are visible and belong to different Pokémon
+        if (cpsClearlyConflictWhenWeightMissing(summary.cp, appraisal.cp)) return false
 
         return true
     }
 
     private fun formatWeightLinkBadge(summary: ParsedFrameResult, appraisal: ParsedFrameResult): String {
-        return if (appraisal.weightKg > 0.0 && abs(summary.weightKg - appraisal.weightKg) <= 0.02) {
-            String.format(Locale.US, "Linked %.2fkg ✓", summary.weightKg)
-        } else {
-            "IVs Linked ✓"
+        return when {
+            appraisal.weightKg > 0.0 && abs(summary.weightKg - appraisal.weightKg) <= 0.02 ->
+                String.format(Locale.US, "Linked %.2fkg ✓", summary.weightKg)
+            cpsMatchForSecondaryLink(summary.cp, appraisal.cp) ->
+                "Linked CP ${summary.cp} ✓"
+            else ->
+                "IVs Linked ✓"
         }
     }
 

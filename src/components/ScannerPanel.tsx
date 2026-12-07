@@ -1023,10 +1023,10 @@ export function ScannerPanel({
             </span>
           </div>
 
-          {/* Weight Link Bridge */}
+          {/* Weight + Secondary CP Link Bridge */}
           <div className="p-3 flex flex-col gap-0.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-800">Weight Link (No CP)</span>
+              <span className="font-semibold text-slate-800">Weight + CP Link</span>
               <Link2
                 className={`w-3.5 h-3.5 shrink-0 ${
                   linkState.isLinked ? 'text-emerald-600' : 'text-slate-400'
@@ -1038,18 +1038,28 @@ export function ScannerPanel({
               className={`font-mono tabular-nums truncate ${
                 linkState.isLinked
                   ? 'text-emerald-700 font-semibold'
-                  : linkState.summaryStep
+                  : linkState.summaryStep || linkState.appraisalStep
                   ? 'text-blue-700 font-medium'
                   : 'text-slate-500'
               }`}
             >
               {linkState.isLinked && linkState.summaryStep
-                ? `Linked ${linkState.summaryStep.weight.toFixed(2)} kg ✓`
+                ? linkState.appraisalStep &&
+                  (!linkState.appraisalStep.weight ||
+                    Math.abs(linkState.summaryStep.weight - linkState.appraisalStep.weight) > 0.05) &&
+                  linkState.summaryStep.cp &&
+                  linkState.summaryStep.cp === linkState.appraisalStep.cp
+                  ? `Linked CP ${linkState.summaryStep.cp} ✓`
+                  : `Linked ${linkState.summaryStep.weight.toFixed(2)} kg ✓`
                 : linkState.summaryStep
-                ? `Waiting (${linkState.summaryStep.weight.toFixed(2)} kg)`
+                ? `Waiting (${linkState.summaryStep.weight.toFixed(2)} kg${
+                    linkState.summaryStep.cp ? ` · CP ${linkState.summaryStep.cp}` : ''
+                  })`
                 : linkState.appraisalStep && linkState.appraisalStep.weight > 0
                 ? `Waiting (${linkState.appraisalStep.weight.toFixed(2)} kg)`
-                : 'Fresh scan on new weight'}
+                : linkState.appraisalStep && linkState.appraisalStep.cp
+                ? `Waiting (CP ${linkState.appraisalStep.cp})`
+                : 'Primary weight · CP fallback'}
             </span>
           </div>
 

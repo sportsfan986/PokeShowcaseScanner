@@ -1245,18 +1245,10 @@ export function parsePokemonScreenshotText(
     '$1.$2'
   );
 
-  // 2. Extract Weight in kg (e.g. "1,048.4 kg", "8.01 kg", ".95 kg")
-  let weight = 0;
-  const weightMatches = [
-    ...unitText.matchAll(/(?:(\d{1,4}(?:,\d{3})*(?:\.\d{1,3})?|\.\d{1,3}))\s*kg\b/gi),
-  ];
-  if (weightMatches.length > 0) {
-    const rawVal = weightMatches[0][1].replace(/,/g, '');
-    weight = Number(rawVal) || 0;
-  }
-
-  // 3. Detect Appraisal overlay / Team Leader occlusion on right-side Height column:
-  //    Spark/Blanche/Candela stands on the right, clipping "0.46m" -> "46m" and "HEIGHT" -> "GHT".
+  // 2. Detect Appraisal overlay / Team Leader & 3-Star Medallion occlusion:
+  //    - Right side: Spark/Blanche/Candela clips "0.46m" -> "46m" and "HEIGHT" -> "GHT".
+  //    - Left side (>3 tags / 2+ tag rows): 3-star Appraisal Stamp Medallion overlaps WEIGHT,
+  //      covering "WEIGHT" ("'T") and clipping "141.66kg" -> "66kg" ("66.00kg").
   //    Note: Pokémon GO replaces HEIGHT with TALLEST/SHORTEST and WEIGHT with HEAVIEST/LIGHTEST on size records!
   const hasIntactWeightLabel = /\b(?:WEIGHT|HEAVIEST|LIGHTEST)\b/i.test(unitText);
   const hasIntactHeightLabel = /\b(?:HEIGHT|TALLEST|SHORTEST)\b/i.test(unitText);
@@ -1266,10 +1258,33 @@ export function parsePokemonScreenshotText(
     /\b(?:check\s+out\s+your|want\s+me\s+to\s+check|take\s+a\s+look|overall,\s+your|size\s+of\s+your|biggest\s+ones|in\s+the\s+world|colossal|whopper|teeny|caught\s+on|hatched\s+on|traded\s+on)\b/i.test(
       unitText
     );
+  const hasAppraisalStatHeaders =
+    /\bATTACK\b[\s\S]{0,80}\bDEFENSE\b[\s\S]{0,80}\bHP\b/i.test(unitText);
   const shouldMaskAppraisalHeight =
     hasLeaderAppraisalSpeech ||
-    Boolean(barsResult?.detected && hasIntactWeightLabel && !hasIntactHeightLabel) ||
+    Boolean(barsResult?.detected && !hasIntactHeightLabel) ||
+    (hasAppraisalStatHeaders && !hasSummaryBottomControls && !hasIntactHeightLabel) ||
     (hasIntactWeightLabel && !hasIntactHeightLabel && !hasSummaryBottomControls);
+
+  // 3. Extract Weight in kg (e.g. "1,048.4 kg", "141.66kg", "8.01 kg", ".95 kg").
+  //    On Appraisal screens with >3 tags, the 3-star stamp overlaps the WEIGHT block (!hasIntactWeightLabel)
+  //    and clips leading digits/decimal (e.g. "141.66kg" -> "66kg"); mask clipped Appraisal weights to 0
+  //    so secondary CP linking cleanly pairs Summary + Appraisal without false new-weight resets.
+  let weight = 0;
+  const weightMatches = [
+    ...unitText.matchAll(/(?:(\d{1,4}(?:,\d{3})*(?:\.\d{1,3})?|\.\d{1,3}))\s*kg\b/gi),
+  ];
+  if (weightMatches.length > 0) {
+    const rawToken = weightMatches[0][1];
+    const parsedWeight = Number(rawToken.replace(/,/g, '')) || 0;
+    const hasDecimalPoint = rawToken.includes('.');
+    const isClippedByAppraisalMedallion =
+      shouldMaskAppraisalHeight &&
+      (!hasIntactWeightLabel || (!hasDecimalPoint && parsedWeight < 1000));
+    if (!isClippedByAppraisalMedallion) {
+      weight = parsedWeight;
+    }
+  }
 
   // Extract Height in m ONLY when not masked:
   // - Decimal heights ("0.46m", "18.42m") on Summary

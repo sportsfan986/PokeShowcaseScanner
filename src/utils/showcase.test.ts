@@ -19,6 +19,7 @@ import {
   INITIAL_LINKED_SCAN_STATE,
   applyScannedFrameToLinker,
   applyScannedFrameToScrollQueue,
+  cpsMatchForSecondaryLink,
   type ScrollQueueEntry,
 } from './scanLinker';
 import {
@@ -3795,6 +3796,242 @@ test('All Android Kotlin files across both github and play product flavors have 
   verifyFlavorSourceSet('github', [...mainFiles, ...githubFiles]);
   verifyFlavorSourceSet('play', [...mainFiles, ...playFiles]);
 });
+
+test('Pokémon with >3 tags (4-tag Shadow Mewtwo CP 4679): masks Appraisal-medallion-clipped weight (141.66kg -> 66kg) and links Summary <-> Appraisal via secondary CP in both orders', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  assert.equal(cpsMatchForSecondaryLink(4679, 4679), true);
+  assert.equal(cpsMatchForSecondaryLink(4679, 4125), false);
+  assert.equal(cpsMatchForSecondaryLink(undefined, 4679), false);
+
+  const initialInput: ScanInput = {
+    speciesName: 'Snorlax',
+    baseHeight: 2.1,
+    baseWeight: 460,
+    xxlMaxRatio: 1.75,
+    height: 3.6,
+    weight: 950,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+
+  // 1. Screenshot 1: 4-tag Shadow Mewtwo Summary (CP4679, MewtwoCFF, 4 tags pushing WEIGHT row down, 141.66kg, 2.15m, PURIFY)
+  const mewtwoSummary = parsePokemonScreenshotText(
+    `CP4679
+     2024 03/30
+     MewtwoCFF
+     107 / 192 HP
+     Master League   Level 50
+     keep shadow     Best Stats
+     141.66kg   PSYCHIC   2.15m
+     WEIGHT     PSYCHIC   HEIGHT
+     8,269,457   2,301   683
+     STARDUST   MEWTWO CANDY   MEWTWO CANDY XL
+     3,745 MEWTWO MEGA ENERGY X   8,104 MEWTWO MEGA ENERGY Y
+     PURIFY   20,000   20
+     GYMS & RAIDS   TRAINER BATTLES
+     Psycho Cut   4+1`,
+    POKEMON_SPECIES
+  );
+  assert.equal(mewtwoSummary.speciesName, 'Mewtwo');
+  assert.equal(mewtwoSummary.cp, 4679);
+  assert.equal(mewtwoSummary.weight, 141.66);
+  assert.equal(mewtwoSummary.height, 2.15);
+  assert.equal(mewtwoSummary.isShadow, true);
+
+  // 2. Screenshot 2: 4-tag Shadow Mewtwo Appraisal — 3-star medallion covers "141." and "WEIGH", leaving "66kg" and "'T"
+  const mewtwoAppraisalClipped66 = parsePokemonScreenshotText(
+    `CP4679
+     2024 03/30
+     MewtwoCFF
+     107 / 192 HP
+     Master League   Level 50
+     keep shadow
+     66kg
+     T   PSYCHIC
+     Attack
+     Defense
+     HP
+     This Mewtwo was caught on 3/30/2024 around Olathe, Kansas, United States.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 12, ivDefense: 15, ivHp: 15 }
+  );
+  assert.equal(mewtwoAppraisalClipped66.speciesName, 'Mewtwo');
+  assert.equal(mewtwoAppraisalClipped66.cp, 4679);
+  // Clipped "66kg" without intact WEIGHT MUST be masked to 0 (never treated as a 66.00kg new Pokémon!)
+  assert.equal(mewtwoAppraisalClipped66.weight, 0);
+  assert.equal(mewtwoAppraisalClipped66.height, 0);
+
+  // Direction A: Summary -> Appraisal links cleanly via CP 4679 secondary link, keeping 141.66kg, 2.15m, and Shadow!
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    mewtwoSummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  assert.equal(step1.nextLinkState.statusKind, 'awaiting-appraisal');
+  assert.equal(step1.nextInput.weight, 141.66);
+  assert.equal(step1.nextInput.height, 2.15);
+  assert.equal(step1.nextInput.isShadow, true);
+
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    mewtwoAppraisalClipped66,
+    POKEMON_SPECIES,
+    { now: 2500 }
+  );
+  assert.equal(step2.didResetForNewWeight, false);
+  assert.equal(step2.completedFullPokemon, true);
+  assert.equal(step2.nextLinkState.isLinked, true);
+  assert.equal(step2.nextLinkState.statusKind, 'linked');
+  assert.ok(step2.nextLinkState.statusMessage.includes('CP 4679'));
+  assert.equal(step2.nextInput.weight, 141.66);
+  assert.equal(step2.nextInput.height, 2.15);
+  assert.equal(step2.nextInput.ivAttack, 12);
+  assert.equal(step2.nextInput.ivDefense, 15);
+  assert.equal(step2.nextInput.ivHp, 15);
+  assert.equal(step2.nextInput.isShadow, true);
+
+  // Even if a partial decimal suffix survived on Appraisal (e.g. "41.66kg" with WEIGHT still readable),
+  // Secondary CP Linking (CP 4679 === CP 4679) STILL prevents a false new-weight wipe and links 12/15/15 onto 141.66kg!
+  const mewtwoAppraisalPartialDecimal: LocalScanResult = {
+    ...mewtwoAppraisalClipped66,
+    weight: 41.66,
+  };
+  const step2DecimalClip = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    mewtwoAppraisalPartialDecimal,
+    POKEMON_SPECIES,
+    { now: 2600 }
+  );
+  assert.equal(step2DecimalClip.didResetForNewWeight, false);
+  assert.equal(step2DecimalClip.completedFullPokemon, true);
+  assert.equal(step2DecimalClip.nextLinkState.isLinked, true);
+  assert.equal(step2DecimalClip.nextInput.weight, 141.66);
+  assert.equal(step2DecimalClip.nextInput.height, 2.15);
+  assert.equal(step2DecimalClip.nextInput.ivAttack, 12);
+  assert.equal(step2DecimalClip.nextInput.ivDefense, 15);
+  assert.equal(step2DecimalClip.nextInput.ivHp, 15);
+
+  // Direction B: Appraisal FIRST (even with clipped weight 41.66kg or 0kg) -> Close Appraisal to Summary (141.66kg, CP 4679)
+  const appFirst1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    mewtwoAppraisalPartialDecimal,
+    POKEMON_SPECIES,
+    { now: 5000 }
+  );
+  assert.equal(appFirst1.nextLinkState.statusKind, 'awaiting-summary');
+
+  const appFirst2 = applyScannedFrameToLinker(
+    appFirst1.nextLinkState,
+    appFirst1.nextInput,
+    mewtwoSummary,
+    POKEMON_SPECIES,
+    { now: 6500 }
+  );
+  assert.equal(appFirst2.didResetForNewWeight, false);
+  assert.equal(appFirst2.completedFullPokemon, true);
+  assert.equal(appFirst2.nextLinkState.isLinked, true);
+  assert.equal(appFirst2.nextInput.weight, 141.66);
+  assert.equal(appFirst2.nextInput.height, 2.15);
+  assert.equal(appFirst2.nextInput.ivAttack, 12);
+  assert.equal(appFirst2.nextInput.ivDefense, 15);
+  assert.equal(appFirst2.nextInput.ivHp, 15);
+  assert.equal(appFirst2.nextInput.isShadow, true);
+
+  // Guard 1: Swiping sideways inside Appraisal to a DIFFERENT >3-tag Mewtwo (CP 4125, weight 0, IVs 15/13/14)
+  // must NOT inherit CP 4679 Mewtwo's 2.15m / 141.66kg Summary!
+  const otherMewtwoAppraisal = parsePokemonScreenshotText(
+    `CP4125
+     Mewtwo
+     keep shadow
+     52kg
+     Attack
+     Defense
+     HP
+     This Mewtwo was caught on 4/02/2024 around Olathe, Kansas, United States.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 15, ivDefense: 13, ivHp: 14 }
+  );
+  assert.equal(otherMewtwoAppraisal.weight, 0);
+  const afterAppraisalSwipe = applyScannedFrameToLinker(
+    step2.nextLinkState,
+    step2.nextInput,
+    otherMewtwoAppraisal,
+    POKEMON_SPECIES,
+    { now: 8000 }
+  );
+  assert.equal(afterAppraisalSwipe.nextLinkState.isLinked, false);
+  assert.equal(afterAppraisalSwipe.nextLinkState.statusKind, 'awaiting-summary');
+  assert.equal(afterAppraisalSwipe.nextInput.height, 0);
+  assert.equal(afterAppraisalSwipe.nextInput.ivAttack, 15);
+  assert.equal(afterAppraisalSwipe.nextInput.ivDefense, 13);
+  assert.equal(afterAppraisalSwipe.nextInput.ivHp, 14);
+
+  // Guard 2: Summary -> Summary swipe between two different Pokémon that share identical Raid CP (CP 2387)
+  // still resets immediately on new weight!
+  const raidMewtwoA = parsePokemonScreenshotText(
+    `CP2387
+     Mewtwo
+     122.40kg   PSYCHIC   2.01m
+     WEIGHT     PSYCHIC   HEIGHT
+     GYMS & RAIDS`,
+    POKEMON_SPECIES
+  );
+  const raidMewtwoB = parsePokemonScreenshotText(
+    `CP2387
+     Mewtwo
+     135.10kg   PSYCHIC   2.12m
+     WEIGHT     PSYCHIC   HEIGHT
+     GYMS & RAIDS`,
+    POKEMON_SPECIES
+  );
+  const raidStepA = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    raidMewtwoA,
+    POKEMON_SPECIES,
+    { now: 10_000 }
+  );
+  const raidStepB = applyScannedFrameToLinker(
+    raidStepA.nextLinkState,
+    raidStepA.nextInput,
+    raidMewtwoB,
+    POKEMON_SPECIES,
+    { now: 11_000 }
+  );
+  assert.equal(raidStepB.didResetForNewWeight, true);
+  assert.equal(raidStepB.nextInput.weight, 135.1);
+  assert.equal(raidStepB.nextInput.height, 2.12);
+
+  // Verify Kotlin parity for Secondary CP Linking & Close Appraisal CP anchor
+  const showcaseKt = fs.readFileSync(
+    path.join(
+      process.cwd(),
+      'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'
+    ),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(
+      process.cwd(),
+      'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'
+    ),
+    'utf8'
+  );
+  assert.ok(showcaseKt.includes('fun cpsMatchForSecondaryLink'));
+  assert.ok(showcaseKt.includes('Linked CP ${summary.cp} ✓'));
+  assert.ok(showcaseKt.includes('summaryRestoresTrueWeightForPendingAppraisal'));
+  assert.ok(overlayKt.includes(' · CP ${scan.cp}'));
+});
+
 
 
 

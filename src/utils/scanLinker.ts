@@ -47,7 +47,7 @@ export const INITIAL_LINKED_SCAN_STATE: LinkedScanState = {
   lastSeenWeightKg: 0,
   statusKind: 'idle',
   statusMessage:
-    'Scan Pokémon Summary (height + weight + XXL), then Appraisal (IV bars) to auto-link by weight.',
+    'Scan Pokémon Summary (height + weight + XXL), then Appraisal (IV bars) to auto-link by weight (or CP fallback).',
 };
 
 export interface ScrollQueueEntry {
@@ -85,6 +85,28 @@ function speciesConflict(a?: string, b?: string): boolean {
   const keyB = baseSpeciesKey(b);
   if (!keyA || !keyB) return false;
   return keyA !== keyB;
+}
+
+/**
+ * Secondary CP link check used when the Appraisal 3-star medallion overlaps or clips WEIGHT
+ * (e.g. Pokémon with >3 tags pushing 141.66kg behind the medallion -> 0kg / 66kg / 41.66kg).
+ */
+export function cpsMatchForSecondaryLink(cpA?: number, cpB?: number): boolean {
+  if (!cpA || !cpB || cpA < 10 || cpB < 10) return false;
+  return cpA === cpB;
+}
+
+/**
+ * When Appraisal weight is completely occluded (0kg) and CP is read on both frames, reject linking
+ * only if the two CPs are genuinely unrelated (protecting tall-sprite partial digit reads like 84 vs 2984).
+ */
+function cpsClearlyConflictWhenWeightMissing(cpA?: number, cpB?: number): boolean {
+  if (!cpA || !cpB || cpA < 10 || cpB < 10) return false;
+  if (cpA === cpB) return false;
+  const sA = String(cpA);
+  const sB = String(cpB);
+  if (sA.includes(sB) || sB.includes(sA)) return false;
+  return true;
 }
 
 /**
@@ -151,15 +173,42 @@ export function applyScannedFrameToLinker(
     previewUrl: options?.previewUrl,
   };
 
-  // Fresh-Scan Guarantee: Once a new weight is detected (> 0.01 kg difference),
-  // immediately wipe ALL cached previous scan steps so stale height/IVs never carry over!
+  const hasSummary = capture.height > 0 && capture.weight > 0;
+  const hasAppraisal = capture.ivVisible;
+  const isAppraisalOrPartialWithoutHeight = hasAppraisal || capture.height <= 0;
+
+  // Fresh-Scan Guarantee with Secondary CP Protection:
+  // Once a new weight is detected (> 0.01 kg difference), wipe cached previous scan steps UNLESS
+  // we are transitioning between Summary <-> Appraisal of the SAME Pokémon where the 3-star Appraisal
+  // stamp clipped the weight (e.g. >3 tags clipping 141.66kg -> 66kg or 41.66kg while CP 4679 matches!).
   const priorWeight =
     prevState.lastSeenWeightKg ||
     prevState.summaryStep?.weight ||
     prevState.appraisalStep?.weight ||
     0;
+
+  const isAppraisalClippedWeightSameCpAsSummary =
+    isAppraisalOrPartialWithoutHeight &&
+    prevState.summaryStep !== null &&
+    now - prevState.summaryStep.timestamp <= 120_000 &&
+    !speciesConflict(prevState.summaryStep.speciesName, capture.speciesName) &&
+    cpsMatchForSecondaryLink(prevState.summaryStep.cp, capture.cp);
+
+  const isSummaryRestoringTrueWeightAfterClippedAppraisal =
+    hasSummary &&
+    !hasAppraisal &&
+    !prevState.isLinked &&
+    prevState.appraisalStep !== null &&
+    now - prevState.appraisalStep.timestamp <= 120_000 &&
+    !speciesConflict(capture.speciesName, prevState.appraisalStep.speciesName) &&
+    cpsMatchForSecondaryLink(capture.cp, prevState.appraisalStep.cp);
+
   const didResetForNewWeight =
-    capture.weight > 0 && priorWeight > 0 && Math.abs(capture.weight - priorWeight) > 0.01;
+    capture.weight > 0 &&
+    priorWeight > 0 &&
+    Math.abs(capture.weight - priorWeight) > 0.01 &&
+    !isAppraisalClippedWeightSameCpAsSummary &&
+    !isSummaryRestoringTrueWeightAfterClippedAppraisal;
 
   const activePrevState: LinkedScanState = didResetForNewWeight
     ? {
@@ -167,18 +216,20 @@ export function applyScannedFrameToLinker(
         lastSeenWeightKg: capture.weight,
       }
     : prevState;
-  const nextSeenWeight = capture.weight > 0 ? capture.weight : priorWeight;
+  const nextSeenWeight = isAppraisalClippedWeightSameCpAsSummary
+    ? prevState.summaryStep?.weight || priorWeight
+    : capture.weight > 0
+    ? capture.weight
+    : priorWeight;
 
-  const hasSummary = capture.height > 0 && capture.weight > 0;
-  const hasAppraisal = capture.ivVisible;
-
-  // If we already captured Step 1 Summary for this Pokémon (matching Weight & Species, ignoring CP),
+  // If we already captured Step 1 Summary for this Pokémon (matching primary Weight OR secondary CP),
   // mask out any Appraisal height so Step 2 never overwrites Step 1's clean Summary height!
   const matchesWaitingSummaryMeta =
     hasAppraisal &&
     activePrevState.summaryStep !== null &&
     !speciesConflict(activePrevState.summaryStep.speciesName, capture.speciesName) &&
-    !(capture.weight > 0 && !weightsMatch(activePrevState.summaryStep.weight, capture.weight));
+    (!(capture.weight > 0 && !weightsMatch(activePrevState.summaryStep.weight, capture.weight)) ||
+      cpsMatchForSecondaryLink(activePrevState.summaryStep.cp, capture.cp));
 
   // Case 1: Single combined demo screenshot (only when no pending Summary step is waiting to link)
   if (hasSummary && hasAppraisal && !matchesWaitingSummaryMeta) {
@@ -293,17 +344,29 @@ export function applyScannedFrameToLinker(
     }
 
     const waitingAppraisal = activePrevState.appraisalStep;
+    const priorAppraisalWeightMatches =
+      waitingAppraisal !== null &&
+      waitingAppraisal.weight > 0 &&
+      weightsMatch(capture.weight, waitingAppraisal.weight);
+    const priorAppraisalCpMatches =
+      waitingAppraisal !== null &&
+      cpsMatchForSecondaryLink(capture.cp, waitingAppraisal.cp);
+    const priorAppraisalUnoccludedFallback =
+      waitingAppraisal !== null &&
+      waitingAppraisal.weight <= 0 &&
+      !cpsClearlyConflictWhenWeightMissing(capture.cp, waitingAppraisal.cp) &&
+      !(
+        waitingAppraisal.height > 0 &&
+        !heightsMatchForLink(capture.height, waitingAppraisal.height)
+      );
     const canLinkWithPriorAppraisal =
       waitingAppraisal !== null &&
       !activePrevState.isLinked &&
       now - waitingAppraisal.timestamp <= 120_000 &&
-      !(waitingAppraisal.weight > 0 && !weightsMatch(capture.weight, waitingAppraisal.weight)) &&
-      !(
-        waitingAppraisal.weight <= 0 &&
-        waitingAppraisal.height > 0 &&
-        !heightsMatchForLink(capture.height, waitingAppraisal.height)
-      ) &&
-      !speciesConflict(capture.speciesName, waitingAppraisal.speciesName);
+      !speciesConflict(capture.speciesName, waitingAppraisal.speciesName) &&
+      (priorAppraisalWeightMatches ||
+        priorAppraisalCpMatches ||
+        priorAppraisalUnoccludedFallback);
 
     const mergedSpecies =
       resolvedSpecies ??
@@ -357,6 +420,11 @@ export function applyScannedFrameToLinker(
           ...new Set([...(capture.detectedMoves ?? []), ...(waitingAppraisal.detectedMoves ?? [])]),
         ],
       };
+      const appraisalFirstLinkVia = priorAppraisalWeightMatches
+        ? `${capture.weight.toFixed(2)} kg weight`
+        : priorAppraisalCpMatches
+        ? `CP ${capture.cp} secondary link`
+        : `${capture.weight.toFixed(2)} kg summary`;
       return {
         nextLinkState: {
           summaryStep: enrichedSummary,
@@ -365,11 +433,11 @@ export function applyScannedFrameToLinker(
           linkedHeightM: capture.height,
           lastSeenWeightKg: nextSeenWeight,
           statusKind: 'linked',
-          statusMessage: `Linked Summary + Appraisal via ${capture.weight.toFixed(
+          statusMessage: `Linked Summary + Appraisal via ${appraisalFirstLinkVia} — ${enrichedSummary.speciesName} (${capture.height.toFixed(
             2
-          )} kg weight — ${enrichedSummary.speciesName} (${capture.height.toFixed(2)} m · IVs ${
-            waitingAppraisal.ivAttack
-          }/${waitingAppraisal.ivDefense}/${waitingAppraisal.ivHp}).`,
+          )} m · IVs ${waitingAppraisal.ivAttack}/${waitingAppraisal.ivDefense}/${
+            waitingAppraisal.ivHp
+          }).`,
         },
         nextInput,
         completedFullPokemon: true,
@@ -421,33 +489,44 @@ export function applyScannedFrameToLinker(
     };
   }
 
-  // Case 3: Appraisal screen scanned (Height masked on Appraisal; CP ignored; match via Weight!)
+  // Case 3: Appraisal screen scanned (Height masked on Appraisal; link via primary Weight, or secondary CP when >3 tags overlap Weight!)
   if (hasAppraisal) {
     const waitingSummary = activePrevState.summaryStep;
     const weightMatches =
       waitingSummary !== null &&
       capture.weight > 0 &&
       weightsMatch(waitingSummary.weight, capture.weight);
+    const cpSecondaryMatches =
+      waitingSummary !== null &&
+      now - waitingSummary.timestamp <= 120_000 &&
+      cpsMatchForSecondaryLink(waitingSummary.cp, capture.cp);
     const heightMatchesWhenWeightAbsent =
       waitingSummary !== null &&
       capture.weight <= 0 &&
       capture.height > 0 &&
+      !cpsClearlyConflictWhenWeightMissing(waitingSummary.cp, capture.cp) &&
       heightsMatchForLink(waitingSummary.height, capture.height);
     const recentUnoccludedFallback =
       waitingSummary !== null &&
       capture.weight <= 0 &&
       capture.height <= 0 &&
+      !cpsClearlyConflictWhenWeightMissing(waitingSummary.cp, capture.cp) &&
       now - waitingSummary.timestamp <= 120_000;
 
     const compatibleMeta =
       waitingSummary !== null &&
       !speciesConflict(waitingSummary.speciesName, capture.speciesName) &&
-      !(capture.weight > 0 && !weightsMatch(waitingSummary.weight, capture.weight));
+      (weightMatches ||
+        cpSecondaryMatches ||
+        !(capture.weight > 0 && !weightsMatch(waitingSummary.weight, capture.weight)));
 
     if (
       waitingSummary &&
       compatibleMeta &&
-      (weightMatches || heightMatchesWhenWeightAbsent || recentUnoccludedFallback)
+      (weightMatches ||
+        cpSecondaryMatches ||
+        heightMatchesWhenWeightAbsent ||
+        recentUnoccludedFallback)
     ) {
       const mergedSpecies =
         waitingSummary.matchedSpecies ??
@@ -496,6 +575,8 @@ export function applyScannedFrameToLinker(
 
       const linkNote = weightMatches
         ? `via ${waitingSummary.weight.toFixed(2)} kg weight`
+        : cpSecondaryMatches
+        ? `via CP ${waitingSummary.cp} secondary link`
         : `to active ${finalSpeciesName} summary`;
 
       return {

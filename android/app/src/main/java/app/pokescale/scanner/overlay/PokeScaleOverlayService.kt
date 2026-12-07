@@ -1415,12 +1415,12 @@ class PokeScaleOverlayService : Service() {
         if (scan.heightM <= 0.0 || scan.nickname.isBlank()) {
             tvNickname?.text = "Close Appraisal"
             tvScore?.text = "IVs ${scan.ivAttack}/${scan.ivDefense}/${scan.ivHp}"
-            val weightPart = if (scan.weightKg > 0.0) {
-                String.format(Locale.US, " · %.2fkg", scan.weightKg)
-            } else {
-                ""
+            val anchorPart = when {
+                scan.weightKg > 0.0 -> String.format(Locale.US, " · %.2fkg", scan.weightKg)
+                scan.cp != null && scan.cp >= 10 -> " · CP ${scan.cp}"
+                else -> ""
             }
-            tvMeta?.text = "${scan.speciesName}$weightPart · Close for Height"
+            tvMeta?.text = "${scan.speciesName}$anchorPart · Close for Height"
             return
         }
 
