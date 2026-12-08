@@ -33,7 +33,6 @@ android {
         targetSdk = 36
         versionCode = autoVersionCode
         versionName = "1.3.2"
-        resValue("string", "default_github_repo", safeGithubRepo)
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }
 
@@ -41,6 +40,7 @@ android {
     productFlavors {
         create("github") {
             dimension = "distribution"
+            resValue("string", "default_github_repo", safeGithubRepo)
         }
         create("play") {
             dimension = "distribution"

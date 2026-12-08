@@ -1117,7 +1117,7 @@ test('Appraisal masks out right-side clipped partial height (0.46m -> 46m) and l
      Rowlet
      2.05kg   XXL 46m
      WEIGHT   GRASS / FL   GHT
-     Hey, sportsfan986! You want me to check out your Rowlet? It's massive!`,
+     Hey, Trainer! You want me to check out your Rowlet? It's massive!`,
     POKEMON_SPECIES,
     { detected: false, ivAttack: 10, ivDefense: 10, ivHp: 10 }
   );

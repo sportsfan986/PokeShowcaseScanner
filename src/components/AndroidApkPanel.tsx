@@ -399,7 +399,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
     const normalized = normalizeGithubRepoSlug(githubRepoInput);
     if (!normalized) {
       setReleaseResult(null);
-      setReleaseCheckError('Enter your GitHub repository in "owner/repo" format (e.g. sportsfan986/pokescale).');
+      setReleaseCheckError('Enter your GitHub repository in "owner/repo" format (e.g. owner/pokescale).');
       return;
     }
     setGithubRepoInput(normalized);
@@ -651,7 +651,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                     type="text"
                     value={githubRepoInput}
                     onChange={(e) => setGithubRepoInput(e.target.value)}
-                    placeholder="owner/repo (e.g. sportsfan986/pokescale)"
+                    placeholder="owner/repo (e.g. owner/pokescale)"
                     className="flex-1 min-h-[40px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-900 focus:outline-none focus:border-blue-600"
                   />
                   <button
