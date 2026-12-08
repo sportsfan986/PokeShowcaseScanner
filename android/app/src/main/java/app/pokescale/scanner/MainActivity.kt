@@ -15,7 +15,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.UnderlineSpan
 import android.util.TypedValue
 import java.util.Locale
 import android.view.Gravity
@@ -36,6 +40,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import app.pokescale.scanner.engine.ActivePokemonScan
 import app.pokescale.scanner.engine.NamingPreferences
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
@@ -932,6 +939,15 @@ class MainActivity : AppCompatActivity() {
         rootWrapper.addView(rootScroll)
         rootWrapper.addView(bannerHost)
         setContentView(rootWrapper)
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = true
+        ViewCompat.setOnApplyWindowInsetsListener(rootWrapper) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(rootWrapper)
 
         DistributionHooks.onActivityCreated(this) {
             refreshDistributionUi()
@@ -1183,6 +1199,38 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             Toast.makeText(this, "Could not open link: $url", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun makeSubtleLinkText(
+        prefix: String,
+        linkText: String,
+        linkColorHex: String = "#475569"
+    ): SpannableString {
+        val full = prefix + linkText
+        val span = SpannableString(full)
+        if (prefix.isNotEmpty()) {
+            span.setSpan(
+                ForegroundColorSpan(Color.parseColor("#64748B")),
+                0,
+                prefix.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        if (linkText.isNotEmpty()) {
+            span.setSpan(
+                ForegroundColorSpan(Color.parseColor(linkColorHex)),
+                prefix.length,
+                full.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            span.setSpan(
+                UnderlineSpan(),
+                prefix.length,
+                full.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        return span
     }
 
     private fun buildAboutLegalCard(speciesCount: Int): LinearLayout {
@@ -2842,18 +2890,39 @@ class MainActivity : AppCompatActivity() {
         secondaryExportRow.addView(btnExportCsv)
         secondaryExportRow.addView(btnPvpPruneSent)
 
+        val companionLinksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(2)
+            }
+        }
         val silphScopeCompanionLink = TextView(this).apply {
-            text = "Companion battle overlay & IV Lab: silphscopepvp.com ↗"
-            setTextColor(Color.parseColor("#2563EB"))
+            text = makeSubtleLinkText("Companion IV Lab: ", "silphscopepvp.com ↗")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(0, dp(10), 0, dp(2))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { openExternalUrl("https://silphscopepvp.com") }
         }
+        val silphScopeIvLabLink = TextView(this).apply {
+            text = makeSubtleLinkText("", "IV Lab ↗")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+            setOnClickListener { openExternalUrl("https://silphscopepvp.com/?view=ivlab") }
+        }
+        companionLinksRow.addView(silphScopeCompanionLink)
+        companionLinksRow.addView(silphScopeIvLabLink)
 
         exportCard.addView(selRow)
         exportCard.addView(btnPvpSendSilphScope)
         exportCard.addView(secondaryExportRow)
-        exportCard.addView(silphScopeCompanionLink)
+        exportCard.addView(companionLinksRow)
         wrapper.addView(exportCard)
 
         // 4. Candidate Rows List Container
@@ -3010,6 +3079,16 @@ class MainActivity : AppCompatActivity() {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 }
             )
+            if (pvpActiveList.isEmpty()) {
+                emptyCard.addView(
+                    TextView(this).apply {
+                        text = makeSubtleLinkText("Analyze exported rosters at ", "silphscopepvp.com ↗")
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setPadding(0, dp(8), 0, 0)
+                        setOnClickListener { openExternalUrl("https://silphscopepvp.com") }
+                    }
+                )
+            }
             pvpRowsContainer.addView(emptyCard)
             return
         }

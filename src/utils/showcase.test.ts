@@ -1021,6 +1021,21 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(mainActivityKt.includes('StartIntentSenderForResult'));
   assert.ok(mainActivityKt.includes('startNativeDriveAuthorization'));
   assert.ok(mainActivityKt.includes('openCsvImportDialog'));
+  assert.ok(mainActivityKt.includes('makeSubtleLinkText'));
+  assert.ok(mainActivityKt.includes('https://silphscopepvp.com/?view=ivlab'));
+
+  const appTsx = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const pvpPanelTsx = fs.readFileSync(
+    path.join(root, 'src/components/PvpScansPanel.tsx'),
+    'utf8'
+  );
+  assert.ok(appTsx.includes('pvp-header-silphscope-link'));
+  assert.ok(appTsx.includes('https://silphscopepvp.com'));
+  assert.ok(pvpPanelTsx.includes('silphscope-companion-link'));
+  assert.ok(pvpPanelTsx.includes('silphscope-ivlab-link'));
+  assert.ok(pvpPanelTsx.includes('pvp-banner-silphscope-link'));
+  assert.ok(pvpPanelTsx.includes('pvp-empty-silphscope-link'));
+  assert.ok(pvpPanelTsx.includes('https://silphscopepvp.com/?view=ivlab'));
 });
 
 test('parsePokemonScreenshotText handles CP thousands commas, adjacent 0.79mXXL badge, CANDY XL exclusion, and evolved species over base CANDY', () => {
@@ -3624,6 +3639,9 @@ test('Android MainActivity hides Floating HUD Permission card once permission is
   assert.ok(engineKt.includes('whiteCircledIvs'));
   assert.ok(engineKt.includes('blackCircledIvs'));
   assert.ok(engineKt.includes('fun takeCodePoints'));
+  assert.ok(mainKt.includes('WindowInsetsCompat.Type.systemBars()'));
+  assert.ok(mainKt.includes('WindowInsetsCompat.Type.displayCutout()'));
+  assert.ok(mainKt.includes('isAppearanceLightStatusBars = true'));
 });
 
 test('All Android Kotlin files across both github and play product flavors have valid cross-package project imports and balanced delimiters', async () => {
