@@ -27,21 +27,6 @@ android {
         .trim()
         .replace(Regex("[^A-Za-z0-9_.-]"), "")
 
-    // AdMob App ID & Banner Unit ID for the Google Play flavor (defaults to Google's official safe test IDs
-    // until POKE_ADMOB_APP_ID and POKE_ADMOB_BANNER_UNIT_ID repository secrets are configured).
-    val safeAdmobAppId = (
-        System.getenv("POKE_ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
-            ?: "ca-app-pub-3940256099942544~3347511713"
-        )
-        .trim()
-        .replace(Regex("[^A-Za-z0-9_~/-]"), "")
-    val safeAdmobBannerUnitId = (
-        System.getenv("POKE_ADMOB_BANNER_UNIT_ID")?.takeIf { it.isNotBlank() }
-            ?: "ca-app-pub-3940256099942544/9214589741"
-        )
-        .trim()
-        .replace(Regex("[^A-Za-z0-9_~/-]"), "")
-
     defaultConfig {
         applicationId = "app.pokescale.scanner"
         minSdk = 26
@@ -59,8 +44,6 @@ android {
         }
         create("play") {
             dimension = "distribution"
-            manifestPlaceholders["admobAppId"] = safeAdmobAppId
-            resValue("string", "admob_banner_unit_id", safeAdmobBannerUnitId)
         }
     }
 
@@ -166,9 +149,7 @@ dependencies {
     // Coroutines for non-blocking frame analysis
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Google Play flavor ONLY (keeps the GitHub release APK 100% free of ad SDKs)
-    "playImplementation"("com.google.android.gms:play-services-ads:23.3.0")
-    "playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")
+    // Pure 100% free & ad-free across both github and play flavors (zero ad, billing, or tracker SDKs)
 }
 
 // Automatically bundle /src/data/speciesSeed.json into Android assets when building from the hybrid repo

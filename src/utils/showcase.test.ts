@@ -790,9 +790,9 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('create("github")'));
   assert.ok(appGradle.includes('create("play")'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
-  assert.ok(appGradle.includes('"playImplementation"("com.google.android.gms:play-services-ads:23.3.0")'));
+  assert.ok(!appGradle.includes('play-services-ads'));
   assert.ok(!appGradle.includes('billingclient'));
-  assert.ok(appGradle.includes('"playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")'));
+  assert.ok(!appGradle.includes('user-messaging-platform'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
   assert.ok(appGradle.includes('enableV2Signing = true'));
@@ -829,6 +829,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(mainActivityKt.includes('DistributionHooks.attachBottomBannerIfEligible'));
   assert.ok(mainActivityKt.includes('DistributionHooks.buildMainPageSupportCard'));
   assert.ok(mainActivityKt.includes('1. View & Scan the Basics'));
+  assert.ok(mainActivityKt.includes('https://pokescale-app.pages.dev/privacy'));
   assert.ok(mainActivityKt.includes('silphscopepvp.com'));
   assert.ok(mainActivityKt.includes('Independent unofficial companion utility'));
   assert.ok(!mainActivityKt.includes('performDownloadAndInstallUpdate'));
@@ -848,9 +849,9 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(!githubHooksKt.includes('UserMessagingPlatform'));
   assert.ok(!playHooksKt.includes('BillingClient'));
   assert.ok(playHooksKt.includes('buildMainPageSupportCard'));
-  assert.ok(playHooksKt.includes('AdView'));
-  assert.ok(playHooksKt.includes('UserMessagingPlatform'));
-  assert.ok(playHooksKt.includes('showPrivacyOptionsForm'));
+  assert.ok(!playHooksKt.includes('AdView'));
+  assert.ok(!playHooksKt.includes('MobileAds'));
+  assert.ok(!playHooksKt.includes('UserMessagingPlatform'));
   assert.ok(playHooksKt.includes('PokeScale (Google Play Edition)'));
   assert.ok(!playHooksKt.includes('"remove_ads_pro"'));
   assert.ok(proUnlockStoreKt.includes('KEY_AD_FREE_UNLOCKED = "pro_ad_free_unlocked"'));

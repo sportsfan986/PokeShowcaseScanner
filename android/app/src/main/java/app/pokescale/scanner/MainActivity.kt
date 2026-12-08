@@ -1315,8 +1315,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openExternalUrl(url) }
         }
         linksRow.addView(makeLinkBtn("SilphScope ↗", "https://silphscopepvp.com", 6))
-        linksRow.addView(makeLinkBtn("Privacy Policy", "https://silphscopepvp.com/pokescale/privacy", 6))
-        linksRow.addView(makeLinkBtn("Terms", "https://silphscopepvp.com/pokescale/terms", 0))
+        linksRow.addView(makeLinkBtn("Privacy Policy", "https://pokescale-app.pages.dev/privacy", 6))
+        linksRow.addView(makeLinkBtn("Terms", "https://pokescale-app.pages.dev/terms", 0))
         card.addView(linksRow)
         return card
     }
