@@ -49,17 +49,17 @@ jobs:
           fi
           keytool -list -keystore android/app/pokescale-release.keystore -storepass "${POKE_KEYSTORE_PASSWORD:-pokescale123}"
 
-      - name: Set up Android SDK 35
+      - name: Set up Android SDK 36
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-35 platform-tools build-tools;35.0.0'
+          packages: 'platforms;android-36 platform-tools build-tools;35.0.0'
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Assemble Ad-Free GitHub APK & Signed Google Play Store AAB (API 35)
+      - name: Assemble Ad-Free GitHub APK & Signed Google Play Store AAB (API 36)
         working-directory: android
         env:
           POKE_GITHUB_REPO: ${{ github.repository }}
@@ -127,5 +127,5 @@ jobs:
             --target "${{ github.sha }}" \
             --latest \
             --title "PokeScale v1.3.2 (Build #${POKE_VERSION_CODE}) — Ho-Oh 2nd-Move OCR Fix, IVs Only 2+ Suffixes & Play UMP Consent" \
-            --notes "Ad-Free GitHub Release APK v1.3.2 (versionCode ${POKE_VERSION_CODE}, Android API 35): Fixes 2nd charged-move OCR detection on Ho-Oh and dual-moved Pokémon (spatial ML Kit OCR line sorting, I/l glitch normalization, 2-charged-move detection, and cross-frame move merging); includes 2 (dual move) and + (legacy move) symbols on IVs Only / Master League nicknames; adds Google UMP GDPR consent gate for the Play Store flavor. Signed Google Play .aab bundle (with AdMob + one-time Remove Ads Billing unlock) is available in Actions Artifacts as PokeScale-PlayStore-AAB." || \
+            --notes "Ad-Free GitHub Release APK v1.3.2 (versionCode ${POKE_VERSION_CODE}, Android API 36): Fixes 2nd charged-move OCR detection on Ho-Oh and dual-moved Pokémon (spatial ML Kit OCR line sorting, I/l glitch normalization, 2-charged-move detection, and cross-frame move merging); includes 2 (dual move) and + (legacy move) symbols on IVs Only / Master League nicknames; adds Google UMP GDPR consent gate for the Play Store flavor. Signed Google Play .aab bundle (with AdMob + one-time Remove Ads Billing unlock) is available in Actions Artifacts as PokeScale-PlayStore-AAB." || \
             echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-GitHub-AdFree-APK from Artifacts."

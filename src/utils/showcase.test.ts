@@ -785,13 +785,13 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
   assert.ok(appGradle.includes('versionName = "1.3.2"'));
-  assert.ok(appGradle.includes('compileSdk = 35'));
-  assert.ok(appGradle.includes('targetSdk = 35'));
+  assert.ok(appGradle.includes('compileSdk = 36'));
+  assert.ok(appGradle.includes('targetSdk = 36'));
   assert.ok(appGradle.includes('create("github")'));
   assert.ok(appGradle.includes('create("play")'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(appGradle.includes('"playImplementation"("com.google.android.gms:play-services-ads:23.3.0")'));
-  assert.ok(appGradle.includes('"playImplementation"("com.android.billingclient:billing-ktx:7.0.0")'));
+  assert.ok(appGradle.includes('"playImplementation"("com.android.billingclient:billing:8.0.0")'));
   assert.ok(appGradle.includes('"playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
@@ -895,7 +895,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
   assert.ok(workflow.includes('v1.3.2'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
-  assert.ok(workflow.includes('platforms;android-35'));
+  assert.ok(workflow.includes('platforms;android-36'));
   assert.ok(workflow.includes('speciesSeed.json'));
 
   const barScannerKt = fs.readFileSync(

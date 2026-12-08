@@ -1,6 +1,6 @@
 # PokeScale — Antigravity Workspace & Architecture Guide
 
-PokeScale (`app.pokescale.scanner`, currently `v1.3.2`, Android API 35) is an offline Pokémon GO Showcase score calculator, 12-character nickname formatter, and PvP candidate logger/exporter (with companion handoff to `https://silphscopepvp.com`).
+PokeScale (`app.pokescale.scanner`, currently `v1.3.2`, Android API 36) is an offline Pokémon GO Showcase score calculator, 12-character nickname formatter, and PvP candidate logger/exporter (with companion handoff to `https://silphscopepvp.com`).
 
 This single repository houses **both** the **Web / PWA companion app** (`/src`, `/server.ts`) and the **100% Native Kotlin Android app** (`/android`) with dual distribution flavors (`github` and `play`).
 
@@ -16,7 +16,7 @@ This single repository houses **both** the **Web / PWA companion app** (`/src`, 
   - `/src/utils/googleDriveSync.ts` — Client-only Google Identity Services (`drive.file` scope ONLY) two-way LWW sync to `PokeScale_PvP_Scans_v1.json`.
   - `/src/utils/showcase.test.ts` — **35-test fast regression suite (`node:test`)** covering all math, OCR edge cases, pixel IV bar screenshots, linker state machines, AND static Kotlin cross-package symbol/brace verification across both `github` and `play` flavors.
 
-- **Native Android (`/android`, Kotlin, `minSdk = 26`, `targetSdk = 35`, `compileSdk = 35`)**
+- **Native Android (`/android`, Kotlin, `minSdk = 26`, `targetSdk = 36`, `compileSdk = 36`)**
   - `/android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt` — Native Kotlin mirror of `showcase.ts` + `localScanner.ts` + `TwoStepScanLinker` (`scanLinker.ts`), powered by bundled Google ML Kit Latin Text Recognition (`com.google.mlkit:text-recognition:16.0.1` — 100% offline, zero LLM/cloud calls).
   - `/android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt` — Native pixel IV bar & gender icon analyzer.
   - `/android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt` — Native offline Great/Ultra/Master League ranker & move detector.
@@ -25,7 +25,7 @@ This single repository houses **both** the **Web / PWA companion app** (`/src`, 
   - `/android/app/src/main/java/app/pokescale/scanner/MainActivity.kt` — 4-tab native UI (`Overlay HUD`, `PvP Scans`, `Manual / Format`, `Settings`).
   - **Product Flavors (`dimension = "distribution"`)**:
     - `github` (`/android/app/src/github/...`) — **100% Ad-Free GitHub Edition**. Zero AdMob/Billing dependencies; includes on-demand `GithubApkUpdater` in `Settings`. Built as `PokeScale.apk` and published to GitHub Releases.
-    - `play` (`/android/app/src/play/...`) — **Google Play Store Edition**. Zero external self-updater bytecode (strict Google Play Device & Network Abuse compliance). Anchored adaptive AdMob banner at the bottom of `MainActivity` ONLY (hidden once `"remove_ads_pro"` is unlocked via Google Play Billing v7 or Play Promo Code).
+    - `play` (`/android/app/src/play/...`) — **Google Play Store Edition**. Zero external self-updater bytecode (strict Google Play Device & Network Abuse compliance). Anchored adaptive AdMob banner at the bottom of `MainActivity` ONLY (hidden once `"remove_ads_pro"` is unlocked via Google Play Billing v8 or Play Promo Code).
 
 ---
 

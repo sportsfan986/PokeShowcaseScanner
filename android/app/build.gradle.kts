@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "app.pokescale.scanner"
-    compileSdk = 35
+    compileSdk = 36
 
     // Auto-incrementing UTC 10-second timestamp (~179,645,000 in 2026; max 2,147,483,647 in year 2650).
     // Guarantees EVERY build — even across brand-new GitHub repos where run_number resets to 1 — has a
@@ -51,7 +51,7 @@ android {
     defaultConfig {
         applicationId = "app.pokescale.scanner"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = autoVersionCode
         versionName = "1.3.2"
         resValue("string", "default_github_repo", safeGithubRepo)
@@ -175,7 +175,7 @@ dependencies {
 
     // Google Play flavor ONLY (keeps the GitHub release APK 100% free of ad & billing SDKs)
     "playImplementation"("com.google.android.gms:play-services-ads:23.3.0")
-    "playImplementation"("com.android.billingclient:billing-ktx:7.0.0")
+    "playImplementation"("com.android.billingclient:billing:8.0.0")
     "playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")
 }
 

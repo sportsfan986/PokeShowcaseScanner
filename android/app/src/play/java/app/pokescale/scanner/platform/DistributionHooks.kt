@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Zero external GitHub APK self-updater code (100% Google Play Device & Network Abuse policy compliant).
  * - Anchored adaptive AdMob banner strictly at the bottom of MainActivity (NEVER in the floating Pokémon GO overlay).
  * - Google UMP GDPR/EEA consent gate before requesting ads + optional Privacy Choices trigger.
- * - Google Play Billing v7 one-time "remove_ads_pro" purchase + Restore Purchase + Play Console Promo Code redemption.
+ * - Google Play Billing v8 one-time "remove_ads_pro" purchase + Restore Purchase + Play Console Promo Code redemption.
  */
 object DistributionHooks {
 
@@ -242,6 +242,7 @@ object DistributionHooks {
                     .enableOneTimeProducts()
                     .build()
             )
+            .enableAutoServiceReconnection()
             .build()
         billingClient = client
 
@@ -270,7 +271,8 @@ object DistributionHooks {
         val params = QueryProductDetailsParams.newBuilder()
             .setProductList(productList)
             .build()
-        client.queryProductDetailsAsync(params) { result, detailsList ->
+        client.queryProductDetailsAsync(params) { result, queryProductDetailsResult ->
+            val detailsList = queryProductDetailsResult.productDetailsList
             if (result.responseCode == BillingClient.BillingResponseCode.OK && detailsList.isNotEmpty()) {
                 cachedRemoveAdsProduct = detailsList.firstOrNull()
                 activity.runOnUiThread { entitlementCallback?.invoke() }
