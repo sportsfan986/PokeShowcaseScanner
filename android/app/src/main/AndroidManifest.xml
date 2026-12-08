@@ -15,7 +15,7 @@
     <!-- Allows launching Pokémon GO directly when starting the floating overlay on Android 11+ -->
     <queries>
         <package android:name="com.nianticlabs.pokemongo" />
-        <package android:name="com.gbl.overlay" />
+        <package android:name="com.silphscopepvp.app" />
     </queries>
 
     <application

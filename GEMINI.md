@@ -21,7 +21,7 @@ This single repository houses **both** the **Web / PWA companion app** (`/src`, 
   - `/android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt` — Native pixel IV bar & gender icon analyzer.
   - `/android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt` — Native offline Great/Ultra/Master League ranker & move detector.
   - `/android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt` — Foreground `MediaProjection` + `TYPE_APPLICATION_OVERLAY` floating HUD over Pokémon GO (`foregroundServiceType="mediaProjection"`).
-  - `/android/app/src/main/java/app/pokescale/scanner/pvp/PvpCandidateStore.kt` & `sync/GoogleDrivePvpSync.kt` — Native PvP store, `silphscope://` deep-link handoff (`com.gbl.overlay`), and native `Identity.getAuthorizationClient` (`drive.file`) sync.
+  - `/android/app/src/main/java/app/pokescale/scanner/pvp/PvpCandidateStore.kt` & `sync/GoogleDrivePvpSync.kt` — Native PvP store, `silphscope://` deep-link handoff (`com.silphscopepvp.app`), and native `Identity.getAuthorizationClient` (`drive.file`) sync.
   - `/android/app/src/main/java/app/pokescale/scanner/MainActivity.kt` — 4-tab native UI (`Overlay HUD`, `PvP Scans`, `Manual / Format`, `Settings`).
   - **Product Flavors (`dimension = "distribution"`)**:
     - `github` (`/android/app/src/github/...`) — **100% Ad-Free GitHub Edition**. Zero AdMob/Billing dependencies; includes on-demand `GithubApkUpdater` in `Settings`. Built as `PokeScale.apk` and published to GitHub Releases.

@@ -977,7 +977,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(pvpStoreKt.includes('SCHEMA_VERSION = "pokescale_pvp_v1"'));
   assert.ok(pvpStoreKt.includes('MASTER_LEAGUE_IV_TOTAL_MIN = 42'));
   assert.ok(pvpStoreKt.includes('silphscope://ivlab?p='));
-  assert.ok(pvpStoreKt.includes('com.gbl.overlay'));
+  assert.ok(pvpStoreKt.includes('com.silphscopepvp.app'));
   assert.ok(pvpStoreKt.includes('parseImportedPvpCsv'));
   assert.ok(driveSyncKt.includes('https://www.googleapis.com/auth/drive.file'));
   assert.ok(driveSyncKt.includes('PokeScale_PvP_Scans_v1.json'));
@@ -1006,7 +1006,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(!webDriveSyncTs.includes('GOCSPX-'));
   assert.ok(!driveSyncKt.includes('GOCSPX-'));
-  assert.ok(manifest.includes('com.gbl.overlay'));
+  assert.ok(manifest.includes('com.silphscopepvp.app'));
   assert.ok(manifest.includes('oauth2redirect'));
   assert.ok(
     manifest.includes(

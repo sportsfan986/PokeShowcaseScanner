@@ -81,7 +81,7 @@ object PvpCandidateStore {
     const val SCHEMA_VERSION = "pokescale_pvp_v1"
     const val MASTER_LEAGUE_IV_TOTAL_MIN = 42 // >= 42/45 (93.3% - 100%, >93%)
     const val TOMBSTONE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
-    const val SILPHSCOPE_PACKAGE = "com.gbl.overlay"
+    const val SILPHSCOPE_PACKAGE = "com.silphscopepvp.app"
     const val MAX_DEEPLINK_CANDIDATES = 15
 
     private const val PREFS_NAME = "pokescale_prefs"
