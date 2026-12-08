@@ -242,6 +242,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
                 refreshPvpScansList()
+                refreshNamingPreview()
             },
             onError = { err ->
                 isDriveSyncBusy = false
@@ -283,6 +284,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
                 refreshPvpScansList()
+                refreshNamingPreview()
             },
             onError = { err ->
                 isDriveSyncBusy = false
@@ -970,6 +972,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, err.message ?: "Google Drive auth failed", Toast.LENGTH_LONG).show()
                 }
                 refreshPvpScansList()
+                refreshNamingPreview()
             }
         }
     }
@@ -1239,12 +1242,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveNamingPreferences(prefs: NamingPreferences) {
-        fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
-        val json = """{"maxLength":${prefs.maxLength},"scoreDigits":${prefs.scoreDigits},"xxsScoreDigits":${prefs.xxsScoreDigits},"order":"${esc(prefs.order)}","separator":"${esc(prefs.separator)}","lettersOnly":${prefs.lettersOnly},"nameCase":"${esc(prefs.nameCase)}","appendHexIvs":${prefs.appendHexIvs},"ivFormat":"${esc(prefs.ivFormat)}","circledIvStyle":"${esc(prefs.circledIvStyle)}","perfectIvSymbol":"${esc(prefs.perfectIvSymbol)}","symbols":{"XXL":"${esc(prefs.xxlSymbol)}","XL":"${esc(prefs.xlSymbol)}","Normal":"${esc(prefs.normalSymbol)}","XS":"${esc(prefs.xsSymbol)}","XXS":"${esc(prefs.xxsSymbol)}"},"pvpNaming":{"greatPrefix":"${esc(prefs.pvpGreatPrefix)}","ultraPrefix":"${esc(prefs.pvpUltraPrefix)}","dualMoveSymbol":"${esc(prefs.pvpDualMoveSymbol)}","legacyMoveSymbol":"${esc(prefs.pvpLegacyMoveSymbol)}","rankDigits":${prefs.pvpRankDigits},"defaultXxlCombo":${prefs.pvpDefaultXxlCombo}}}"""
-        getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("naming_config_json", json)
-            .apply()
+        ShowcaseEngine.saveNamingPreferences(this, prefs)
+        GoogleDrivePvpSync.scheduleSync(this) {
+            refreshPvpScansList()
+            refreshNamingPreview()
+        }
     }
 
     private fun refreshNamingPreview() {
@@ -2895,6 +2897,7 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                 }
                 refreshPvpScansList()
+                refreshNamingPreview()
             }.onFailure { err ->
                 if (!silent && err.message?.contains("expired", ignoreCase = true) == true) {
                     startNativeDriveAuthorization()
@@ -3453,10 +3456,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun syncNamingConfig(json: String) {
-            getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-                .edit()
-                .putString("naming_config_json", json)
-                .apply()
+            val parsed = ShowcaseEngine.parseNamingPreferencesJson(json)
+            if (parsed != null) {
+                ShowcaseEngine.saveNamingPreferences(this@MainActivity, parsed)
+            } else {
+                getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(ShowcaseEngine.NAMING_CONFIG_JSON_KEY, json)
+                    .putLong(ShowcaseEngine.NAMING_CONFIG_UPDATED_AT_MS_KEY, System.currentTimeMillis())
+                    .apply()
+            }
         }
 
         @JavascriptInterface

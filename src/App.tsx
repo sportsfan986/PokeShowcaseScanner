@@ -47,7 +47,9 @@ import {
   clearDriveSessionToken,
   getConnectedGoogleDriveEmail,
   getLastGoogleDriveSyncMs,
+  getLocalNamingConfigUpdatedAtMs,
   hasActiveDriveSessionToken,
+  setLocalNamingConfigUpdatedAtMs,
   syncPvpCandidatesWithGoogleDrive,
 } from './utils/googleDriveSync';
 import {
@@ -190,6 +192,9 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pvpCandidatesRef = useRef(pvpCandidates);
   pvpCandidatesRef.current = pvpCandidates;
+  const namingConfigRef = useRef(namingConfig);
+  namingConfigRef.current = namingConfig;
+  const namingConfigUpdatedAtMsRef = useRef<number>(getLocalNamingConfigUpdatedAtMs());
   const debouncedSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -479,8 +484,15 @@ export default function App() {
     try {
       const result = await syncPvpCandidatesWithGoogleDrive(pvpCandidatesRef.current, {
         interactive,
+        namingConfig: namingConfigRef.current,
+        namingConfigUpdatedAtMs: namingConfigUpdatedAtMsRef.current,
       });
       setPvpCandidates(result.merged);
+      if (result.appliedRemoteNamingConfig && result.namingConfig) {
+        namingConfigUpdatedAtMsRef.current = result.namingConfigUpdatedAtMs;
+        setLocalNamingConfigUpdatedAtMs(result.namingConfigUpdatedAtMs);
+        setNamingConfig(result.namingConfig);
+      }
       setLastDriveSyncMs(result.syncedAtMs);
       setDriveConnected(hasActiveDriveSessionToken());
       setDriveAccountEmail(result.connectedEmail ?? getConnectedGoogleDriveEmail());
@@ -494,6 +506,14 @@ export default function App() {
     } finally {
       setDriveSyncing(false);
     }
+  }
+
+  function handleUserNamingConfigChange(next: NamingConfig) {
+    const ts = Date.now();
+    namingConfigUpdatedAtMsRef.current = ts;
+    setLocalNamingConfigUpdatedAtMs(ts);
+    setNamingConfig(next);
+    scheduleDebouncedDriveSync();
   }
 
   function handleDisconnectDrive() {
@@ -1084,7 +1104,7 @@ export default function App() {
         )}
 
         {activeTab === 'format' && (
-          <NamingConfigPanel config={namingConfig} onChange={setNamingConfig} />
+          <NamingConfigPanel config={namingConfig} onChange={handleUserNamingConfigChange} />
         )}
 
         {activeTab === 'apk' && (

@@ -493,7 +493,9 @@ object PvpCandidateStore {
     fun buildExportPayloadJson(
         records: List<PvpCandidateRecord>,
         includeDeletedTombstones: Boolean = false,
-        pretty: Boolean = false
+        pretty: Boolean = false,
+        namingConfigJson: JSONObject? = null,
+        namingConfigUpdatedAtMs: Long? = null
     ): String {
         val filtered = if (includeDeletedTombstones) {
             records.sortedByDescending { it.updatedAtMs }
@@ -507,6 +509,10 @@ object PvpCandidateStore {
             put("schema", SCHEMA_VERSION)
             put("exportedAt", isoFmt.format(Date()))
             put("candidates", serializeRecordArray(filtered))
+            if (namingConfigJson != null) {
+                put("namingConfig", namingConfigJson)
+                put("namingConfigUpdatedAtMs", (namingConfigUpdatedAtMs ?: 0L).coerceAtLeast(0L))
+            }
         }
         return if (pretty) root.toString(2) else root.toString()
     }

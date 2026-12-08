@@ -41,6 +41,7 @@ import {
   shouldShowShowcaseScore,
   validateScanInput,
 } from './showcase';
+import { mergeNamingConfigLww } from './googleDriveSync';
 import {
   buildDirectLatestApkUrl,
   buildReleasesPageUrl,
@@ -984,6 +985,10 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(driveSyncKt.includes('AuthorizationRequest.builder()'));
   assert.ok(driveSyncKt.includes('com.googleusercontent.apps.$prefix:/oauth2redirect'));
   assert.ok(driveSyncKt.includes('drive/v3/about?fields=user(emailAddress,displayName)'));
+  assert.ok(driveSyncKt.includes('namingConfig'));
+  assert.ok(driveSyncKt.includes('namingConfigUpdatedAtMs'));
+  assert.ok(showcaseKt.includes('fun serializeNamingPreferencesToJsonObject'));
+  assert.ok(showcaseKt.includes('fun loadNamingPreferencesUpdatedAtMs'));
   assert.ok(
     driveSyncKt.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com')
   );
@@ -3610,9 +3615,10 @@ test('Android MainActivity hides Floating HUD Permission card once permission is
   assert.ok(mainKt.includes('ivFormatChipViews'));
   assert.ok(mainKt.includes('circledStyleChipViews'));
   assert.ok(mainKt.includes('perfectSymbolChipViews'));
-  assert.ok(mainKt.includes('"ivFormat":'));
-  assert.ok(mainKt.includes('"circledIvStyle":'));
-  assert.ok(mainKt.includes('"perfectIvSymbol":'));
+  assert.ok(mainKt.includes('ShowcaseEngine.saveNamingPreferences'));
+  assert.ok(mainKt.includes('"ivFormat":') || engineKt.includes('put("ivFormat",'));
+  assert.ok(mainKt.includes('"circledIvStyle":') || engineKt.includes('put("circledIvStyle",'));
+  assert.ok(mainKt.includes('"perfectIvSymbol":') || engineKt.includes('put("perfectIvSymbol",'));
 
   assert.ok(engineKt.includes('fun formatIvSuffix'));
   assert.ok(engineKt.includes('whiteCircledIvs'));
@@ -4278,6 +4284,67 @@ test('Ho-Oh 2nd move + Legacy OCR detection (including lncinerate glitch, out-of
   assert.ok(mainActivityKt.includes('dualMoved = manualDualMoveFlag'));
   assert.ok(mainActivityKt.includes('legacyMove = manualLegacyFlag'));
 });
+
+test('mergeNamingConfigLww syncs naming & HUD preferences across devices via Last-Write-Wins and migrates legacy symbols', () => {
+  const remoteCustomized: Partial<NamingConfig> = {
+    maxLength: 12,
+    scoreDigits: 4,
+    xxsScoreDigits: 3,
+    order: 'symbol-score-name',
+    separator: '',
+    lettersOnly: true,
+    nameCase: 'upper',
+    appendHexIvs: true,
+    ivFormat: 'circled',
+    circledIvStyle: 'all-black',
+    perfectIvSymbol: '💯',
+    symbols: {
+      XXL: '⇑',
+      XL: '',
+      Normal: '',
+      XS: '',
+      XXS: '▾',
+    },
+    pvpNaming: {
+      greatPrefix: 'GL',
+      ultraPrefix: 'UL',
+      dualMoveSymbol: '②',
+      legacyMoveSymbol: '†',
+      rankDigits: 3,
+      defaultXxlCombo: true,
+    },
+  };
+
+  // 1. Fresh install (localUpdatedAtMs = 0) pulls remote settings (ts = 1000) and sanitizes 💯 -> ¹⁰⁰
+  const freshPull = mergeNamingConfigLww(DEFAULT_NAMING_CONFIG, 0, remoteCustomized, 1000);
+  assert.equal(freshPull.appliedRemote, true);
+  assert.equal(freshPull.updatedAtMs, 1000);
+  assert.equal(freshPull.config.ivFormat, 'circled');
+  assert.equal(freshPull.config.circledIvStyle, 'all-black');
+  assert.equal(freshPull.config.perfectIvSymbol, '¹⁰⁰');
+  assert.equal(freshPull.config.symbols.XXL, '⇑');
+  assert.equal(freshPull.config.symbols.XXS, '▾');
+  assert.equal(freshPull.config.pvpNaming?.defaultXxlCombo, true);
+  assert.equal(freshPull.config.pvpNaming?.rankDigits, 3);
+
+  // 2. Newer local settings (ts = 2000) beat older remote settings (ts = 1000)
+  const localNewer: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    ivFormat: 'hex',
+    symbols: { ...DEFAULT_NAMING_CONFIG.symbols, XXL: '▲' },
+  };
+  const localWins = mergeNamingConfigLww(localNewer, 2000, remoteCustomized, 1000);
+  assert.equal(localWins.appliedRemote, false);
+  assert.equal(localWins.updatedAtMs, 2000);
+  assert.equal(localWins.config.symbols.XXL, '▲');
+
+  // 3. Corrupt / null remote namingConfig preserves local config cleanly
+  const corruptRemote = mergeNamingConfigLww(localNewer, 500, null, 9999);
+  assert.equal(corruptRemote.appliedRemote, false);
+  assert.equal(corruptRemote.updatedAtMs, 500);
+  assert.equal(corruptRemote.config.symbols.XXL, '▲');
+});
+
 
 
 

@@ -1,14 +1,20 @@
-import type { PvpCandidateRecord } from '../types/showcase';
+import type { NamingConfig, PvpCandidateRecord } from '../types/showcase';
 import {
   mergePvpCandidateLists,
   pruneExpiredTombstones,
 } from './pvpCandidates';
+import {
+  DEFAULT_NAMING_CONFIG,
+  DEFAULT_PVP_NAMING_CONFIG,
+  sanitizePerfectIvSymbol,
+} from './showcase';
 
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const DRIVE_SYNC_FILE_NAME = 'PokeScale_PvP_Scans_v1.json';
 export const GOOGLE_DRIVE_CLIENT_ID_KEY = 'pokescale_google_drive_client_id_v1';
 export const GOOGLE_DRIVE_LAST_SYNC_KEY = 'pokescale_google_drive_last_sync_v1';
 export const GOOGLE_DRIVE_ACCOUNT_EMAIL_KEY = 'pokescale_google_drive_email_v1';
+export const GOOGLE_DRIVE_NAMING_CONFIG_TS_KEY = 'pokescale.namingConfigUpdatedAtMs.v1';
 export const DEFAULT_WEB_GOOGLE_DRIVE_CLIENT_ID =
   '236324788978-l7u676kn9nnmf8jvi27jfcfo2b23vpq7.apps.googleusercontent.com';
 
@@ -114,6 +120,132 @@ function setLastGoogleDriveSyncMs(ts: number): void {
   } catch {
     // Ignore
   }
+}
+
+export function getLocalNamingConfigUpdatedAtMs(): number {
+  try {
+    const raw = localStorage.getItem(GOOGLE_DRIVE_NAMING_CONFIG_TS_KEY);
+    if (!raw) return 0;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? Math.round(num) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setLocalNamingConfigUpdatedAtMs(ts: number): void {
+  try {
+    if (Number.isFinite(ts) && ts > 0) {
+      localStorage.setItem(GOOGLE_DRIVE_NAMING_CONFIG_TS_KEY, String(Math.round(ts)));
+    } else {
+      localStorage.removeItem(GOOGLE_DRIVE_NAMING_CONFIG_TS_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function normalizeRemoteNamingConfig(raw: unknown): NamingConfig | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<NamingConfig> & {
+    symbols?: Partial<NamingConfig['symbols']>;
+    pvpNaming?: Partial<NonNullable<NamingConfig['pvpNaming']>>;
+  };
+  const hasCoreField =
+    typeof obj.maxLength === 'number' ||
+    typeof obj.order === 'string' ||
+    (obj.symbols !== undefined && typeof obj.symbols === 'object');
+  if (!hasCoreField) return null;
+
+  const isPreXxsMigration = obj.xxsScoreDigits === undefined;
+  const rawXxsSym = obj.symbols?.XXS;
+  const resolvedXxsSym =
+    isPreXxsMigration && (rawXxsSym === undefined || rawXxsSym === '')
+      ? DEFAULT_NAMING_CONFIG.symbols.XXS
+      : rawXxsSym ?? DEFAULT_NAMING_CONFIG.symbols.XXS;
+
+  return {
+    ...DEFAULT_NAMING_CONFIG,
+    maxLength:
+      typeof obj.maxLength === 'number' && Number.isFinite(obj.maxLength)
+        ? Math.max(4, Math.min(20, Math.round(obj.maxLength)))
+        : DEFAULT_NAMING_CONFIG.maxLength,
+    scoreDigits:
+      typeof obj.scoreDigits === 'number' && Number.isFinite(obj.scoreDigits)
+        ? Math.max(0, Math.min(5, Math.round(obj.scoreDigits)))
+        : DEFAULT_NAMING_CONFIG.scoreDigits,
+    xxsScoreDigits:
+      typeof obj.xxsScoreDigits === 'number' && Number.isFinite(obj.xxsScoreDigits)
+        ? Math.max(0, Math.min(5, Math.round(obj.xxsScoreDigits)))
+        : DEFAULT_NAMING_CONFIG.xxsScoreDigits,
+    order:
+      obj.order === 'symbol-score-name' ||
+      obj.order === 'score-symbol-name' ||
+      obj.order === 'name-symbol-score'
+        ? obj.order
+        : DEFAULT_NAMING_CONFIG.order,
+    separator:
+      obj.separator === '' || obj.separator === ' ' || obj.separator === '·' || obj.separator === '-'
+        ? obj.separator
+        : DEFAULT_NAMING_CONFIG.separator,
+    lettersOnly:
+      typeof obj.lettersOnly === 'boolean' ? obj.lettersOnly : DEFAULT_NAMING_CONFIG.lettersOnly,
+    nameCase:
+      obj.nameCase === 'title' || obj.nameCase === 'upper' || obj.nameCase === 'lower'
+        ? obj.nameCase
+        : DEFAULT_NAMING_CONFIG.nameCase,
+    appendHexIvs:
+      typeof obj.appendHexIvs === 'boolean' ? obj.appendHexIvs : DEFAULT_NAMING_CONFIG.appendHexIvs,
+    ivFormat: obj.ivFormat === 'circled' ? 'circled' : 'hex',
+    circledIvStyle:
+      obj.circledIvStyle === 'all-black' ||
+      obj.circledIvStyle === 'all-white' ||
+      obj.circledIvStyle === '15-black-rest-white'
+        ? obj.circledIvStyle
+        : '15-black-rest-white',
+    perfectIvSymbol:
+      typeof obj.perfectIvSymbol === 'string'
+        ? sanitizePerfectIvSymbol(obj.perfectIvSymbol)
+        : DEFAULT_NAMING_CONFIG.perfectIvSymbol,
+    symbols: {
+      ...DEFAULT_NAMING_CONFIG.symbols,
+      ...(obj.symbols && typeof obj.symbols === 'object' ? obj.symbols : {}),
+      XXS: resolvedXxsSym,
+    },
+    pvpNaming: {
+      ...DEFAULT_PVP_NAMING_CONFIG,
+      ...(obj.pvpNaming && typeof obj.pvpNaming === 'object' ? obj.pvpNaming : {}),
+    },
+  };
+}
+
+export function mergeNamingConfigLww(
+  localConfig: NamingConfig,
+  localUpdatedAtMs: number,
+  remoteConfig?: Partial<NamingConfig> | null,
+  remoteUpdatedAtMs?: number | null
+): { config: NamingConfig; updatedAtMs: number; appliedRemote: boolean } {
+  const safeLocalTs =
+    typeof localUpdatedAtMs === 'number' && Number.isFinite(localUpdatedAtMs) && localUpdatedAtMs > 0
+      ? Math.round(localUpdatedAtMs)
+      : 0;
+  const safeRemoteTs =
+    typeof remoteUpdatedAtMs === 'number' && Number.isFinite(remoteUpdatedAtMs) && remoteUpdatedAtMs > 0
+      ? Math.round(remoteUpdatedAtMs)
+      : 0;
+  const normalizedRemote = normalizeRemoteNamingConfig(remoteConfig);
+  if (normalizedRemote && safeRemoteTs > safeLocalTs) {
+    return {
+      config: normalizedRemote,
+      updatedAtMs: safeRemoteTs,
+      appliedRemote: true,
+    };
+  }
+  return {
+    config: localConfig,
+    updatedAtMs: safeLocalTs,
+    appliedRemote: false,
+  };
 }
 
 export function hasActiveDriveSessionToken(): boolean {
@@ -249,10 +381,16 @@ async function findSyncFileId(accessToken: string): Promise<string | null> {
   return data.files?.[0]?.id ?? null;
 }
 
+interface DownloadedDriveSyncData {
+  candidates: PvpCandidateRecord[];
+  namingConfig?: Partial<NamingConfig> | null;
+  namingConfigUpdatedAtMs?: number | null;
+}
+
 async function downloadSyncFile(
   accessToken: string,
   fileId: string
-): Promise<PvpCandidateRecord[]> {
+): Promise<DownloadedDriveSyncData> {
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     {
@@ -263,20 +401,38 @@ async function downloadSyncFile(
     if (res.status === 401) inMemoryToken = null;
     throw new Error(`Google Drive download failed (HTTP ${res.status}).`);
   }
-  const json = (await res.json()) as { candidates?: unknown };
-  return Array.isArray(json?.candidates) ? (json.candidates as PvpCandidateRecord[]) : [];
+  const json = (await res.json()) as {
+    candidates?: unknown;
+    namingConfig?: Partial<NamingConfig> | null;
+    namingConfigUpdatedAtMs?: number | null;
+  };
+  return {
+    candidates: Array.isArray(json?.candidates) ? (json.candidates as PvpCandidateRecord[]) : [],
+    namingConfig: json?.namingConfig ?? null,
+    namingConfigUpdatedAtMs: json?.namingConfigUpdatedAtMs ?? null,
+  };
 }
 
 async function uploadSyncFile(
   accessToken: string,
   fileId: string | null,
-  candidates: PvpCandidateRecord[]
+  candidates: PvpCandidateRecord[],
+  namingConfig?: NamingConfig | null,
+  namingConfigUpdatedAtMs?: number
 ): Promise<void> {
-  const bodyJson = JSON.stringify({
+  const payload: Record<string, unknown> = {
     schema: 'pokescale_pvp_v1',
     exportedAt: new Date().toISOString(),
     candidates: pruneExpiredTombstones(candidates),
-  });
+  };
+  if (namingConfig) {
+    payload.namingConfig = namingConfig;
+    payload.namingConfigUpdatedAtMs =
+      typeof namingConfigUpdatedAtMs === 'number' && Number.isFinite(namingConfigUpdatedAtMs)
+        ? Math.max(0, Math.round(namingConfigUpdatedAtMs))
+        : 0;
+  }
+  const bodyJson = JSON.stringify(payload);
 
   if (fileId) {
     const res = await fetch(
@@ -331,24 +487,71 @@ async function uploadSyncFile(
 
 export async function syncPvpCandidatesWithGoogleDrive(
   localCandidates: PvpCandidateRecord[],
-  options?: { interactive?: boolean }
+  options?: {
+    interactive?: boolean;
+    namingConfig?: NamingConfig;
+    namingConfigUpdatedAtMs?: number;
+  }
 ): Promise<{
   merged: PvpCandidateRecord[];
   syncedAtMs: number;
   connectedEmail: string | null;
+  namingConfig: NamingConfig | null;
+  namingConfigUpdatedAtMs: number;
+  appliedRemoteNamingConfig: boolean;
 }> {
   const token = await requestGoogleDriveAccessToken(options?.interactive ?? true);
   const [connectedEmail, existingFileId] = await Promise.all([
     fetchDriveAccountEmail(token),
     findSyncFileId(token),
   ]);
-  const remoteCandidates = existingFileId
+  const remoteData: DownloadedDriveSyncData = existingFileId
     ? await downloadSyncFile(token, existingFileId)
-    : [];
+    : { candidates: [] };
 
   const nowMs = Date.now();
-  const merged = mergePvpCandidateLists(localCandidates, remoteCandidates, nowMs);
-  await uploadSyncFile(token, existingFileId, merged);
+  const merged = mergePvpCandidateLists(localCandidates, remoteData.candidates, nowMs);
+
+  let resolvedNamingConfig: NamingConfig | null = options?.namingConfig ?? null;
+  let resolvedNamingTs = options?.namingConfigUpdatedAtMs ?? 0;
+  let appliedRemoteNamingConfig = false;
+
+  if (options?.namingConfig) {
+    const namingMerge = mergeNamingConfigLww(
+      options.namingConfig,
+      options.namingConfigUpdatedAtMs ?? 0,
+      remoteData.namingConfig,
+      remoteData.namingConfigUpdatedAtMs
+    );
+    resolvedNamingConfig = namingMerge.config;
+    resolvedNamingTs = namingMerge.updatedAtMs;
+    appliedRemoteNamingConfig = namingMerge.appliedRemote;
+  } else {
+    const remoteOnly = normalizeRemoteNamingConfig(remoteData.namingConfig);
+    if (remoteOnly) {
+      resolvedNamingConfig = remoteOnly;
+      resolvedNamingTs =
+        typeof remoteData.namingConfigUpdatedAtMs === 'number' &&
+        Number.isFinite(remoteData.namingConfigUpdatedAtMs)
+          ? Math.max(0, Math.round(remoteData.namingConfigUpdatedAtMs))
+          : 0;
+    }
+  }
+
+  await uploadSyncFile(
+    token,
+    existingFileId,
+    merged,
+    resolvedNamingConfig,
+    resolvedNamingTs
+  );
   setLastGoogleDriveSyncMs(nowMs);
-  return { merged, syncedAtMs: nowMs, connectedEmail };
+  return {
+    merged,
+    syncedAtMs: nowMs,
+    connectedEmail,
+    namingConfig: resolvedNamingConfig,
+    namingConfigUpdatedAtMs: resolvedNamingTs,
+    appliedRemoteNamingConfig,
+  };
 }

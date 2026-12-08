@@ -300,9 +300,11 @@ object ShowcaseEngine {
         return loaded
     }
 
-    fun loadNamingPreferences(context: Context): NamingPreferences {
-        val prefs = context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
-        val rawJson = prefs.getString("naming_config_json", null) ?: return NamingPreferences()
+    const val NAMING_CONFIG_JSON_KEY = "naming_config_json"
+    const val NAMING_CONFIG_UPDATED_AT_MS_KEY = "naming_config_updated_at_ms"
+
+    fun parseNamingPreferencesJson(rawJson: String?): NamingPreferences? {
+        if (rawJson.isNullOrBlank()) return null
         return try {
             val obj = JSONObject(rawJson)
             val symbols = obj.optJSONObject("symbols")
@@ -352,8 +354,66 @@ object ShowcaseEngine {
                 pvpDefaultXxlCombo = pvpObj?.optBoolean("defaultXxlCombo", false) ?: false
             )
         } catch (_: Exception) {
-            NamingPreferences()
+            null
         }
+    }
+
+    fun serializeNamingPreferencesToJsonObject(prefs: NamingPreferences): JSONObject {
+        val symbolsObj = JSONObject().apply {
+            put("XXL", prefs.xxlSymbol)
+            put("XL", prefs.xlSymbol)
+            put("Normal", prefs.normalSymbol)
+            put("XS", prefs.xsSymbol)
+            put("XXS", prefs.xxsSymbol)
+        }
+        val pvpObj = JSONObject().apply {
+            put("greatPrefix", prefs.pvpGreatPrefix)
+            put("ultraPrefix", prefs.pvpUltraPrefix)
+            put("dualMoveSymbol", prefs.pvpDualMoveSymbol)
+            put("legacyMoveSymbol", prefs.pvpLegacyMoveSymbol)
+            put("rankDigits", prefs.pvpRankDigits)
+            put("defaultXxlCombo", prefs.pvpDefaultXxlCombo)
+        }
+        return JSONObject().apply {
+            put("maxLength", prefs.maxLength)
+            put("scoreDigits", prefs.scoreDigits)
+            put("xxsScoreDigits", prefs.xxsScoreDigits)
+            put("order", prefs.order)
+            put("separator", prefs.separator)
+            put("lettersOnly", prefs.lettersOnly)
+            put("nameCase", prefs.nameCase)
+            put("appendHexIvs", prefs.appendHexIvs)
+            put("ivFormat", prefs.ivFormat)
+            put("circledIvStyle", prefs.circledIvStyle)
+            put("perfectIvSymbol", prefs.perfectIvSymbol)
+            put("symbols", symbolsObj)
+            put("pvpNaming", pvpObj)
+        }
+    }
+
+    fun saveNamingPreferences(
+        context: Context,
+        prefs: NamingPreferences,
+        updatedAtMs: Long = System.currentTimeMillis()
+    ) {
+        val json = serializeNamingPreferencesToJsonObject(prefs).toString()
+        context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString(NAMING_CONFIG_JSON_KEY, json)
+            .putLong(NAMING_CONFIG_UPDATED_AT_MS_KEY, updatedAtMs.coerceAtLeast(0L))
+            .apply()
+    }
+
+    fun loadNamingPreferencesUpdatedAtMs(context: Context): Long {
+        return context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
+            .getLong(NAMING_CONFIG_UPDATED_AT_MS_KEY, 0L)
+            .coerceAtLeast(0L)
+    }
+
+    fun loadNamingPreferences(context: Context): NamingPreferences {
+        val prefs = context.getSharedPreferences("pokescale_prefs", Context.MODE_PRIVATE)
+        val rawJson = prefs.getString(NAMING_CONFIG_JSON_KEY, null)
+        return parseNamingPreferencesJson(rawJson) ?: NamingPreferences()
     }
 
     /**

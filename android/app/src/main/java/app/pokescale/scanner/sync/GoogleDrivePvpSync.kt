@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.pvp.PvpCandidateRecord
 import app.pokescale.scanner.pvp.PvpCandidateStore
 import com.google.android.gms.auth.GoogleAuthUtil
@@ -497,6 +498,12 @@ object GoogleDrivePvpSync {
         }
     }
 
+    private data class RemoteDriveBackup(
+        val candidates: List<PvpCandidateRecord>,
+        val namingConfigJson: String?,
+        val namingConfigUpdatedAtMs: Long
+    )
+
     private fun executeSyncWithToken(context: Context, token: String): List<PvpCandidateRecord> {
         if (getConnectedEmail(context).isNullOrBlank()) {
             fetchAndPersistDriveUserEmail(context, token)
@@ -507,22 +514,36 @@ object GoogleDrivePvpSync {
             fileId = findExistingSyncFileId(token).orEmpty()
         }
 
-        val remoteRecords = if (fileId.isNotBlank()) {
+        val remoteBackup = if (fileId.isNotBlank()) {
             try {
-                downloadRemoteRecords(token, fileId)
+                downloadRemoteBackup(token, fileId)
             } catch (_: FileNotFoundException404) {
                 fileId = findExistingSyncFileId(token).orEmpty()
-                if (fileId.isNotBlank()) downloadRemoteRecords(token, fileId) else emptyList()
+                if (fileId.isNotBlank()) downloadRemoteBackup(token, fileId) else RemoteDriveBackup(emptyList(), null, 0L)
             }
         } else {
-            emptyList()
+            RemoteDriveBackup(emptyList(), null, 0L)
         }
 
-        val mergedAll = PvpCandidateStore.mergeWithRemote(context, remoteRecords)
+        val localNamingTs = ShowcaseEngine.loadNamingPreferencesUpdatedAtMs(context)
+        if (!remoteBackup.namingConfigJson.isNullOrBlank() && remoteBackup.namingConfigUpdatedAtMs > localNamingTs) {
+            val remotePrefs = ShowcaseEngine.parseNamingPreferencesJson(remoteBackup.namingConfigJson)
+            if (remotePrefs != null) {
+                ShowcaseEngine.saveNamingPreferences(context, remotePrefs, remoteBackup.namingConfigUpdatedAtMs)
+            }
+        }
+
+        val effectivePrefs = ShowcaseEngine.loadNamingPreferences(context)
+        val effectiveNamingTs = ShowcaseEngine.loadNamingPreferencesUpdatedAtMs(context)
+        val effectiveNamingJson = ShowcaseEngine.serializeNamingPreferencesToJsonObject(effectivePrefs)
+
+        val mergedAll = PvpCandidateStore.mergeWithRemote(context, remoteBackup.candidates)
         val uploadPayload = PvpCandidateStore.buildExportPayloadJson(
             records = mergedAll,
             includeDeletedTombstones = true,
-            pretty = false
+            pretty = false,
+            namingConfigJson = effectiveNamingJson,
+            namingConfigUpdatedAtMs = effectiveNamingTs
         )
 
         val savedFileId = if (fileId.isNotBlank()) {
@@ -591,7 +612,7 @@ object GoogleDrivePvpSync {
         return if (files.length() > 0) files.getJSONObject(0).optString("id", "").ifBlank { null } else null
     }
 
-    private fun downloadRemoteRecords(accessToken: String, fileId: String): List<PvpCandidateRecord> {
+    private fun downloadRemoteBackup(accessToken: String, fileId: String): RemoteDriveBackup {
         val url = URL("https://www.googleapis.com/drive/v3/files/${URLEncoder.encode(fileId, "UTF-8")}?alt=media")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -606,7 +627,23 @@ object GoogleDrivePvpSync {
         if (code !in 200..299) {
             throw IllegalStateException("Drive download HTTP $code: $body")
         }
-        return PvpCandidateStore.parseCandidatesJson(body)
+        val candidates = PvpCandidateStore.parseCandidatesJson(body)
+        var namingJson: String? = null
+        var namingUpdatedAtMs = 0L
+        try {
+            val root = JSONObject(body)
+            val cfgObj = root.optJSONObject("namingConfig")
+            if (cfgObj != null) {
+                namingJson = cfgObj.toString()
+                namingUpdatedAtMs = root.optLong("namingConfigUpdatedAtMs", 0L).coerceAtLeast(0L)
+            }
+        } catch (_: Exception) {
+        }
+        return RemoteDriveBackup(
+            candidates = candidates,
+            namingConfigJson = namingJson,
+            namingConfigUpdatedAtMs = namingUpdatedAtMs
+        )
     }
 
     private fun patchDriveFileMedia(accessToken: String, fileId: String, jsonBody: String): String {

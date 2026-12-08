@@ -35,16 +35,19 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.POKE_KEYSTORE_BASE64 }}
           CUSTOM_SEED: ${{ secrets.POKE_SIGNING_SEED }}
+          POKE_KEYSTORE_PASSWORD: ${{ secrets.POKE_KEYSTORE_PASSWORD }}
+          POKE_KEY_ALIAS: ${{ secrets.POKE_KEY_ALIAS }}
+          POKE_KEY_PASSWORD: ${{ secrets.POKE_KEY_PASSWORD }}
           REPO_OWNER: ${{ github.repository_owner }}
         run: |
           rm -f android/app/pokescale-release.keystore
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/app/pokescale-release.keystore
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 -d > android/app/pokescale-release.keystore
           else
             export SIGNING_SEED="${CUSTOM_SEED:-pokescale-owner-${REPO_OWNER}}"
             python3 android/scripts/generate_deterministic_keystore.py android/app/pokescale-release.keystore
           fi
-          keytool -list -keystore android/app/pokescale-release.keystore -storepass pokescale123
+          keytool -list -keystore android/app/pokescale-release.keystore -storepass "${POKE_KEYSTORE_PASSWORD:-pokescale123}"
 
       - name: Set up Android SDK 35
         uses: android-actions/setup-android@v3
@@ -63,6 +66,9 @@ jobs:
           POKE_ADMOB_APP_ID: ${{ secrets.POKE_ADMOB_APP_ID }}
           POKE_ADMOB_BANNER_UNIT_ID: ${{ secrets.POKE_ADMOB_BANNER_UNIT_ID }}
           POKE_PLAY_REMOVE_ADS_SKU: ${{ secrets.POKE_PLAY_REMOVE_ADS_SKU }}
+          POKE_KEYSTORE_PASSWORD: ${{ secrets.POKE_KEYSTORE_PASSWORD }}
+          POKE_KEY_ALIAS: ${{ secrets.POKE_KEY_ALIAS }}
+          POKE_KEY_PASSWORD: ${{ secrets.POKE_KEY_PASSWORD }}
         run: |
           # Monotonic UTC 10-second timestamp guarantees newVersionCode > oldVersionCode across releases
           export POKE_VERSION_CODE=$(( $(date +%s) / 10 ))

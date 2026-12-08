@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -94,13 +96,29 @@ android {
         }
     }
 
+    val localKeystoreProps = Properties().apply {
+        val propsFile = rootProject.file("keystore.properties")
+        if (propsFile.exists()) {
+            propsFile.inputStream().use { load(it) }
+        }
+    }
+    val resolvedStorePassword = localKeystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("POKE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+        ?: "pokescale123"
+    val resolvedKeyAlias = localKeystoreProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("POKE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+        ?: "pokescale"
+    val resolvedKeyPassword = localKeystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("POKE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+        ?: resolvedStorePassword
+
     signingConfigs {
         create("release") {
             storeFile = releaseKeystoreFile
             storeType = "PKCS12"
-            storePassword = System.getenv("POKE_KEYSTORE_PASSWORD") ?: "pokescale123"
-            keyAlias = System.getenv("POKE_KEY_ALIAS") ?: "pokescale"
-            keyPassword = System.getenv("POKE_KEY_PASSWORD") ?: "pokescale123"
+            storePassword = resolvedStorePassword
+            keyAlias = resolvedKeyAlias
+            keyPassword = resolvedKeyPassword
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true

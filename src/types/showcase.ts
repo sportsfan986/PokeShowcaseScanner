@@ -119,6 +119,8 @@ export interface PvpCandidateExportPayload {
   schema: 'pokescale_pvp_v1';
   exportedAt: string; // ISO-8601
   candidates: PvpCandidateRecord[]; // Active non-deleted items sorted by updatedAtMs desc
+  namingConfig?: NamingConfig | null;
+  namingConfigUpdatedAtMs?: number | null;
 }
 
 export interface SpeciesDatabaseMeta {
