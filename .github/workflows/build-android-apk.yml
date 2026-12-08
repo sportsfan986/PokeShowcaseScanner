@@ -65,7 +65,6 @@ jobs:
           POKE_GITHUB_REPO: ${{ github.repository }}
           POKE_ADMOB_APP_ID: ${{ secrets.POKE_ADMOB_APP_ID }}
           POKE_ADMOB_BANNER_UNIT_ID: ${{ secrets.POKE_ADMOB_BANNER_UNIT_ID }}
-          POKE_PLAY_REMOVE_ADS_SKU: ${{ secrets.POKE_PLAY_REMOVE_ADS_SKU }}
           POKE_KEYSTORE_PASSWORD: ${{ secrets.POKE_KEYSTORE_PASSWORD }}
           POKE_KEY_ALIAS: ${{ secrets.POKE_KEY_ALIAS }}
           POKE_KEY_PASSWORD: ${{ secrets.POKE_KEY_PASSWORD }}
@@ -127,5 +126,5 @@ jobs:
             --target "${{ github.sha }}" \
             --latest \
             --title "PokeScale v1.3.2 (Build #${POKE_VERSION_CODE}) — Ho-Oh 2nd-Move OCR Fix, IVs Only 2+ Suffixes & Play UMP Consent" \
-            --notes "Ad-Free GitHub Release APK v1.3.2 (versionCode ${POKE_VERSION_CODE}, Android API 36): Fixes 2nd charged-move OCR detection on Ho-Oh and dual-moved Pokémon (spatial ML Kit OCR line sorting, I/l glitch normalization, 2-charged-move detection, and cross-frame move merging); includes 2 (dual move) and + (legacy move) symbols on IVs Only / Master League nicknames; adds Google UMP GDPR consent gate for the Play Store flavor. Signed Google Play .aab bundle (with AdMob + one-time Remove Ads Billing unlock) is available in Actions Artifacts as PokeScale-PlayStore-AAB." || \
+            --notes "Ad-Free GitHub Release APK v1.3.2 (versionCode ${POKE_VERSION_CODE}, Android API 36): Fixes 2nd charged-move OCR detection on Ho-Oh and dual-moved Pokémon (spatial ML Kit OCR line sorting, I/l glitch normalization, 2-charged-move detection, and cross-frame move merging); includes 2 (dual move) and + (legacy move) symbols on IVs Only / Master League nicknames; adds Google UMP GDPR consent gate for the Play Store flavor. Signed Google Play .aab bundle (AdMob-supported free edition, zero ads on floating overlay) is available in Actions Artifacts as PokeScale-PlayStore-AAB." || \
             echo "::warning::Could not create GitHub Release (check Settings > Actions > General > Read and write permissions). Download PokeScale-GitHub-AdFree-APK from Artifacts."

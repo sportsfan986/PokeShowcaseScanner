@@ -60,7 +60,8 @@ export default {
       assetPath === '/privacy.html' ||
       assetPath === '/terms.html'
     ) {
-      headers.set('Cache-Control', 'no-cache');
+      headers.set('Cache-Control', 'no-store, must-revalidate');
+      headers.set('CDN-Cache-Control', 'no-store');
     }
 
     return new Response(response.body, {

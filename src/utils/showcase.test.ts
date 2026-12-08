@@ -791,7 +791,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('create("play")'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(appGradle.includes('"playImplementation"("com.google.android.gms:play-services-ads:23.3.0")'));
-  assert.ok(appGradle.includes('"playImplementation"("com.android.billingclient:billing:8.0.0")'));
+  assert.ok(!appGradle.includes('billingclient'));
   assert.ok(appGradle.includes('"playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")'));
   assert.ok(appGradle.includes('resValue("string", "default_github_repo"'));
   assert.ok(appGradle.includes('236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com'));
@@ -846,14 +846,13 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(!githubHooksKt.includes('AdView'));
   assert.ok(!githubHooksKt.includes('BillingClient'));
   assert.ok(!githubHooksKt.includes('UserMessagingPlatform'));
-  assert.ok(playHooksKt.includes('BillingClient'));
+  assert.ok(!playHooksKt.includes('BillingClient'));
   assert.ok(playHooksKt.includes('buildMainPageSupportCard'));
-  assert.ok(playHooksKt.includes('Remove Ads & Support the Developer'));
   assert.ok(playHooksKt.includes('AdView'));
   assert.ok(playHooksKt.includes('UserMessagingPlatform'));
   assert.ok(playHooksKt.includes('showPrivacyOptionsForm'));
-  assert.ok(playHooksKt.includes('https://play.google.com/redeem'));
-  assert.ok(playHooksKt.includes('"remove_ads_pro"'));
+  assert.ok(playHooksKt.includes('PokeScale (Google Play Edition)'));
+  assert.ok(!playHooksKt.includes('"remove_ads_pro"'));
   assert.ok(proUnlockStoreKt.includes('KEY_AD_FREE_UNLOCKED = "pro_ad_free_unlocked"'));
 
   // Verify every named argument passed to ShowcaseEngine.formatShowcaseNickname(...) across all .kt files
@@ -1494,7 +1493,7 @@ test('Real phone pixel IV bar regression: reads 12/15/15 on Toxicroak screenshot
      Attack
      Defense
      HP
-     This Exeggutor was caught on 12/1/2026 around Olathe, Kansas, United States.`,
+     This Exeggutor was caught on 12/1/2026 around Denver, Colorado, United States.`,
     POKEMON_SPECIES,
     exegg1080Res
   );
@@ -1734,7 +1733,7 @@ test('Hex IV nickname formatting & custom-named Pidgey Appraisal caught-banner l
      Attack
      Defense
      HP
-     This Pidgey was caught on 11/17/2025 around Olathe, Kansas, United States.`,
+     This Pidgey was caught on 11/17/2025 around Denver, Colorado, United States.`,
     POKEMON_SPECIES,
     { detected: true, ivAttack: 9, ivDefense: 14, ivHp: 12 }
   );
@@ -1887,7 +1886,7 @@ test('Custom-named Mega-capable Pidgeot (Screenshot_20261205-060844.png) ignores
      Attack
      Defense
      HP
-     This Pidgeot was caught on 11/23/2024 around Olathe, Kansas, United States.`,
+     This Pidgeot was caught on 11/23/2024 around Denver, Colorado, United States.`,
     POKEMON_SPECIES,
     { detected: true, ivAttack: 14, ivDefense: 15, ivHp: 15 }
   );
@@ -3891,7 +3890,7 @@ test('Pokémon with >3 tags (4-tag Shadow Mewtwo CP 4679): masks Appraisal-medal
      Attack
      Defense
      HP
-     This Mewtwo was caught on 3/30/2024 around Olathe, Kansas, United States.`,
+     This Mewtwo was caught on 3/30/2024 around Denver, Colorado, United States.`,
     POKEMON_SPECIES,
     { detected: true, ivAttack: 12, ivDefense: 15, ivHp: 15 }
   );
@@ -3992,7 +3991,7 @@ test('Pokémon with >3 tags (4-tag Shadow Mewtwo CP 4679): masks Appraisal-medal
      Attack
      Defense
      HP
-     This Mewtwo was caught on 4/02/2024 around Olathe, Kansas, United States.`,
+     This Mewtwo was caught on 4/02/2024 around Denver, Colorado, United States.`,
     POKEMON_SPECIES,
     { detected: true, ivAttack: 15, ivDefense: 13, ivHp: 14 }
   );

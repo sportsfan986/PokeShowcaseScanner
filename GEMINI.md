@@ -25,7 +25,7 @@ This single repository houses **both** the **Web / PWA companion app** (`/src`, 
   - `/android/app/src/main/java/app/pokescale/scanner/MainActivity.kt` — 4-tab native UI (`Overlay HUD`, `PvP Scans`, `Manual / Format`, `Settings`).
   - **Product Flavors (`dimension = "distribution"`)**:
     - `github` (`/android/app/src/github/...`) — **100% Ad-Free GitHub Edition**. Zero AdMob/Billing dependencies; includes on-demand `GithubApkUpdater` in `Settings`. Built as `PokeScale.apk` and published to GitHub Releases.
-    - `play` (`/android/app/src/play/...`) — **Google Play Store Edition**. Zero external self-updater bytecode (strict Google Play Device & Network Abuse compliance). Anchored adaptive AdMob banner at the bottom of `MainActivity` ONLY (hidden once `"remove_ads_pro"` is unlocked via Google Play Billing v8 or Play Promo Code).
+    - `play` (`/android/app/src/play/...`) — **Google Play Store Edition**. Zero external self-updater bytecode (strict Google Play Device & Network Abuse compliance). Ad-supported free distribution with an anchored adaptive AdMob banner at the bottom of `MainActivity` ONLY (never on the floating overlay) + Google UMP GDPR consent.
 
 ---
 

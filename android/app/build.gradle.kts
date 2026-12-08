@@ -41,12 +41,6 @@ android {
         )
         .trim()
         .replace(Regex("[^A-Za-z0-9_~/-]"), "")
-    val safePlayRemoveAdsProductId = (
-        System.getenv("POKE_PLAY_REMOVE_ADS_SKU")?.takeIf { it.isNotBlank() }
-            ?: "remove_ads_pro"
-        )
-        .trim()
-        .replace(Regex("[^A-Za-z0-9_.-]"), "")
 
     defaultConfig {
         applicationId = "app.pokescale.scanner"
@@ -67,7 +61,6 @@ android {
             dimension = "distribution"
             manifestPlaceholders["admobAppId"] = safeAdmobAppId
             resValue("string", "admob_banner_unit_id", safeAdmobBannerUnitId)
-            resValue("string", "play_remove_ads_product_id", safePlayRemoveAdsProductId)
         }
     }
 
@@ -173,9 +166,8 @@ dependencies {
     // Coroutines for non-blocking frame analysis
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Google Play flavor ONLY (keeps the GitHub release APK 100% free of ad & billing SDKs)
+    // Google Play flavor ONLY (keeps the GitHub release APK 100% free of ad SDKs)
     "playImplementation"("com.google.android.gms:play-services-ads:23.3.0")
-    "playImplementation"("com.android.billingclient:billing:8.0.0")
     "playImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")
 }
 
