@@ -106,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     // Flavor-Aware Distribution UI Hosts (Ad-Free GitHub Update Card vs Play Store Remove Ads + Anchored Bottom Banner)
     private lateinit var bannerHost: LinearLayout
     private lateinit var distributionCardHost: LinearLayout
+    private lateinit var mainSupportCardHost: LinearLayout
     private var switchToSettingsTab: (() -> Unit)? = null
 
     // Manual / What-If Native Calculator State
@@ -495,22 +496,45 @@ class MainActivity : AppCompatActivity() {
         launchCard.addView(btnStartStopOverlay)
         scannerSection.addView(launchCard)
 
-        // Concise 2-Step Usage Guide Card on Scanner Tab
+        // Casual 3-Step Usage Guide Card on Scanner Tab
         val quickGuideCard = createCardLayout()
         quickGuideCard.addView(TextView(this).apply {
             text = "How It Works"
             setTextColor(Color.parseColor("#0F172A"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(8))
         })
-        quickGuideCard.addView(TextView(this).apply {
-            text = "01. Open any Pokémon in Pokémon GO and tap Appraise to link exact 0–15 IVs with its Showcase measurements.\n\n02. Tap any Great, Ultra, or Showcase button on the floating HUD to copy its 12-character nickname to your clipboard. Customize prefixes and IV styles anytime in Settings."
-            setTextColor(Color.parseColor("#475569"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setLineSpacing(dp(2).toFloat(), 1.05f)
-        })
+        val guideSteps = listOf(
+            "1. View & Scan the Basics" to
+                "Open any Pokémon in Pokémon GO and let PokeScale grab its height, weight, and CP.",
+            "2. Appraise, Refine & Copy" to
+                "Tap Appraise to pull exact 0–15 IVs, dial in the Showcase score, and auto-copy XXL scores right to your clipboard. Tap any Great, Ultra, or Showcase button on the floating HUD to copy its 12-character nickname, or hit IVs Only for Master League candidates (or anytime you just want the IVs).",
+            "3. Swipe & Repeat" to
+                "Swipe to the next Pokémon, keep going for as many as you want, and enjoy! You can tweak prefixes, IV styles, and symbols anytime in Settings."
+        )
+        guideSteps.forEachIndexed { index, (stepTitle, stepBody) ->
+            quickGuideCard.addView(TextView(this).apply {
+                text = stepTitle
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, if (index == 0) 0 else dp(8), 0, dp(2))
+            })
+            quickGuideCard.addView(TextView(this).apply {
+                text = stepBody
+                setTextColor(Color.parseColor("#475569"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setLineSpacing(dp(2).toFloat(), 1.05f)
+            })
+        }
         scannerSection.addView(quickGuideCard)
+
+        mainSupportCardHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        scannerSection.addView(mainSupportCardHost)
 
         container.addView(scannerSection)
         container.addView(manualSection)
@@ -1177,6 +1201,19 @@ class MainActivity : AppCompatActivity() {
     private fun refreshDistributionUi() {
         if (::bannerHost.isInitialized) {
             DistributionHooks.attachBottomBannerIfEligible(this, bannerHost)
+        }
+        if (::mainSupportCardHost.isInitialized) {
+            val supportCard = DistributionHooks.buildMainPageSupportCard(
+                activity = this,
+                onEntitlementChanged = { refreshDistributionUi() }
+            )
+            mainSupportCardHost.removeAllViews()
+            if (supportCard != null) {
+                mainSupportCardHost.addView(supportCard)
+                mainSupportCardHost.visibility = View.VISIBLE
+            } else {
+                mainSupportCardHost.visibility = View.GONE
+            }
         }
         if (::distributionCardHost.isInitialized) {
             val (verName, verCode) = getInstalledVersionPair()

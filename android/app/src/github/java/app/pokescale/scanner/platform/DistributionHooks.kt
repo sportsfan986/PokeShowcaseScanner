@@ -51,6 +51,11 @@ object DistributionHooks {
         bannerHost.visibility = View.GONE
     }
 
+    fun buildMainPageSupportCard(
+        activity: AppCompatActivity,
+        onEntitlementChanged: () -> Unit
+    ): View? = null
+
     fun buildDistributionSettingsCard(
         activity: AppCompatActivity,
         scope: CoroutineScope,

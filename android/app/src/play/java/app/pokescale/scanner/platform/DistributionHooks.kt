@@ -363,6 +363,91 @@ object DistributionHooks {
         client.launchBillingFlow(activity, flowParams)
     }
 
+    private fun dp(activity: AppCompatActivity, v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        v.toFloat(),
+        activity.resources.displayMetrics
+    ).toInt()
+
+    private fun formattedProPrice(): String = cachedRemoveAdsProduct
+        ?.oneTimePurchaseOfferDetails
+        ?.formattedPrice
+        ?.takeIf { it.isNotBlank() }
+        ?: "\$1.99"
+
+    /**
+     * Play Store Scanner-tab support card shown only until Pro is unlocked.
+     */
+    fun buildMainPageSupportCard(
+        activity: AppCompatActivity,
+        onEntitlementChanged: () -> Unit
+    ): View? {
+        entitlementCallback = onEntitlementChanged
+        if (ProUnlockStore.isAdFreeUnlocked(activity)) return null
+
+        val priceLabel = formattedProPrice()
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 16))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(activity, 16).toFloat()
+                setColor(Color.parseColor("#FFFFFF"))
+                setStroke(dp(activity, 1), Color.parseColor("#E2E8F0"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(activity, 12)
+            }
+        }
+
+        card.addView(TextView(activity).apply {
+            text = "Remove Ads & Support the Developer"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+
+        card.addView(TextView(activity).apply {
+            text = "The floating HUD over Pokémon GO is always 100% ad-free. Grab a one-time unlock ($priceLabel) to remove the bottom banner here and support ongoing updates."
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setLineSpacing(dp(activity, 2).toFloat(), 1.05f)
+            setPadding(0, dp(activity, 4), 0, dp(activity, 10))
+        })
+
+        card.addView(TextView(activity).apply {
+            text = "Remove Ads & Support · $priceLabel"
+            setTextColor(Color.parseColor("#020617"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minHeight = dp(activity, 44)
+            setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(activity, 10).toFloat()
+                setColor(Color.parseColor("#FBBF24"))
+            }
+            setOnClickListener {
+                launchRemoveAdsPurchase(activity)
+            }
+        })
+
+        card.addView(TextView(activity).apply {
+            text = "Already unlocked? Restore Purchase"
+            setTextColor(Color.parseColor("#2563EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(activity, 8), 0, 0)
+            setOnClickListener {
+                refreshOwnedPurchases(activity, silent = false)
+            }
+        })
+
+        return card
+    }
+
     fun buildDistributionSettingsCard(
         activity: AppCompatActivity,
         scope: CoroutineScope,
@@ -372,17 +457,10 @@ object DistributionHooks {
     ): View {
         entitlementCallback = onEntitlementChanged
 
-        fun dp(v: Int): Int = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            v.toFloat(),
-            activity.resources.displayMetrics
-        ).toInt()
+        fun dp(v: Int): Int = dp(activity, v)
 
         val unlocked = ProUnlockStore.isAdFreeUnlocked(activity)
-        val priceLabel = cachedRemoveAdsProduct
-            ?.oneTimePurchaseOfferDetails
-            ?.formattedPrice
-            ?.takeIf { it.isNotBlank() }
+        val priceLabel = formattedProPrice()
 
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -411,7 +489,7 @@ object DistributionHooks {
             text = if (unlocked) {
                 "Banner ads are permanently disabled on this Google Play account. The floating Pokémon GO HUD is always ad-free."
             } else {
-                "PokeScale's floating Pokémon GO HUD never displays ads. Unlock Pro once via Google Play to remove the bottom banner inside this companion app."
+                "PokeScale's floating Pokémon GO HUD never displays ads. Unlock Pro once via Google Play to remove the bottom banner inside this companion app and support ongoing development."
             }
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -420,11 +498,7 @@ object DistributionHooks {
 
         if (!unlocked) {
             val buyBtn = TextView(activity).apply {
-                text = if (priceLabel != null) {
-                    "Unlock Ad-Free Pro · $priceLabel"
-                } else {
-                    "Unlock Ad-Free Pro (One-Time)"
-                }
+                text = "Unlock Ad-Free Pro · $priceLabel"
                 setTextColor(Color.parseColor("#020617"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.DEFAULT_BOLD

@@ -827,6 +827,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(mainActivityKt.includes('switchAppendHexIvs'));
   assert.ok(mainActivityKt.includes('DistributionHooks.buildDistributionSettingsCard'));
   assert.ok(mainActivityKt.includes('DistributionHooks.attachBottomBannerIfEligible'));
+  assert.ok(mainActivityKt.includes('DistributionHooks.buildMainPageSupportCard'));
+  assert.ok(mainActivityKt.includes('1. View & Scan the Basics'));
   assert.ok(mainActivityKt.includes('silphscopepvp.com'));
   assert.ok(mainActivityKt.includes('Independent unofficial companion utility'));
   assert.ok(!mainActivityKt.includes('performDownloadAndInstallUpdate'));
@@ -840,10 +842,13 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(githubHooksKt.includes('GithubApkUpdater.checkLatestRelease'));
   assert.ok(githubHooksKt.includes('GithubApkUpdater.openDirectApkDownload'));
   assert.ok(githubHooksKt.includes('GithubApkUpdater.buildDirectLatestApkUrl'));
+  assert.ok(githubHooksKt.includes('buildMainPageSupportCard'));
   assert.ok(!githubHooksKt.includes('AdView'));
   assert.ok(!githubHooksKt.includes('BillingClient'));
   assert.ok(!githubHooksKt.includes('UserMessagingPlatform'));
   assert.ok(playHooksKt.includes('BillingClient'));
+  assert.ok(playHooksKt.includes('buildMainPageSupportCard'));
+  assert.ok(playHooksKt.includes('Remove Ads & Support the Developer'));
   assert.ok(playHooksKt.includes('AdView'));
   assert.ok(playHooksKt.includes('UserMessagingPlatform'));
   assert.ok(playHooksKt.includes('showPrivacyOptionsForm'));
