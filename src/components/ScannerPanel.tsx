@@ -274,7 +274,13 @@ export function ScannerPanel({
             ivDefense: targetInput.ivDefense,
             ivHp: targetInput.ivHp,
           }
-        : null
+        : null,
+      {
+        dualMoved: Boolean(targetInput.dualMoved),
+        legacyMove: Boolean(targetInput.legacyMove),
+        isShadow: Boolean(targetInput.isShadow) && !targetInput.isPurified,
+        isPurified: Boolean(targetInput.isPurified),
+      }
     ).text;
 
     const showScore = shouldShowShowcaseScore(targetInput.sizeClass, false);
@@ -339,6 +345,12 @@ export function ScannerPanel({
           ivAttack: nextInput.ivAttack,
           ivDefense: nextInput.ivDefense,
           ivHp: nextInput.ivHp,
+        },
+        {
+          dualMoved: Boolean(nextInput.dualMoved),
+          legacyMove: Boolean(nextInput.legacyMove),
+          isShadow: Boolean(nextInput.isShadow) && !nextInput.isPurified,
+          isPurified: Boolean(nextInput.isPurified),
         }
       ).text;
       if (formatted && !autoCopiedUniqueNamesRef.current.has(formatted)) {

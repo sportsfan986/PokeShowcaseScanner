@@ -123,7 +123,13 @@ export function OverlayScannerDeck({
             ivDefense: entry.input.ivDefense,
             ivHp: entry.input.ivHp,
           }
-        : null
+        : null,
+      {
+        dualMoved: Boolean(entry.input.dualMoved),
+        legacyMove: Boolean(entry.input.legacyMove),
+        isShadow: Boolean(entry.input.isShadow) && !entry.input.isPurified,
+        isPurified: Boolean(entry.input.isPurified),
+      }
     ).text;
     if (!nick) return;
     await copyTextWithFallback(nick, targetWin);
@@ -454,7 +460,13 @@ export function OverlayScannerDeck({
                       ivDefense: entry.input.ivDefense,
                       ivHp: entry.input.ivHp,
                     }
-                  : null
+                  : null,
+                {
+                  dualMoved: Boolean(entry.input.dualMoved),
+                  legacyMove: Boolean(entry.input.legacyMove),
+                  isShadow: Boolean(entry.input.isShadow) && !entry.input.isPurified,
+                  isPurified: Boolean(entry.input.isPurified),
+                }
               );
               const active = idx === activeQueueIndex;
               const copied = copiedId === entry.id;

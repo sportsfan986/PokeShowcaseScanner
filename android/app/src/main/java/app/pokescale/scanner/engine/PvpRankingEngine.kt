@@ -36,6 +36,15 @@ data class PvpEvaluation(
     val stages: List<PvpEvolutionStageResult>
 )
 
+data class PurifiedPvpEvaluation(
+    val purifiedAtk: Int,
+    val purifiedDef: Int,
+    val purifiedHp: Int,
+    val purifiedLevel: Double,
+    val purifiedCurrentCp: Int?,
+    val evaluation: PvpEvaluation
+)
+
 data class MoveDetectionResult(
     val movesSectionVisible: Boolean,
     val hasSecondMove: Boolean?,
@@ -83,37 +92,59 @@ object PvpRankingEngine {
         "venusaur" to listOf("Frenzy Plant"),
         "charizard" to listOf("Blast Burn", "Dragon Breath", "Wing Attack", "Ember", "Flamethrower"),
         "blastoise" to listOf("Hydro Cannon"),
+        "butterfree" to listOf("Bug Bite"),
         "beedrill" to listOf("Drill Run", "Bug Bite"),
         "pidgeot" to listOf("Wing Attack", "Gust", "Air Cutter"),
+        "fearow" to listOf("Twister"),
         "pikachu" to listOf("Surf", "Present", "Thunder", "Quick Attack"),
         "raichu" to listOf("Thunder Shock"),
         "sandslash" to listOf("Night Slash", "Shadow Claw"),
+        "clefable" to listOf("Pound"),
         "ninetales" to listOf("Ember", "Flamethrower", "Fire Blast"),
+        "wigglytuff" to listOf("Play Rough"),
+        "venomoth" to listOf("Poison Fang", "Bug Bite"),
         "primeape" to listOf("Karate Chop", "Cross Chop", "Rage Fist"),
         "poliwrath" to listOf("Counter", "Mud Shot", "Submission"),
         "alakazam" to listOf("Counter", "Psychic", "Dazzling Gleam"),
         "machamp" to listOf("Karate Chop", "Payback", "Stone Edge", "Submission"),
         "victreebel" to listOf("Magical Leaf"),
         "golem" to listOf("Rollout", "Mud Shot", "Ancient Power"),
+        "rapidash" to listOf("Wild Charge"),
         "slowbro" to listOf("Surf"),
         "magneton" to listOf("Thunder Shock", "Discharge"),
         "dewgong" to listOf("Ice Shard", "Icy Wind", "Aqua Jet"),
+        "muk" to listOf("Lick"),
+        "cloyster" to listOf("Blizzard"),
         "haunter" to listOf("Lick", "Shadow Ball"),
         "gengar" to listOf("Lick", "Shadow Claw", "Shadow Punch", "Sludge Wave", "Psychic", "Dark Pulse"),
         "hypno" to listOf("Psyshock", "Shadow Ball"),
+        "kingler" to listOf("Mud Shot"),
+        "exeggutor" to listOf("Confusion", "Zen Headbutt"),
         "marowak" to listOf("Shadow Bone"),
+        "hitmonchan" to listOf("Brick Break"),
         "lickitung" to listOf("Body Slam"),
+        "weezing" to listOf("Acid"),
+        "rhydon" to listOf("Megahorn"),
         "seaking" to listOf("Poison Jab", "Icy Wind", "Drill Run"),
-        "gyarados" to listOf("Aqua Tail", "Dragon Tail", "Dragon Breath", "Dragon Pulse"),
+        "starmie" to listOf("Quick Attack", "Psybeam"),
+        "jynx" to listOf("Ice Punch"),
+        "gyarados" to listOf("Aqua Tail", "Dragon Tail", "Dragon Breath", "Dragon Pulse", "Twister"),
         "lapras" to listOf("Ice Shard", "Ice Beam", "Dragon Pulse"),
         "vaporeon" to listOf("Scald", "Last Resort"),
         "jolteon" to listOf("Zap Cannon", "Last Resort"),
-        "flareon" to listOf("Superpower", "Last Resort"),
+        "flareon" to listOf("Superpower", "Last Resort", "Heat Wave"),
+        "omastar" to listOf("Rock Throw", "Rock Slide"),
+        "kabutops" to listOf("Fury Cutter"),
+        "snorlax" to listOf("Yawn"),
+        "articuno" to listOf("Hurricane"),
+        "zapdos" to listOf("Thunder Shock"),
+        "moltres" to listOf("Sky Attack"),
         "dragonite" to listOf("Draco Meteor", "Dragon Pulse"),
-        "mewtwo" to listOf("Psystrike", "Shadow Ball"),
+        "mewtwo" to listOf("Psystrike", "Shadow Ball", "Hyper Beam"),
         "meganium" to listOf("Frenzy Plant"),
         "typhlosion" to listOf("Blast Burn"),
         "feraligatr" to listOf("Hydro Cannon", "Water Gun"),
+        "noctowl" to listOf("Night Shade"),
         "ampharos" to listOf("Dragon Pulse"),
         "politoed" to listOf("Earthquake"),
         "jumpluff" to listOf("Acrobatics"),
@@ -122,6 +153,10 @@ object PvpRankingEngine {
         "umbreon" to listOf("Last Resort", "Psychic"),
         "slowking" to listOf("Surf"),
         "steelix" to listOf("Psychic Fangs"),
+        "scizor" to listOf("Night Slash"),
+        "ursaring" to listOf("High Horsepower"),
+        "piloswine" to listOf("Ancient Power"),
+        "kingdra" to listOf("Water Gun"),
         "tyranitar" to listOf("Smack Down"),
         "lugia" to listOf("Aeroblast"),
         "ho-oh" to listOf("Sacred Fire", "Earthquake"),
@@ -130,15 +165,23 @@ object PvpRankingEngine {
         "swampert" to listOf("Hydro Cannon"),
         "shiftry" to listOf("Bullet Seed"),
         "gardevoir" to listOf("Synchronoise"),
+        "slaking" to listOf("Body Slam"),
         "breloom" to listOf("Grass Knot"),
+        "hariyama" to listOf("Force Palm"),
+        "delcatty" to listOf("Charm"),
         "sableye" to listOf("Return"),
+        "aggron" to listOf("Meteor Beam"),
         "altaria" to listOf("Moonblast"),
         "flygon" to listOf("Earth Power"),
+        "milotic" to listOf("Surf"),
         "walrein" to listOf("Powder Snow", "Icicle Spear"),
         "salamence" to listOf("Outrage"),
         "metagross" to listOf("Meteor Mash"),
         "regirock" to listOf("Earthquake"),
+        "regice" to listOf("Thunder"),
         "registeel" to listOf("Zap Cannon"),
+        "latias" to listOf("Mist Ball"),
+        "latios" to listOf("Luster Purge"),
         "kyogre" to listOf("Origin Pulse"),
         "groudon" to listOf("Precipice Blades", "Fire Punch"),
         "rayquaza" to listOf("Breaking Swipe", "Hurricane", "Dragon Ascent"),
@@ -146,9 +189,13 @@ object PvpRankingEngine {
         "infernape" to listOf("Blast Burn"),
         "empoleon" to listOf("Hydro Cannon"),
         "staraptor" to listOf("Gust"),
+        "luxray" to listOf("Psychic Fangs"),
         "roserade" to listOf("Bullet Seed", "Weather Ball"),
         "garchomp" to listOf("Earth Power"),
         "lucario" to listOf("Force Palm"),
+        "abomasnow" to listOf("Weather Ball"),
+        "electivire" to listOf("Flamethrower"),
+        "magmortar" to listOf("Thunderbolt"),
         "togekiss" to listOf("Aura Sphere"),
         "leafeon" to listOf("Bullet Seed", "Last Resort"),
         "glaceon" to listOf("Water Pulse", "Last Resort"),
@@ -159,11 +206,16 @@ object PvpRankingEngine {
         "dusknoir" to listOf("Shadow Ball"),
         "dialga" to listOf("Roar of Time"),
         "palkia" to listOf("Spacial Rend"),
+        "heatran" to listOf("Magma Storm"),
+        "giratina" to listOf("Shadow Force"),
         "cresselia" to listOf("Grass Knot"),
         "serperior" to listOf("Frenzy Plant"),
         "emboar" to listOf("Blast Burn"),
         "samurott" to listOf("Hydro Cannon"),
+        "gigalith" to listOf("Meteor Beam"),
         "conkeldurr" to listOf("Brutal Swing"),
+        "leavanny" to listOf("Shadow Claw"),
+        "krookodile" to listOf("Outrage"),
         "cofagrigus" to listOf("Shadow Claw"),
         "chandelure" to listOf("Poltergeist"),
         "haxorus" to listOf("Breaking Swipe"),
@@ -171,23 +223,35 @@ object PvpRankingEngine {
         "cobalion" to listOf("Sacred Sword"),
         "terrakion" to listOf("Sacred Sword"),
         "virizion" to listOf("Sacred Sword"),
+        "reshiram" to listOf("Fusion Flare"),
+        "zekrom" to listOf("Fusion Bolt"),
+        "kyurem" to listOf("Glaciate"),
         "chesnaught" to listOf("Frenzy Plant"),
         "delphox" to listOf("Blast Burn"),
         "greninja" to listOf("Hydro Cannon"),
         "talonflame" to listOf("Incinerate"),
         "sylveon" to listOf("Psyshock", "Last Resort"),
         "goodra" to listOf("Thunder Punch"),
+        "noivern" to listOf("Boomburst"),
+        "xerneas" to listOf("Geomancy"),
+        "yveltal" to listOf("Oblivion Wing"),
         "decidueye" to listOf("Frenzy Plant"),
         "incineroar" to listOf("Blast Burn"),
         "primarina" to listOf("Hydro Cannon"),
         "vikavolt" to listOf("Volt Switch"),
+        "bewear" to listOf("Drain Punch"),
+        "tsareena" to listOf("High Jump Kick"),
+        "kommo" to listOf("Clanging Scales"),
+        "kommo-o" to listOf("Clanging Scales"),
         "obstagoon" to listOf("Obstruct"),
         "annihilape" to listOf("Rage Fist"),
         "clodsire" to listOf("Megahorn"),
         "ursaluna" to listOf("High Horsepower"),
         "meowscarada" to listOf("Frenzy Plant"),
         "skeledirge" to listOf("Blast Burn"),
-        "quaquaval" to listOf("Hydro Cannon")
+        "quaquaval" to listOf("Hydro Cannon"),
+        "pawmot" to listOf("Brick Break"),
+        "tinkaton" to listOf("Gigaton Hammer")
     )
 
     private val fastMoveRegex = Regex(
@@ -200,6 +264,11 @@ object PvpRankingEngine {
         RegexOption.IGNORE_CASE
     )
 
+    private val dualTypeRegex = Regex(
+        "\\b(?:NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)\\s*/\\s*(?:NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
     private val moveOcrGlitchRegex = Regex(
         "\\b[l1|](ncinerate|ce\\s+(?:beam|shard|punch|fang|burn)|cy\\s+wind|cicle\\s+spear|ron\\s+(?:head|tail)|nfestation)\\b",
         RegexOption.IGNORE_CASE
@@ -207,6 +276,36 @@ object PvpRankingEngine {
 
     private fun normalizeMoveOcrGlitches(text: String): String =
         moveOcrGlitchRegex.replace(text) { m -> "I${m.groupValues[1]}" }
+
+    private fun isFastMoveName(moveName: String): Boolean {
+        val clean = moveName.replace(Regex("\\s+"), " ").trim()
+        return clean.isNotEmpty() && fastMoveRegex.matchEntire(clean) != null
+    }
+
+    private fun isChargedMoveName(moveName: String): Boolean {
+        val clean = moveName.replace(Regex("\\s+"), " ").trim()
+        return clean.isNotEmpty() && chargedMoveRegex.matchEntire(clean) != null
+    }
+
+    fun hasLegacyMoveForSpecies(
+        speciesName: String,
+        moves: List<String>,
+        eliteMoves: List<String> = emptyList()
+    ): Boolean {
+        if (moves.isEmpty()) return false
+        val baseKey = speciesName.substringBefore(" (").trim().lowercase(Locale.US)
+        val pool = LinkedHashSet<String>()
+        for (m in eliteMoves) {
+            val clean = m.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)
+            if (clean.isNotEmpty()) pool.add(clean)
+        }
+        for (m in speciesLegacyMoves[baseKey].orEmpty()) {
+            val clean = m.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)
+            if (clean.isNotEmpty()) pool.add(clean)
+        }
+        if (pool.isEmpty()) return false
+        return moves.any { m -> pool.contains(m.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)) }
+    }
 
     fun inferDualMovedFromMoves(moves: List<String>): Boolean {
         val uniqueLower = LinkedHashSet<String>()
@@ -216,7 +315,7 @@ object PvpRankingEngine {
             if (clean.isEmpty()) continue
             val key = clean.lowercase(Locale.US)
             uniqueLower.add(key)
-            if (chargedMoveRegex.containsMatchIn(clean) && !fastMoveRegex.containsMatchIn(clean)) {
+            if (isChargedMoveName(clean) && !isFastMoveName(clean)) {
                 chargedLower.add(key)
             }
         }
@@ -570,6 +669,78 @@ object PvpRankingEngine {
         )
     }
 
+    fun computePurifiedIvs(ivAttack: Int, ivDefense: Int, ivHp: Int): Triple<Int, Int, Int> = Triple(
+        min(15, ivAttack.coerceIn(0, 15) + 2),
+        min(15, ivDefense.coerceIn(0, 15) + 2),
+        min(15, ivHp.coerceIn(0, 15) + 2)
+    )
+
+    fun evaluatePurifiedPvpStages(
+        species: PokemonSpeciesEntry,
+        shadowIvAttack: Int,
+        shadowIvDefense: Int,
+        shadowIvHp: Int,
+        catalog: List<PokemonSpeciesEntry>,
+        observedShadowCp: Int?
+    ): PurifiedPvpEvaluation {
+        val (pAtk, pDef, pHp) = computePurifiedIvs(shadowIvAttack, shadowIvDefense, shadowIvHp)
+        val shadowLevel = inferPokemonLevelFromCp(species, shadowIvAttack, shadowIvDefense, shadowIvHp, observedShadowCp)
+        val purifiedLevel = max(25.0, shadowLevel ?: 25.0)
+        val cpmIdx = ((purifiedLevel - 1.0) * 2.0).roundToInt().coerceIn(0, cpMultipliers.lastIndex)
+        val cpmPurified = cpMultipliers[cpmIdx]
+        val purifiedCurrentCp = if (species.baseAttack > 0 && species.baseDefense > 0 && species.baseStamina > 0) {
+            calculatePokemonCp(species.baseAttack, species.baseDefense, species.baseStamina, pAtk, pDef, pHp, cpmPurified)
+        } else {
+            null
+        }
+        val maxCpm = cpMultipliers.last()
+        val reachable = getReachableEvolutionStages(species, catalog)
+        val stageResults = ArrayList<PvpEvolutionStageResult>()
+        for (stageSp in reachable) {
+            if (stageSp.baseAttack <= 0 || stageSp.baseDefense <= 0 || stageSp.baseStamina <= 0) continue
+            val maxLv50Cp = calculatePokemonCp(stageSp.baseAttack, stageSp.baseDefense, stageSp.baseStamina, pAtk, pDef, pHp, maxCpm)
+            val evolvedNowCp = calculatePokemonCp(stageSp.baseAttack, stageSp.baseDefense, stageSp.baseStamina, pAtk, pDef, pHp, cpmPurified)
+
+            val leagues = ArrayList<PvpLeagueRank>(2)
+            val skipped = ArrayList<String>(2)
+            if (evolvedNowCp > GREAT_LEAGUE_CAP) {
+                skipped.add("${stageSp.baseSpeciesName} Purified GL hidden (Lv${purifiedLevel} CP $evolvedNowCp >1500)")
+            } else {
+                calculatePvpLeagueRank(stageSp, pAtk, pDef, pHp, "G")?.let { leagues.add(it) }
+            }
+            if (maxLv50Cp > GREAT_LEAGUE_CAP) {
+                if (evolvedNowCp > ULTRA_LEAGUE_CAP) {
+                    skipped.add("${stageSp.baseSpeciesName} Purified UL hidden (Lv${purifiedLevel} CP $evolvedNowCp >2500)")
+                } else {
+                    calculatePvpLeagueRank(stageSp, pAtk, pDef, pHp, "U")?.let { leagues.add(it) }
+                }
+            }
+            if (leagues.isNotEmpty() || skipped.isNotEmpty()) {
+                stageResults.add(
+                    PvpEvolutionStageResult(
+                        species = stageSp,
+                        evolvedNowCp = evolvedNowCp,
+                        maxLv50Cp = maxLv50Cp,
+                        leagues = leagues,
+                        skippedNotes = skipped
+                    )
+                )
+            }
+        }
+        return PurifiedPvpEvaluation(
+            purifiedAtk = pAtk,
+            purifiedDef = pDef,
+            purifiedHp = pHp,
+            purifiedLevel = purifiedLevel,
+            purifiedCurrentCp = purifiedCurrentCp,
+            evaluation = PvpEvaluation(
+                inferredLevel = purifiedLevel,
+                cpUsed = purifiedCurrentCp,
+                stages = stageResults
+            )
+        )
+    }
+
     fun resolveFinalEvolutionStage(
         species: PokemonSpeciesEntry,
         catalog: List<PokemonSpeciesEntry>
@@ -596,6 +767,10 @@ object PvpRankingEngine {
         rank: Int,
         dualMoved: Boolean = false,
         legacyMove: Boolean = false,
+        isShadow: Boolean = false,
+        isPurified: Boolean = false,
+        shadowPrefix: String = "Ⓢ",
+        purifiedPrefix: String = "Ⓟ",
         xxlScore: Int? = null,
         xxlSymbol: String = "X",
         scoreDigits: Int = 4,
@@ -627,10 +802,15 @@ object PvpRankingEngine {
             "U" -> ultraPrefix.ifEmpty { "U" }
             else -> "M"
         }
+        val statusPrefix = when {
+            isPurified -> ShowcaseEngine.takeCodePoints(purifiedPrefix, 2)
+            isShadow -> ShowcaseEngine.takeCodePoints(shadowPrefix, 2)
+            else -> ""
+        }
         val rankRaw = max(1, rank).toString()
         val rankPad = rankDigits.coerceIn(0, 4)
         val rankStr = if (rankPad > 0) rankRaw.padStart(rankPad, '0') else rankRaw
-        val prefix = "$xxlPrefix$leagueTag$rankStr"
+        val prefix = "$xxlPrefix$leagueTag$statusPrefix$rankStr"
         val avail = max(0, maxLen - ShowcaseEngine.codePointCountOf(prefix) - ShowcaseEngine.codePointCountOf(suffix))
         return ShowcaseEngine.takeCodePoints(
             prefix + ShowcaseEngine.takeCodePoints(cleanName, avail) + suffix,
@@ -655,12 +835,14 @@ object PvpRankingEngine {
         )
         val resourceRegex = Regex("\\b(?:CANDY(?:\\s*XL)?|STARDUST)\\b", RegexOption.IGNORE_CASE)
 
+        var hasMoveAnchor = hasMoveTabs || hasNewAttack
         val rawMoveSlice = if (ocrLines.isNotEmpty()) {
             val sortedLines = ocrLines.sortedWith(compareBy<OcrLineBox> { it.top }.thenBy { it.left })
             val anchorTop = sortedLines
                 .filter { anchorRegex.containsMatchIn(it.text) }
                 .minOfOrNull { it.top }
             if (anchorTop != null) {
+                hasMoveAnchor = true
                 sortedLines
                     .filter { it.bottom >= anchorTop - 16 }
                     .joinToString("\n") { it.text }
@@ -669,6 +851,7 @@ object PvpRankingEngine {
                     .filter { resourceRegex.containsMatchIn(it.text) }
                     .maxOfOrNull { it.bottom }
                 if (resourceBottom != null) {
+                    hasMoveAnchor = true
                     sortedLines
                         .filter { it.top >= resourceBottom - 8 }
                         .joinToString("\n") { it.text }
@@ -682,10 +865,12 @@ object PvpRankingEngine {
                 RegexOption.IGNORE_CASE
             ).find(normalized)
             if (primaryZoneMatch != null) {
+                hasMoveAnchor = true
                 normalized.substring(primaryZoneMatch.range.first)
             } else {
                 val trainerMatch = Regex("\\bTRAINER\\s*BATTLES\\b", RegexOption.IGNORE_CASE).find(normalized)
                 if (trainerMatch != null) {
+                    hasMoveAnchor = true
                     val resourceMatch = resourceRegex.find(normalized)
                     if (resourceMatch != null && resourceMatch.range.first < trainerMatch.range.first) {
                         normalized.substring(resourceMatch.range.last + 1)
@@ -698,7 +883,10 @@ object PvpRankingEngine {
             }
         }
 
-        val moveSlice = normalizeMoveOcrGlitches(rawMoveSlice)
+        var moveSlice = dualTypeRegex.replace(normalizeMoveOcrGlitches(rawMoveSlice), " ")
+        if (!hasMoveAnchor && Regex("\\b(?:WEIGHT|HEIGHT)\\b", RegexOption.IGNORE_CASE).containsMatchIn(moveSlice)) {
+            moveSlice = Regex("\\bPSYCHIC\\b", RegexOption.IGNORE_CASE).replace(moveSlice, " ")
+        }
 
         val detectedDisplayMoves = LinkedHashSet<String>()
         val detectedLowerMoves = LinkedHashSet<String>()
@@ -720,11 +908,29 @@ object PvpRankingEngine {
             }
         }
 
+        data class MoveSpanCandidate(
+            val start: Int,
+            val end: Int,
+            val text: String,
+            val isCharged: Boolean
+        )
+        val spanCandidates = ArrayList<MoveSpanCandidate>()
         for (m in fastMoveRegex.findAll(moveSlice)) {
-            recordDetectedMove(m.value, false)
+            spanCandidates.add(MoveSpanCandidate(m.range.first, m.range.last + 1, m.value, false))
         }
         for (m in chargedMoveRegex.findAll(moveSlice)) {
-            recordDetectedMove(m.value, true)
+            spanCandidates.add(MoveSpanCandidate(m.range.first, m.range.last + 1, m.value, true))
+        }
+        spanCandidates.sortWith(
+            compareByDescending<MoveSpanCandidate> { it.end - it.start }
+                .thenBy { it.start }
+        )
+
+        val acceptedSpans = ArrayList<Pair<Int, Int>>()
+        for (cand in spanCandidates) {
+            if (acceptedSpans.any { (aStart, aEnd) -> cand.start < aEnd && cand.end > aStart }) continue
+            acceptedSpans.add(cand.start to cand.end)
+            recordDetectedMove(cand.text, cand.isCharged)
         }
 
         val baseKey = species?.baseSpeciesName?.lowercase(Locale.US).orEmpty()
@@ -738,7 +944,7 @@ object PvpRankingEngine {
             val pattern = Regex("\\b$escapedTokens\\b", RegexOption.IGNORE_CASE)
             if (pattern.containsMatchIn(moveSlice)) {
                 detectedLegacy.add(move)
-                recordDetectedMove(move, !fastMoveRegex.containsMatchIn(move))
+                recordDetectedMove(move, !isFastMoveName(move))
             }
         }
 

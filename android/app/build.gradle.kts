@@ -32,7 +32,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = autoVersionCode
-        versionName = "1.3.2"
+        versionName = "1.3.7"
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }
 
@@ -110,7 +110,11 @@ android {
             }
         }
         getByName("release") {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -143,8 +147,11 @@ dependencies {
     // Native in-app Google Drive bottom-sheet authorization (Identity.getAuthorizationClient, drive.file scope only)
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 
-    // 100% On-Device Offline OCR (Google ML Kit Bundled Latin Text Recognizer — zero cloud/LLM API calls)
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // 100% On-Device Offline OCR (zero cloud/LLM API calls):
+    // - github flavor bundles the self-contained model for sideloaded / non-GMS devices.
+    // - play flavor uses Google Play Services' install-time on-device OCR module (zero .so binaries in AAB).
+    "githubImplementation"("com.google.mlkit:text-recognition:16.0.1")
+    "playImplementation"("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     // Coroutines for non-blocking frame analysis
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

@@ -53,6 +53,12 @@ export function ShowcaseBoxPanel({
             ivAttack: scan.ivAttack,
             ivDefense: scan.ivDefense,
             ivHp: scan.ivHp,
+          },
+          {
+            dualMoved: Boolean(scan.dualMoved),
+            legacyMove: Boolean(scan.legacyMove),
+            isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+            isPurified: Boolean(scan.isPurified),
           }
         ).text;
         return (
@@ -99,6 +105,12 @@ export function ShowcaseBoxPanel({
         ivAttack: scan.ivAttack,
         ivDefense: scan.ivDefense,
         ivHp: scan.ivHp,
+      },
+      {
+        dualMoved: Boolean(scan.dualMoved),
+        legacyMove: Boolean(scan.legacyMove),
+        isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+        isPurified: Boolean(scan.isPurified),
       }
     ).text;
     await copyText(nick);
@@ -119,6 +131,12 @@ export function ShowcaseBoxPanel({
             ivAttack: scan.ivAttack,
             ivDefense: scan.ivDefense,
             ivHp: scan.ivHp,
+          },
+          {
+            dualMoved: Boolean(scan.dualMoved),
+            legacyMove: Boolean(scan.legacyMove),
+            isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+            isPurified: Boolean(scan.isPurified),
           }
         ).text
     );
@@ -322,6 +340,12 @@ export function ShowcaseBoxPanel({
                       ivAttack: scan.ivAttack,
                       ivDefense: scan.ivDefense,
                       ivHp: scan.ivHp,
+                    },
+                    {
+                      dualMoved: Boolean(scan.dualMoved),
+                      legacyMove: Boolean(scan.legacyMove),
+                      isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+                      isPurified: Boolean(scan.isPurified),
                     }
                   );
                   const isCopied = copiedId === scan.id;
@@ -423,6 +447,12 @@ export function ShowcaseBoxPanel({
                   ivAttack: scan.ivAttack,
                   ivDefense: scan.ivDefense,
                   ivHp: scan.ivHp,
+                },
+                {
+                  dualMoved: Boolean(scan.dualMoved),
+                  legacyMove: Boolean(scan.legacyMove),
+                  isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+                  isPurified: Boolean(scan.isPurified),
                 }
               );
               const isCopied = copiedId === scan.id;

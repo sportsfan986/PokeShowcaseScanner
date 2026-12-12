@@ -1209,7 +1209,18 @@ function stripPokeScaleHudLines(text: string): string {
       }
       if (/^(?:Shadow|Purified|Lucky)\s*✦$/i.test(line)) return false;
       if (/^Stats\s*[▾▴▼▲]$/i.test(line)) return false;
-      if (/^[GU]#\d{1,4}\s+/i.test(line)) return false;
+      if (/^[GU][^\s0-9]{0,2}#[0-9]{1,4}\b/i.test(line)) return false;
+      if (/@\d{3,4}CP\b/i.test(line)) return false;
+      if (/^Pur(?:ified)?\s*\(\+2\)/i.test(line)) return false;
+      if (/^Pur\s+[0-9]{1,3}%\s*[·•]\s*ML(?:\s*✓)?$/i.test(line)) return false;
+      if (/^(?:XXL|XXS|XL|XS)\s+Size(?:\s*✓)?$/i.test(line)) return false;
+      if (/^IVs\s+Only(?:\s*✓)?$/i.test(line)) return false;
+      if (/^[A-Za-z][A-Za-z0-9' .♀♂-]+\s+\((?:XXL|XXS|XL|XS|Normal)\)(?:\s*[·•]|$)/i.test(line)) {
+        return false;
+      }
+      if (/^Close\s+Appraisal$/i.test(line)) return false;
+      if (/^Copy(?:\s*✓)?$/i.test(line)) return false;
+      if (/^\d{1,3}%\s*[·•]\s*ML(?:\s*✓)?$/i.test(line)) return false;
       return true;
     })
     .join('\n');
@@ -1223,7 +1234,8 @@ export function parsePokemonScreenshotText(
   rawText: string,
   catalog: PokemonSpecies[],
   barsResult?: AppraisalBarScanResult,
-  detectedGender: PokemonGender = 'unknown'
+  detectedGender: PokemonGender = 'unknown',
+  heightTealPillDetected = false
 ): LocalScanResult {
   const hudCleaned = stripPokeScaleHudLines(rawText.replace(/\r/g, '\n'));
   const normalized = hudCleaned.replace(/[|]/g, 'I');
@@ -1310,8 +1322,40 @@ export function parsePokemonScreenshotText(
     }
   }
 
-  // 4. Detect Explicit Size Badge (strip "<NAME> CANDY (XL)", "<NAME> MEGA/PRIMAL/FUSION ENERGY", and Showcase tags first)
-  const candyAndEnergyStrippedText = unitText
+  // 4. Detect Explicit Size Badge (truncate before lower Stardust/Candy XL section, then strip
+  //    "<NAME> CANDY (XL)", "<NAME> MEGA/PRIMAL/FUSION ENERGY", Showcase tags, and "XL Size" HUD labels)
+  const candyLinePattern =
+    /\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+CANDY(?:\s*XL)?\b/i;
+  const controlsCutPattern = /\b(?:STARDUST|POWER\s+UP|EVOLVE|GYMS\s*&\s*RAIDS|TRAINER\s+BATTLES)\b/i;
+  const hasMeasurementsAbove = /\b(?:WEIGHT|HEIGHT|HEAVIEST|LIGHTEST|TALLEST|SHORTEST)\b|\d\s*(?:kg|m)\b/i.test(
+    unitText
+  );
+  let badgeSourceSlice = unitText;
+  if (hasMeasurementsAbove) {
+    const cutOffsets = [controlsCutPattern.exec(unitText)?.index, candyLinePattern.exec(unitText)?.index].filter(
+      (idx): idx is number => typeof idx === 'number' && idx > 0
+    );
+    if (cutOffsets.length > 0) {
+      badgeSourceSlice = unitText.slice(0, Math.min(...cutOffsets));
+    }
+  }
+  const badgeSliceLines: string[] = [];
+  let linesSinceCandyOrDust = Number.POSITIVE_INFINITY;
+  for (const rawLine of badgeSourceSlice.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (/\b(?:CANDY|STARDUST)\b/i.test(trimmed)) {
+      linesSinceCandyOrDust = 0;
+    } else if (Number.isFinite(linesSinceCandyOrDust)) {
+      linesSinceCandyOrDust += 1;
+    }
+    if (linesSinceCandyOrDust >= 1 && linesSinceCandyOrDust <= 3 && /^XL$/i.test(trimmed)) {
+      continue;
+    }
+    badgeSliceLines.push(rawLine);
+  }
+  const badgeSourceJoined = badgeSliceLines.join('\n');
+
+  const candyAndEnergyStrippedForSpecies = unitText
     .replace(
       /\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+(?:MEGA|PRIMAL|FUSION|SOLAR|LUNAR|CROWNED)\s+ENERGY\b/gi,
       ' '
@@ -1320,12 +1364,70 @@ export function parsePokemonScreenshotText(
     .replace(/\b(?:CANDY\s*XL|XL\s*CANDY)\b/gi, ' ')
     .replace(/\bShowcase(?:XXL|XXS|XL|XS)\b/gi, ' ');
 
+  const candyAndEnergyStrippedText = badgeSourceJoined
+    .replace(
+      /\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+(?:MEGA|PRIMAL|FUSION|SOLAR|LUNAR|CROWNED)\s+ENERGY\b/gi,
+      ' '
+    )
+    .replace(/\b[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'.♀♂-]+)?\s+CANDY(?:\s*XL)?\b/gi, ' ')
+    .replace(/\b(?:CANDY\s*XL|XL\s*CANDY)\b/gi, ' ')
+    .replace(/\bShowcase(?:XXL|XXS|XL|XS)\b/gi, ' ')
+    .replace(/\b(?:XXL|XXS|XL|XS)\s+Size\b/gi, ' ');
+
   let explicitSize: SizeClass | null = null;
-  const badgeMatch = /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XL|XS)(?![a-z])/i.exec(
-    candyAndEnergyStrippedText
-  );
-  if (badgeMatch) {
-    explicitSize = badgeMatch[1].toUpperCase() as SizeClass;
+  if (!shouldMaskAppraisalHeight) {
+    const sizeBadgePriority = (tok: string): number => {
+      const up = tok.toUpperCase();
+      if (up === 'XXL') return 4;
+      if (up === 'XXS' || up === 'XX5') return 3;
+      if (up === 'XL') return 2;
+      if (up === 'XS') return 1;
+      return 0;
+    };
+    const normalizeBadge = (tok: string): SizeClass => {
+      const up = tok.toUpperCase();
+      return (up === 'XX5' ? 'XXS' : up) as SizeClass;
+    };
+
+    // 4a. Prefer an explicit badge directly adjacent to a height measurement (e.g. "0.40m XXS", "0.32m XS")
+    const heightAdjacentMatches = [
+      ...candyAndEnergyStrippedText.matchAll(
+        /(?:\d+(?:\.\d+)?|\.\d+)\s*m\s*(XXL|XXS|XX5|XL|XS)(?![a-z0-9])/gi
+      ),
+    ];
+    if (heightAdjacentMatches.length > 0) {
+      let bestPrio = 0;
+      for (const m of heightAdjacentMatches) {
+        const prio = sizeBadgePriority(m[1]);
+        if (prio > bestPrio) {
+          bestPrio = prio;
+          explicitSize = normalizeBadge(m[1]);
+        }
+      }
+    }
+
+    // 4b. Otherwise, when a height measurement is present, strip Weight-column badges directly attached to "kg"
+    //     (e.g. "1.10kg XXS   0.32m" or "0.85kg XS   0.15m") without stripping wide-spaced height badges ("7.5kg   XL 0.50m").
+    if (!explicitSize) {
+      const hasHeightInText = rawHeight > 0;
+      const weightBadgesStripped = hasHeightInText
+        ? candyAndEnergyStrippedText.replace(
+            /(?:\d{1,4}(?:,\d{3})*(?:\.\d{1,3})?|\.\d{1,3})[ \t]?kg[ \t]?(?:XXL|XXS|XX5|XL|XS)(?![a-z0-9])/gi,
+            ' '
+          )
+        : candyAndEnergyStrippedText;
+
+      let bestBadgePriority = 0;
+      for (const m of weightBadgesStripped.matchAll(
+        /(?:^|[^a-z]|\d\s*m\s*)(XXL|XXS|XX5|XL|XS)(?![a-z0-9])/gi
+      )) {
+        const prio = sizeBadgePriority(m[1]);
+        if (prio > bestBadgePriority) {
+          bestBadgePriority = prio;
+          explicitSize = normalizeBadge(m[1]);
+        }
+      }
+    }
   }
 
   // 5. Match Species Name against the local 1,148+ species catalog:
@@ -1355,7 +1457,7 @@ export function parsePokemonScreenshotText(
   const evoSignal = extractEvolutionSignal(unitText);
   const observedTypes = extractObservedTypes(unitText);
   const inferredMoveTypes = observedTypes.length === 0 ? inferMoveTypesFromText(unitText) : [];
-  const upperCardSlice = candyAndEnergyStrippedText.split(
+  const upperCardSlice = candyAndEnergyStrippedForSpecies.split(
     /\b(?:GYMS\s*&\s*RAIDS|TRAINER\s*BATTLES)\b/i
   )[0];
   const upperNonMoveText = upperCardSlice.toLowerCase();
@@ -1575,19 +1677,56 @@ export function parsePokemonScreenshotText(
   // Plausibility guard against clipped integer spikes
   const height =
     rawHeight > 0 && matchedSpecies && matchedSpecies.baseHeight > 0
-      ? rawHeight / matchedSpecies.baseHeight >= 0.2 && rawHeight / matchedSpecies.baseHeight <= 3.6
+      ? rawHeight / matchedSpecies.baseHeight >= 0.12 && rawHeight / matchedSpecies.baseHeight <= 3.6
         ? rawHeight
         : 0
       : rawHeight;
 
-  // Determine final size class (explicit badge wins; otherwise infer from species height ratio)
-  let sizeClass: SizeClass = explicitSize ?? 'Normal';
-  if (!explicitSize && matchedSpecies && height > 0 && matchedSpecies.baseHeight > 0) {
-    sizeClass = inferSizeClassFromRatio(
-      height / matchedSpecies.baseHeight,
-      matchedSpecies.xxlThresholdRatio
-    );
+  // Determine final size class (XXL/XXS wins; validate explicit badges against physical height ratio)
+  const isPumpkabooFamily = matchedSpecies
+    ? matchedSpecies.dexNumber === 710 || matchedSpecies.dexNumber === 711
+    : false;
+  const heightRatio =
+    matchedSpecies && height > 0 && matchedSpecies.baseHeight > 0
+      ? height / matchedSpecies.baseHeight
+      : 0;
+
+  const inferredFromRatio: SizeClass =
+    matchedSpecies && height > 0 && matchedSpecies.baseHeight > 0
+      ? height <= matchedSpecies.baseHeight * 0.5 + 0.005 &&
+        heightRatio < (matchedSpecies.xxlThresholdRatio ?? 1.5)
+        ? 'XXS'
+        : inferSizeClassFromRatio(heightRatio, matchedSpecies.xxlThresholdRatio)
+      : 'Normal';
+
+  let validatedBadge: SizeClass | null = explicitSize;
+  if (!isPumpkabooFamily && heightRatio > 0 && explicitSize !== null && matchedSpecies) {
+    if ((explicitSize === 'XL' || explicitSize === 'XXL') && heightRatio < 1.05) {
+      validatedBadge = null;
+    } else if ((explicitSize === 'XS' || explicitSize === 'XXS') && heightRatio > 0.95) {
+      validatedBadge = null;
+    } else if (explicitSize === 'XXS' && height > matchedSpecies.baseHeight * 0.58 + 0.015) {
+      validatedBadge = null;
+    }
   }
+
+  const effectiveTealPill = !shouldMaskAppraisalHeight && heightTealPillDetected;
+  const tealPillAllowsXxs =
+    effectiveTealPill &&
+    matchedSpecies != null &&
+    height > 0 &&
+    height <= matchedSpecies.baseHeight * 0.55 + 0.015 &&
+    (validatedBadge !== 'XS' || height <= matchedSpecies.baseHeight * 0.52 + 0.012);
+  const sizeClass: SizeClass =
+    validatedBadge === 'XXL' || validatedBadge === 'XXS'
+      ? validatedBadge
+      : tealPillAllowsXxs
+      ? 'XXS'
+      : effectiveTealPill && heightRatio >= 1.15
+      ? 'XXL'
+      : validatedBadge !== null
+      ? validatedBadge
+      : inferredFromRatio;
 
   // Check if OCR text explicitly contains numeric IV notation like "15/14/15" when bars weren't detected
   let ivAttack = barsResult?.detected ? barsResult.ivAttack : 10;

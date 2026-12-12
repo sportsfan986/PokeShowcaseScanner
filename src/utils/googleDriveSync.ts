@@ -7,6 +7,7 @@ import {
   DEFAULT_NAMING_CONFIG,
   DEFAULT_PVP_NAMING_CONFIG,
   sanitizePerfectIvSymbol,
+  sliceCodePoints,
 } from './showcase';
 
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -215,6 +216,14 @@ function normalizeRemoteNamingConfig(raw: unknown): NamingConfig | null {
     pvpNaming: {
       ...DEFAULT_PVP_NAMING_CONFIG,
       ...(obj.pvpNaming && typeof obj.pvpNaming === 'object' ? obj.pvpNaming : {}),
+      shadowPrefix:
+        typeof obj.pvpNaming?.shadowPrefix === 'string'
+          ? sliceCodePoints(obj.pvpNaming.shadowPrefix, 2)
+          : DEFAULT_PVP_NAMING_CONFIG.shadowPrefix,
+      purifiedPrefix:
+        typeof obj.pvpNaming?.purifiedPrefix === 'string'
+          ? sliceCodePoints(obj.pvpNaming.purifiedPrefix, 2)
+          : DEFAULT_PVP_NAMING_CONFIG.purifiedPrefix,
     },
   };
 }

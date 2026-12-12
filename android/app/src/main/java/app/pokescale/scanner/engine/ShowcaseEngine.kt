@@ -56,6 +56,8 @@ data class NamingPreferences(
     val pvpUltraPrefix: String = "U",
     val pvpDualMoveSymbol: String = "2",
     val pvpLegacyMoveSymbol: String = "+",
+    val pvpShadowPrefix: String = "Ⓢ",
+    val pvpPurifiedPrefix: String = "Ⓟ",
     val pvpRankDigits: Int = 0,
     val pvpDefaultXxlCombo: Boolean = false
 ) {
@@ -115,6 +117,7 @@ data class ActivePokemonScan(
     val ivDefense: Int,
     val ivHp: Int,
     val ivLinked: Boolean,
+    val ivsDetected: Boolean = ivLinked,
     val stepBadge: String,
     val score: ShowcaseScoreResult,
     val nickname: String,
@@ -123,7 +126,8 @@ data class ActivePokemonScan(
     val isShadow: Boolean = false,
     val isPurified: Boolean = false,
     val isLucky: Boolean = false,
-    val detectedMoves: List<String> = emptyList()
+    val detectedMoves: List<String> = emptyList(),
+    val confirmedSingleMoved: Boolean = false
 )
 
 object ShowcaseEngine {
@@ -350,6 +354,16 @@ object ShowcaseEngine {
                 pvpUltraPrefix = pvpObj?.optString("ultraPrefix", "U")?.ifEmpty { "U" } ?: "U",
                 pvpDualMoveSymbol = pvpObj?.optString("dualMoveSymbol", "2") ?: "2",
                 pvpLegacyMoveSymbol = pvpObj?.optString("legacyMoveSymbol", "+") ?: "+",
+                pvpShadowPrefix = if (pvpObj != null && pvpObj.has("shadowPrefix")) {
+                    takeCodePoints(pvpObj.optString("shadowPrefix", "Ⓢ"), 2)
+                } else {
+                    "Ⓢ"
+                },
+                pvpPurifiedPrefix = if (pvpObj != null && pvpObj.has("purifiedPrefix")) {
+                    takeCodePoints(pvpObj.optString("purifiedPrefix", "Ⓟ"), 2)
+                } else {
+                    "Ⓟ"
+                },
                 pvpRankDigits = (pvpObj?.optInt("rankDigits", 0) ?: 0).coerceIn(0, 3),
                 pvpDefaultXxlCombo = pvpObj?.optBoolean("defaultXxlCombo", false) ?: false
             )
@@ -371,6 +385,8 @@ object ShowcaseEngine {
             put("ultraPrefix", prefs.pvpUltraPrefix)
             put("dualMoveSymbol", prefs.pvpDualMoveSymbol)
             put("legacyMoveSymbol", prefs.pvpLegacyMoveSymbol)
+            put("shadowPrefix", prefs.pvpShadowPrefix)
+            put("purifiedPrefix", prefs.pvpPurifiedPrefix)
             put("rankDigits", prefs.pvpRankDigits)
             put("defaultXxlCombo", prefs.pvpDefaultXxlCombo)
         }
@@ -610,7 +626,9 @@ object ShowcaseEngine {
         forceIncludeSize: Boolean = false,
         ivsOnly: Boolean = false,
         dualMoved: Boolean = false,
-        legacyMove: Boolean = false
+        legacyMove: Boolean = false,
+        isShadow: Boolean = false,
+        isPurified: Boolean = false
     ): String {
         val maxLen = config.maxLength.coerceIn(4, 20)
         val includeSize = !ivsOnly && shouldPrependSizeInfo(sizeClass, forceIncludeSize)
@@ -639,6 +657,11 @@ object ShowcaseEngine {
         } else {
             ""
         }
+        val statusPrefix = when {
+            isPurified -> takeCodePoints(config.pvpPurifiedPrefix, 2)
+            isShadow -> takeCodePoints(config.pvpShadowPrefix, 2)
+            else -> ""
+        }
         val moveSuffix = (if (dualMoved) config.pvpDualMoveSymbol else "") +
             (if (legacyMove) config.pvpLegacyMoveSymbol else "")
         val normalizedName = normalizeSpeciesForNickname(speciesName, config.lettersOnly, config.nameCase)
@@ -655,13 +678,14 @@ object ShowcaseEngine {
         val nonNameSegs = ordered("")
         val sepCpLen = codePointCountOf(sep)
         val fixedLen = nonNameSegs.sumOf { codePointCountOf(it) } +
+            codePointCountOf(statusPrefix) +
             codePointCountOf(moveSuffix) +
             if (nonNameSegs.size > 1) sepCpLen * (nonNameSegs.size - 1) else 0
-        val extraSep = if (nonNameSegs.isNotEmpty() && normalizedName.isNotEmpty()) sepCpLen else 0
+        val extraSep = if (nonNameSegs.isNotEmpty() && (normalizedName.isNotEmpty() || statusPrefix.isNotEmpty())) sepCpLen else 0
         val availableForName = max(0, maxLen - fixedLen - extraSep)
         val nameSlice = takeCodePoints(normalizedName, availableForName)
 
-        return takeCodePoints(ordered(nameSlice).joinToString(sep) + moveSuffix, maxLen)
+        return takeCodePoints(ordered(statusPrefix + nameSlice).joinToString(sep) + moveSuffix, maxLen)
     }
 
     private fun normalizeSpeciesForNickname(
@@ -726,9 +750,215 @@ object ShowcaseEngine {
     private val candyXlPhraseRegex = Regex("\\b(?:CANDY\\s*XL|XL\\s*CANDY)\\b", RegexOption.IGNORE_CASE)
 
     private val sizeBadgeRegex = Regex(
-        "(?:^|[^A-Za-z]|[0-9]\\s*m\\s*)(XXL|XXS|XL|XS)(?![A-Za-z])",
+        "(?:^|[^A-Za-z]|[0-9]\\s*m\\s*)(XXL|XXS|XX5|XL|XS)(?![A-Za-z0-9])",
         RegexOption.IGNORE_CASE
     )
+
+    private fun sizeBadgePriority(token: String): Int = when (token.uppercase(Locale.US)) {
+        "XXL" -> 4
+        "XXS", "XX5" -> 3
+        "XL" -> 2
+        "XS" -> 1
+        else -> 0
+    }
+
+    private fun normalizeSizeBadgeToken(token: String): String =
+        if (token.equals("XX5", ignoreCase = true)) "XXS" else token.uppercase(Locale.US)
+
+    private val badgeControlsTruncateRegex = Regex(
+        "\\b(?:STARDUST|POWER\\s+UP|EVOLVE|GYMS\\s*&\\s*RAIDS|TRAINER\\s+BATTLES)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val badgeMeasurementPresenceRegex = Regex(
+        "\\b(?:WEIGHT|HEIGHT|HEAVIEST|LIGHTEST|TALLEST|SHORTEST)\\b|[0-9]\\s*(?:kg|m)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val badgeCandyOrDustLineRegex = Regex(
+        "\\b(?:CANDY|STARDUST)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun cleanBadgeNoise(text: String): String {
+        val truncated = if (badgeMeasurementPresenceRegex.containsMatchIn(text)) {
+            val cutPositions = listOfNotNull(
+                badgeControlsTruncateRegex.find(text)?.range?.first,
+                candyLineRegex.find(text)?.range?.first
+            )
+            val minCut = cutPositions.minOrNull()
+            if (minCut != null && minCut > 0) text.substring(0, minCut) else text
+        } else {
+            text
+        }
+
+        val lines = truncated.lines()
+        val filteredLines = ArrayList<String>(lines.size)
+        var linesSinceCandyOrDust = Int.MAX_VALUE
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            if (badgeCandyOrDustLineRegex.containsMatchIn(trimmed)) {
+                linesSinceCandyOrDust = 0
+            } else if (linesSinceCandyOrDust < Int.MAX_VALUE) {
+                linesSinceCandyOrDust++
+            }
+            if (linesSinceCandyOrDust in 1..3 && trimmed.equals("XL", ignoreCase = true)) {
+                continue
+            }
+            filteredLines.add(rawLine)
+        }
+        val rejoined = filteredLines.joinToString("\n")
+
+        return candyXlPhraseRegex.replace(
+            candyLineRegex.replace(
+                megaEnergyLineRegex.replace(rejoined, " "),
+                " "
+            ),
+            " "
+        )
+            .replace(Regex("\\bShowcase(?:XXL|XXS|XL|XS)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\b(?:XXL|XXS|XL|XS)\\s+Size\\b", RegexOption.IGNORE_CASE), " ")
+    }
+
+    private fun extractExplicitSizeBadge(
+        badgeCleaned: String,
+        ocrLines: List<OcrLineBox>,
+        frameWidth: Int,
+        frameHeight: Int,
+        hasSummaryHeight: Boolean = false
+    ): String? {
+        if (ocrLines.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+            val minRowY = frameHeight * 0.40f
+            val candyRowTopY = ocrLines
+                .filter { line ->
+                    line.centerY >= minRowY &&
+                        (badgeControlsTruncateRegex.containsMatchIn(line.text) ||
+                            candyLineRegex.containsMatchIn(line.text) ||
+                            candyXlPhraseRegex.containsMatchIn(line.text))
+                }
+                .minOfOrNull { it.top }
+
+            val maxAllowedBottom = candyRowTopY ?: Int.MAX_VALUE
+            val upperSummaryLines = ocrLines.filter { line ->
+                line.centerY in (frameHeight * 0.20f)..(frameHeight * 0.85f) &&
+                    line.bottom <= maxAllowedBottom + 4
+            }
+
+            val rightValX = (frameWidth * 0.55f).toInt()
+            val heightValLine = upperSummaryLines.firstOrNull { line ->
+                line.right >= rightValX &&
+                    !line.text.contains("kg", ignoreCase = true) &&
+                    (summaryDecimalHeightRegex.containsMatchIn(line.text) ||
+                        summaryWholeMeterHeightRegex.containsMatchIn(line.text))
+            }
+            val heightLabelLine = upperSummaryLines.firstOrNull { line ->
+                line.right >= rightValX && intactHeightLabelRegex.containsMatchIn(line.text)
+            }
+
+            val leftValMaxX = (frameWidth * 0.45f).toInt()
+            val weightValLine = upperSummaryLines.firstOrNull { line ->
+                line.left <= leftValMaxX &&
+                    (decimalWeightRegex.containsMatchIn(line.text) ||
+                        integerWeightRegex.containsMatchIn(line.text))
+            }
+            val weightLabelLine = upperSummaryLines.firstOrNull { line ->
+                line.left <= leftValMaxX && intactWeightLabelRegex.containsMatchIn(line.text)
+            }
+
+            val rightCutY = if (candyRowTopY != null) candyRowTopY - 4 else Int.MAX_VALUE
+            val heightAnchorCutY = if (heightLabelLine != null) min(rightCutY, heightLabelLine.top + 4) else rightCutY
+            val heightWinMinTop = when {
+                heightValLine != null -> heightValLine.top - max((heightValLine.height * 3.8f).toInt(), (frameHeight * 0.08f).toInt())
+                heightLabelLine != null -> heightLabelLine.top - (frameHeight * 0.12f).toInt()
+                else -> (frameHeight * 0.25f).toInt()
+            }
+            val heightWinMaxBottom = when {
+                heightValLine != null -> heightValLine.bottom + (heightValLine.height * 0.5f).toInt()
+                heightLabelLine != null -> heightLabelLine.top + 4
+                else -> min(rightCutY, (frameHeight * 0.72f).toInt())
+            }
+
+            val bestHeightBadge = upperSummaryLines
+                .filter { line ->
+                    (line.centerX >= frameWidth * 0.55f || line.right >= (frameWidth * 0.62f).toInt()) &&
+                        line.bottom <= heightAnchorCutY &&
+                        line.top >= heightWinMinTop &&
+                        line.bottom <= heightWinMaxBottom
+                }
+                .flatMap { line ->
+                    val cleanedLine = cleanBadgeNoise(line.text)
+                    val spansBothColumns = line.left < frameWidth * 0.50f && line.right >= (frameWidth * 0.62f).toInt()
+                    val effectiveSegment = if (spansBothColumns) {
+                        val kgIdx = Regex("\\bkg\\b", RegexOption.IGNORE_CASE).find(cleanedLine)?.range?.last
+                        val afterKg = if (kgIdx != null) cleanedLine.substring(kgIdx + 1) else cleanedLine
+                        val lineMatches = sizeBadgeRegex.findAll(afterKg).map { normalizeSizeBadgeToken(it.groupValues[1]) }.toList()
+                        // If weight & height badges share one merged horizontal line, height is always on the right (last token)
+                        if (lineMatches.size > 1) listOf(lineMatches.last()) else lineMatches
+                    } else {
+                        sizeBadgeRegex.findAll(cleanedLine).map { normalizeSizeBadgeToken(it.groupValues[1]) }.toList()
+                    }
+                    effectiveSegment
+                }
+                .maxByOrNull { sizeBadgePriority(it) }
+
+            if (bestHeightBadge != null) {
+                return bestHeightBadge
+            }
+
+            // When Summary Height is already readable, NEVER fall back to left-column Weight size badges!
+            if (hasSummaryHeight) {
+                return null
+            }
+
+            val weightAnchorCutY = if (weightLabelLine != null) min(rightCutY, weightLabelLine.top + 4) else rightCutY
+            val weightWinMinTop = when {
+                weightValLine != null -> weightValLine.top - max((weightValLine.height * 3.8f).toInt(), (frameHeight * 0.08f).toInt())
+                weightLabelLine != null -> weightLabelLine.top - (frameHeight * 0.12f).toInt()
+                else -> (frameHeight * 0.25f).toInt()
+            }
+            val weightWinMaxBottom = when {
+                weightValLine != null -> weightValLine.bottom + (weightValLine.height * 0.5f).toInt()
+                weightLabelLine != null -> weightLabelLine.top + 4
+                else -> min(rightCutY, (frameHeight * 0.72f).toInt())
+            }
+
+            val bestWeightBadge = upperSummaryLines
+                .filter { line ->
+                    line.centerX <= frameWidth * 0.45f &&
+                        line.bottom <= weightAnchorCutY &&
+                        line.top >= weightWinMinTop &&
+                        line.bottom <= weightWinMaxBottom
+                }
+                .flatMap { line ->
+                    sizeBadgeRegex.findAll(cleanBadgeNoise(line.text))
+                        .map { normalizeSizeBadgeToken(it.groupValues[1]) }
+                }
+                .maxByOrNull { sizeBadgePriority(it) }
+
+            return bestWeightBadge
+        }
+
+        if (badgeCleaned.isBlank()) return null
+
+        val heightAdjacent = Regex(
+            "(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)\\s*m\\s*(XXL|XXS|XX5|XL|XS)(?![A-Za-z0-9])",
+            RegexOption.IGNORE_CASE
+        ).findAll(badgeCleaned)
+            .map { normalizeSizeBadgeToken(it.groupValues[1]) }
+            .maxByOrNull { sizeBadgePriority(it) }
+        if (heightAdjacent != null) return heightAdjacent
+
+        val sourceForFallback = if (hasSummaryHeight) {
+            Regex(
+                "(?:[0-9]{1,4}(?:,[0-9]{3})*(?:\\.[0-9]{1,3})?|\\.[0-9]{1,3})[ \\t]?kg[ \\t]?(?:XXL|XXS|XX5|XL|XS)(?![A-Za-z0-9])",
+                RegexOption.IGNORE_CASE
+            ).replace(badgeCleaned, " ")
+        } else {
+            badgeCleaned
+        }
+
+        return sizeBadgeRegex.findAll(sourceForFallback)
+            .map { normalizeSizeBadgeToken(it.groupValues[1]) }
+            .maxByOrNull { sizeBadgePriority(it) }
+    }
 
     private val intactHeightLabelRegex = Regex("\\b(?:HEIGHT|TALLEST|SHORTEST)\\b", RegexOption.IGNORE_CASE)
     private val intactWeightLabelRegex = Regex("\\b(?:WEIGHT|HEAVIEST|LIGHTEST)\\b", RegexOption.IGNORE_CASE)
@@ -971,7 +1201,7 @@ object ShowcaseEngine {
         return null
     }
 
-    private fun isPokeScaleHudNoiseLine(rawLine: String): Boolean {
+    internal fun isPokeScaleHudNoiseLine(rawLine: String): Boolean {
         val line = rawLine.trim()
         if (line.isEmpty()) return false
         if (Regex("^PokeScale\\s*[·•-]", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
@@ -979,8 +1209,17 @@ object ShowcaseEngine {
         if (Regex("[0-9]+\\.[0-9]{2}\\s*m\\s*[·•]\\s*[0-9]+\\.[0-9]{2}\\s*kg\\s*[·•]\\s*(?:IVs|Est\\s+IVs)", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
         if (line.contains('✦')) return true
         if (Regex("^Stats\\s*[▾▴▼▲]$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
-        if (Regex("^[GU]#[0-9]{1,4}\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^[GU][^\\s0-9]{0,2}#[0-9]{1,4}\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("@[0-9]{3,4}CP\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^Pur(?:ified)?\\s*\\(\\+2\\)", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^Pur\\s+[0-9]{1,3}%\\s*[·•]\\s*ML(?:\\s*✓)?$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
         if (Regex("^Form:\\s+.*↻", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^(?:XXL|XXS|XL|XS)\\s+Size(?:\\s*✓)?$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^IVs\\s+Only(?:\\s*✓)?$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^[A-Za-z][A-Za-z0-9' .♀♂-]+\\s+\\((?:XXL|XXS|XL|XS|Normal)\\)(?:\\s*[·•]|$)", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^Close\\s+Appraisal$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^Copy(?:\\s*✓)?$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
+        if (Regex("^[0-9]{1,3}%\\s*[·•]\\s*ML(?:\\s*✓)?$", RegexOption.IGNORE_CASE).containsMatchIn(line)) return true
         return false
     }
 
@@ -998,7 +1237,8 @@ object ShowcaseEngine {
         ocrLines: List<OcrLineBox> = emptyList(),
         frameWidth: Int = 0,
         frameHeight: Int = 0,
-        detectedGender: PokemonGender = PokemonGender.UNKNOWN
+        detectedGender: PokemonGender = PokemonGender.UNKNOWN,
+        heightTealPillDetected: Boolean = false
     ): ParsedFrameResult {
         val cleanedOcrLines = if (ocrLines.isNotEmpty()) {
             ocrLines.filterNot { isPokeScaleHudNoiseLine(it.text) }
@@ -1101,17 +1341,17 @@ object ShowcaseEngine {
 
         val badgeSourceText = if (isAppraisalMode) "" else unitNormalized
         // Strip custom tag "ShowcaseXXL", "<NAME> CANDY XL", and "CANDY XL" before reading XXL/XL/XS/XXS badge
-        val badgeCleaned = candyXlPhraseRegex.replace(
-            candyLineRegex.replace(
-                megaEnergyLineRegex.replace(badgeSourceText, " "),
-                " "
-            ),
-            " "
-        ).replace(Regex("\\bShowcase(?:XXL|XXS|XL|XS)\\b", RegexOption.IGNORE_CASE), " ")
-        val explicitBadge = if (badgeCleaned.isNotBlank()) {
-            sizeBadgeRegex.find(badgeCleaned)?.groupValues?.get(1)?.uppercase(Locale.US)
-        } else {
+        val badgeCleaned = cleanBadgeNoise(badgeSourceText)
+        val explicitBadge = if (isAppraisalMode) {
             null
+        } else {
+            extractExplicitSizeBadge(
+                badgeCleaned = badgeCleaned,
+                ocrLines = cleanedOcrLines,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                hasSummaryHeight = rawHeightVal > 0.0
+            )
         }
 
         val effectiveGender = if (detectedGender != PokemonGender.UNKNOWN) {
@@ -1135,34 +1375,73 @@ object ShowcaseEngine {
 
         val heightVal = if (rawHeightVal > 0.0 && matched != null && matched.baseHeight > 0.0) {
             val ratio = rawHeightVal / matched.baseHeight
-            if (ratio in 0.20..3.60) rawHeightVal else 0.0
+            if (ratio in 0.12..3.60) rawHeightVal else 0.0
         } else {
             rawHeightVal
         }
 
-        val inferredSize = when {
-            explicitBadge != null -> explicitBadge
-            matched != null && heightVal > 0.0 && matched.baseHeight > 0.0 -> {
-                val ratio = heightVal / matched.baseHeight
-                when {
-                    ratio >= matched.xxlThresholdRatio -> "XXL"
-                    ratio >= 1.25 -> "XL"
-                    ratio <= 0.50 -> "XXS"
-                    ratio <= 0.75 -> "XS"
-                    else -> "Normal"
-                }
+        val isPumpkabooFamily = matched != null && (matched.dexNumber == 710 || matched.dexNumber == 711)
+        val heightRatio = if (matched != null && heightVal > 0.0 && matched.baseHeight > 0.0) {
+            heightVal / matched.baseHeight
+        } else {
+            0.0
+        }
+
+        val inferredFromRatio = if (matched != null && heightVal > 0.0 && matched.baseHeight > 0.0) {
+            when {
+                heightRatio >= matched.xxlThresholdRatio -> "XXL"
+                heightRatio >= 1.25 -> "XL"
+                heightVal <= matched.baseHeight * 0.50 + 0.005 -> "XXS"
+                heightRatio <= 0.75 -> "XS"
+                else -> "Normal"
             }
-            else -> "Normal"
+        } else {
+            "Normal"
+        }
+
+        val validatedBadge = if (!isPumpkabooFamily && heightRatio > 0.0 && explicitBadge != null && matched != null) {
+            when {
+                (explicitBadge == "XL" || explicitBadge == "XXL") && heightRatio < 1.05 -> null
+                (explicitBadge == "XS" || explicitBadge == "XXS") && heightRatio > 0.95 -> null
+                explicitBadge == "XXS" && heightVal > matched.baseHeight * 0.58 + 0.015 -> null
+                else -> explicitBadge
+            }
+        } else {
+            explicitBadge
+        }
+
+        val effectiveTealPill = !isAppraisalMode && heightTealPillDetected
+        val tealPillAllowsXxs = effectiveTealPill &&
+            matched != null &&
+            heightVal > 0.0 &&
+            heightVal <= matched.baseHeight * 0.55 + 0.015 &&
+            (validatedBadge != "XS" || heightVal <= matched.baseHeight * 0.52 + 0.012)
+        val inferredSize = when {
+            validatedBadge == "XXL" || validatedBadge == "XXS" -> validatedBadge
+            tealPillAllowsXxs -> "XXS"
+            effectiveTealPill && heightRatio >= 1.15 -> "XXL"
+            validatedBadge != null -> validatedBadge
+            else -> inferredFromRatio
         }
 
         val parsedCp = Regex("\\bCP\\s*([0-9]{1,2},[0-9]{3}|[0-9]{2,5})\\b", RegexOption.IGNORE_CASE)
             .find(unitNormalized)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
-        val moveDetection = PvpRankingEngine.detectMovesFromOcrText(
-            rawText = unitNormalized,
-            species = matched,
-            ocrLines = cleanedOcrLines,
-            frameHeight = frameHeight
-        )
+        val moveDetection = if (isAppraisalMode) {
+            MoveDetectionResult(
+                movesSectionVisible = false,
+                hasSecondMove = null,
+                hasLegacyMove = false,
+                detectedLegacyMoves = emptyList(),
+                detectedMoveNames = emptyList()
+            )
+        } else {
+            PvpRankingEngine.detectMovesFromOcrText(
+                rawText = unitNormalized,
+                species = matched,
+                ocrLines = cleanedOcrLines,
+                frameHeight = frameHeight
+            )
+        }
         val evoSignal = extractEvolutionSignal(
             text = unitNormalized,
             ocrLines = cleanedOcrLines,
@@ -1229,7 +1508,8 @@ object ShowcaseEngine {
             heightM = heightVal,
             weightKg = weightVal,
             sizeClass = inferredSize,
-            hasExplicitSizeBadge = explicitBadge != null,
+            hasExplicitSizeBadge = validatedBadge != null ||
+                (effectiveTealPill && (inferredSize == "XXS" || inferredSize == "XXL")),
             isAppraisalScreen = isAppraisalMode,
             ivAttack = appraisal.ivAttack,
             ivDefense = appraisal.ivDefense,
@@ -2215,7 +2495,11 @@ class TwoStepScanLinker {
             ivAttack = active.ivAttack,
             ivDefense = active.ivDefense,
             ivHp = active.ivHp,
-            includeHexIvs = active.ivLinked
+            includeHexIvs = active.ivLinked,
+            dualMoved = active.dualMoved,
+            legacyMove = active.legacyMove,
+            isShadow = active.isShadow,
+            isPurified = active.isPurified
         )
         val updated = active.copy(
             speciesName = nextVariant.name,
@@ -2310,20 +2594,45 @@ class TwoStepScanLinker {
                     addAll(active.detectedMoves)
                     addAll(parsed.detectedMoves)
                 }.toList()
-                val mergedDualMoved = if (parsed.dualMoved == false || pendingSummary?.dualMoved == false) {
+                val mergedConfirmedSingle = active.confirmedSingleMoved ||
+                    parsed.dualMoved == false ||
+                    pendingSummary?.dualMoved == false
+                val mergedDualMoved = if (mergedConfirmedSingle) {
                     false
                 } else {
                     active.dualMoved || (parsed.dualMoved == true) || PvpRankingEngine.inferDualMovedFromMoves(mergedMoves)
                 }
-                val mergedLegacyMove = active.legacyMove || parsed.legacyMove
+                val mergedLegacyMove = active.legacyMove ||
+                    parsed.legacyMove ||
+                    PvpRankingEngine.hasLegacyMoveForSpecies(active.speciesName, mergedMoves)
+                val refreshedNick = if (active.heightM > 0.0) {
+                    ShowcaseEngine.formatShowcaseNickname(
+                        speciesName = active.speciesName,
+                        sizeClass = active.sizeClass,
+                        totalScore = active.score.totalScore,
+                        config = config,
+                        ivAttack = active.ivAttack,
+                        ivDefense = active.ivDefense,
+                        ivHp = active.ivHp,
+                        includeHexIvs = active.ivLinked,
+                        dualMoved = mergedDualMoved,
+                        legacyMove = mergedLegacyMove,
+                        isShadow = mergedShadow,
+                        isPurified = mergedPurified
+                    )
+                } else {
+                    active.nickname
+                }
                 val updated = active.copy(
                     cp = active.cp ?: parsed.cp,
+                    nickname = refreshedNick,
                     isShadow = mergedShadow,
                     isPurified = mergedPurified,
                     isLucky = mergedLucky,
                     dualMoved = mergedDualMoved,
                     legacyMove = mergedLegacyMove,
-                    detectedMoves = mergedMoves
+                    detectedMoves = mergedMoves,
+                    confirmedSingleMoved = mergedConfirmedSingle
                 )
                 currentActive = updated
                 pendingSummary = pendingSummary?.let { ps ->
@@ -2332,7 +2641,7 @@ class TwoStepScanLinker {
                         isShadow = mergedShadow,
                         isPurified = mergedPurified,
                         isLucky = mergedLucky,
-                        dualMoved = if (mergedDualMoved) true else ps.dualMoved,
+                        dualMoved = if (mergedConfirmedSingle) false else if (mergedDualMoved) true else ps.dualMoved,
                         legacyMove = mergedLegacyMove,
                         detectedMoves = mergedMoves
                     )
@@ -2352,33 +2661,77 @@ class TwoStepScanLinker {
                     addAll(existing.detectedMoves)
                     addAll(parsed.detectedMoves)
                 }.toList()
-                val mergedDualMoved = if (parsed.dualMoved == false) {
+                val mergedConfirmedSingle = existing.confirmedSingleMoved ||
+                    parsed.dualMoved == false ||
+                    pendingSummary?.dualMoved == false
+                val mergedDualMoved = if (mergedConfirmedSingle) {
                     false
                 } else {
                     existing.dualMoved || (parsed.dualMoved == true) || PvpRankingEngine.inferDualMovedFromMoves(mergedMoves)
                 }
-                val mergedLegacyMove = existing.legacyMove || parsed.legacyMove
+                val mergedLegacyMove = existing.legacyMove ||
+                    parsed.legacyMove ||
+                    PvpRankingEngine.hasLegacyMoveForSpecies(existing.speciesName, mergedMoves)
+                val upgradedSizeClass = when {
+                    parsed.sizeClass == "XXS" || parsed.sizeClass == "XXL" -> parsed.sizeClass
+                    existing.sizeClass == "Normal" && parsed.hasExplicitSizeBadge -> parsed.sizeClass
+                    else -> existing.sizeClass
+                }
+                val updatedScore = if (upgradedSizeClass != existing.sizeClass) {
+                    ShowcaseEngine.calculateShowcaseScore(
+                        heightM = existing.heightM,
+                        weightKg = existing.weightKg,
+                        baseHeight = existing.baseHeight,
+                        baseWeight = existing.baseWeight,
+                        xxlMaxRatio = existing.xxlMaxRatio,
+                        sizeClass = upgradedSizeClass,
+                        ivAttack = existing.ivAttack,
+                        ivDefense = existing.ivDefense,
+                        ivHp = existing.ivHp
+                    )
+                } else {
+                    existing.score
+                }
                 val refreshedNick = ShowcaseEngine.formatShowcaseNickname(
                     speciesName = existing.speciesName,
-                    sizeClass = existing.sizeClass,
-                    totalScore = existing.score.totalScore,
+                    sizeClass = upgradedSizeClass,
+                    totalScore = updatedScore.totalScore,
                     config = config,
                     ivAttack = existing.ivAttack,
                     ivDefense = existing.ivDefense,
                     ivHp = existing.ivHp,
-                    includeHexIvs = true
+                    includeHexIvs = true,
+                    dualMoved = mergedDualMoved,
+                    legacyMove = mergedLegacyMove,
+                    isShadow = mergedShadow,
+                    isPurified = mergedPurified
                 )
                 val updated = existing.copy(
                     cp = existing.cp ?: parsed.cp,
+                    sizeClass = upgradedSizeClass,
+                    score = updatedScore,
                     nickname = refreshedNick,
                     dualMoved = mergedDualMoved,
                     legacyMove = mergedLegacyMove,
                     isShadow = mergedShadow,
                     isPurified = mergedPurified,
                     isLucky = mergedLucky,
-                    detectedMoves = mergedMoves
+                    detectedMoves = mergedMoves,
+                    confirmedSingleMoved = mergedConfirmedSingle
                 )
                 currentActive = updated
+                pendingSummary = pendingSummary?.let { ps ->
+                    ps.copy(
+                        cp = ps.cp ?: parsed.cp,
+                        sizeClass = upgradedSizeClass,
+                        isShadow = mergedShadow,
+                        isPurified = mergedPurified,
+                        isLucky = mergedLucky,
+                        dualMoved = if (mergedConfirmedSingle) false else if (mergedDualMoved) true else ps.dualMoved,
+                        legacyMove = mergedLegacyMove,
+                        detectedMoves = mergedMoves
+                    )
+                }
                 return updated
             }
 
@@ -2451,6 +2804,7 @@ class TwoStepScanLinker {
             ivDefense = parsed.ivDefense,
             ivHp = parsed.ivHp,
             ivLinked = false,
+            ivsDetected = true,
             stepBadge = "IVs ${parsed.ivAttack}/${parsed.ivDefense}/${parsed.ivHp} · Close Appraisal",
             score = ShowcaseScoreResult(0, 0, 0, 0, 0, 0, 0),
             nickname = "",
@@ -2585,6 +2939,7 @@ class TwoStepScanLinker {
         val hp = appraisal?.ivHp ?: 10
         val sizeClass = when {
             summary.sizeClass == "XXL" || appraisal?.sizeClass == "XXL" -> "XXL"
+            summary.sizeClass == "XXS" || appraisal?.sizeClass == "XXS" -> "XXS"
             summary.hasExplicitSizeBadge -> summary.sizeClass
             appraisal?.hasExplicitSizeBadge == true -> appraisal.sizeClass
             else -> summary.sizeClass
@@ -2601,6 +2956,23 @@ class TwoStepScanLinker {
             ivDefense = def,
             ivHp = hp
         )
+        val resolvedMoves = LinkedHashSet<String>().apply {
+            addAll(summary.detectedMoves)
+            appraisal?.detectedMoves?.let { addAll(it) }
+        }.toList()
+        val resolvedConfirmedSingle = summary.dualMoved == false || appraisal?.dualMoved == false
+        val resolvedDualMoved = when {
+            resolvedConfirmedSingle -> false
+            summary.dualMoved == true || appraisal?.dualMoved == true -> true
+            else -> PvpRankingEngine.inferDualMovedFromMoves(resolvedMoves)
+        }
+        val resolvedLegacyMove = summary.legacyMove ||
+            (appraisal?.legacyMove == true) ||
+            PvpRankingEngine.hasLegacyMoveForSpecies(speciesName, resolvedMoves, sp?.eliteMoves ?: emptyList())
+        val resolvedPurified = summary.isPurified || (appraisal?.isPurified == true)
+        val resolvedShadow = !resolvedPurified && (summary.isShadow || (appraisal?.isShadow == true))
+        val resolvedLucky = summary.isLucky || (appraisal?.isLucky == true)
+
         val nick = ShowcaseEngine.formatShowcaseNickname(
             speciesName = speciesName,
             sizeClass = sizeClass,
@@ -2609,22 +2981,12 @@ class TwoStepScanLinker {
             ivAttack = atk,
             ivDefense = def,
             ivHp = hp,
-            includeHexIvs = ivLinked
+            includeHexIvs = ivLinked,
+            dualMoved = resolvedDualMoved,
+            legacyMove = resolvedLegacyMove,
+            isShadow = resolvedShadow,
+            isPurified = resolvedPurified
         )
-
-        val resolvedMoves = LinkedHashSet<String>().apply {
-            addAll(summary.detectedMoves)
-            appraisal?.detectedMoves?.let { addAll(it) }
-        }.toList()
-        val resolvedDualMoved = when {
-            summary.dualMoved == false || appraisal?.dualMoved == false -> false
-            summary.dualMoved == true || appraisal?.dualMoved == true -> true
-            else -> PvpRankingEngine.inferDualMovedFromMoves(resolvedMoves)
-        }
-        val resolvedLegacyMove = summary.legacyMove || (appraisal?.legacyMove == true)
-        val resolvedPurified = summary.isPurified || (appraisal?.isPurified == true)
-        val resolvedShadow = !resolvedPurified && (summary.isShadow || (appraisal?.isShadow == true))
-        val resolvedLucky = summary.isLucky || (appraisal?.isLucky == true)
 
         return ActivePokemonScan(
             speciesName = speciesName,
@@ -2647,7 +3009,8 @@ class TwoStepScanLinker {
             isShadow = resolvedShadow,
             isPurified = resolvedPurified,
             isLucky = resolvedLucky,
-            detectedMoves = resolvedMoves
+            detectedMoves = resolvedMoves,
+            confirmedSingleMoved = resolvedConfirmedSingle
         )
     }
 }

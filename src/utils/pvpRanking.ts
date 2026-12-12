@@ -6,6 +6,7 @@ import type {
   PvpLeague,
   PvpLeagueRank,
 } from '../types/showcase';
+import { codePointLength, sliceCodePoints } from './showcase';
 
 /**
  * Official Pokémon GO CP Multipliers (CPM) for Levels 1.0 to 50.0 in 0.5-level increments.
@@ -213,6 +214,16 @@ const FAST_MOVE_PATTERN =
 const CHARGED_MOVE_PATTERN =
   /\b(?:BRAVE\s+BIRD|SACRED\s+FIRE|EARTHQUAKE|FIRE\s+BLAST|SOLAR\s+BEAM|FRENZY\s+PLANT|SLUDGE\s+BOMB|SLUDGE\s+WAVE|SLUDGE(?!\s+(?:BOMB|WAVE))|PETAL\s+BLIZZARD|SEED\s+BOMB|POWER\s+WHIP|LEAF\s+BLADE|LEAF\s+STORM|GRASS\s+KNOT|ENERGY\s+BALL|TRAILBLAZE|FLOWER\s+TRICK|SEED\s+FLARE|BLAST\s+BURN|FLAMETHROWER|OVERHEAT|FLAME\s+CHARGE|FLAME\s+WHEEL|HEAT\s+WAVE|MYSTICAL\s+FIRE|BLAZE\s+KICK|FUSION\s+FLARE|MAGMA\s+STORM|TORCH\s+SONG|V[- ]CREATE|HYDRO\s+CANNON|HYDRO\s+PUMP|SURF|SCALD|AQUA\s+TAIL|AQUA\s+JET|LIQUIDATION|MUDDY\s+WATER|ORIGIN\s+PULSE|WATER\s+PULSE|BUBBLE\s+BEAM|RAZOR\s+SHELL|CRABHAMMER|OCTAZOOKA|BRINE|CHILLING\s+WATER|ICE\s+BEAM|ICE\s+PUNCH|ICY\s+WIND|AVALANCHE|ICICLE\s+SPEAR|BLIZZARD|TRIPLE\s+AXEL|GLACIATE|AURORA\s+BEAM|FREEZE[- ]DRY|FREEZE\s+SHOCK|ICE\s+BURN|CROSS\s+CHOP|DYNAMIC\s+PUNCH|CLOSE\s+COMBAT|SUPERPOWER|AURA\s+SPHERE|BRICK\s+BREAK|SACRED\s+SWORD|DRAIN\s+PUNCH|POWER[- ]UP\s+PUNCH|FOCUS\s+BLAST|LOW\s+SWEEP|HIGH\s+JUMP\s+KICK|SUBMISSION|FLYING\s+PRESS|RAGE\s+FANG|RAGE\s+FIST|SHADOW\s+BALL|SHADOW\s+PUNCH|SHADOW\s+BONE|SHADOW\s+FORCE|SHADOW\s+SNEAK|POLTERGEIST|OMINOUS\s+WIND|NIGHT\s+SHADE|MOONGEIST\s+BEAM|SPIRIT\s+SHACKLE|FOUL\s+PLAY|CRUNCH|DARK\s+PULSE|NIGHT\s+SLASH|BRUTAL\s+SWING|PAYBACK|OBSTRUCT|THROAT\s+CHOP|DARKEST\s+LARIAT|POISON\s+FANG|ACID\s+SPRAY|GUNK\s+SHOT|CROSS\s+POISON|VENOSHOCK|EARTH\s+POWER|DRILL\s+RUN|BULLDOZE|SCORCHING\s+SANDS|HIGH\s+HORSEPOWER|SAND\s+TOMB|PRECIPICE\s+BLADES|MUD\s+BOMB|BONE\s+CLUB|DIG|SANDSEAR\s+STORM|ROCK\s+SLIDE|STONE\s+EDGE|ROCK\s+BLAST|ROCK\s+WRECKER|POWER\s+GEM|METEOR\s+BEAM|ANCIENT\s+POWER|ROCK\s+TOMB|IRON\s+HEAD|METEOR\s+MASH|FLASH\s+CANNON|HEAVY\s+SLAM|GYRO\s+BALL|MAGNET\s+BOMB|MIRROR\s+SHOT|DOOM\s+DESIRE|DOUBLE\s+IRON\s+BASH|SUNSTEEL\s+STRIKE|BEHEMOTH\s+BLADE|BEHEMOTH\s+BASH|GIGATON\s+HAMMER|WILD\s+CHARGE|THUNDERBOLT|DISCHARGE|ZAP\s+CANNON|THUNDER\s+PUNCH|FUSION\s+BOLT|THUNDER\s+CAGE|THUNDER(?!\s+(?:SHOCK|PUNCH|FANG|CAGE))|AURA\s+WHEEL|WILDBOLT\s+STORM|PARABOLIC\s+CHARGE|PSYCHIC\s+FANGS|PSYCHIC(?!\s+FANGS)|PSYSHOCK|PSYBEAM|FUTURE\s+SIGHT|PSYSTRIKE|SYNCHRONOISE|MIST\s+BALL|LUSTER\s+PURGE|PSYCHO\s+BOOST|MIRROR\s+COAT|PLAY\s+ROUGH|MOONBLAST|DAZZLING\s+GLEAM|DISARMING\s+VOICE|DRAINING\s+KISS|NATURE'?S\s+MADNESS|SPRINGTIDE\s+STORM|DRAGON\s+CLAW|OUTRAGE|DRACO\s+METEOR|BREAKING\s+SWIPE|DRAGON\s+PULSE|SPACIAL\s+REND|ROAR\s+OF\s+TIME|CLANGING\s+SCALES|DRAGON\s+ENERGY|TWISTER|BODY\s+SLAM|HYPER\s+BEAM|HYPER\s+FANG|RETURN|FRUSTRATION|LAST\s+RESORT|TRI\s+ATTACK|SWIFT|STOMP|HEADBUTT|GIGA\s+IMPACT|WEATHER\s+BALL|BOOMBURST|SKULL\s+BASH|TECHNO\s+BLAST|CRUSH\s+GRIP|X[- ]SCISSOR|MEGAHORN|SIGNAL\s+BEAM|BUG\s+BUZZ|LUNGE|SKY\s+ATTACK|HURRICANE|DRILL\s+PECK|AERIAL\s+ACE|ACROBATICS|FLY|OBLIVION\s+WING|AEROBLAST|DRAGON\s+ASCENT|AIR\s+CUTTER|FEATHER\s+DANCE|BLEAKWIND\s+STORM)\b/gi;
 
+const FULL_FAST_MOVE_PATTERN = new RegExp(`^(?:${FAST_MOVE_PATTERN.source})$`, 'i');
+const FULL_CHARGED_MOVE_PATTERN = new RegExp(`^(?:${CHARGED_MOVE_PATTERN.source})$`, 'i');
+
+const POKEMON_TYPE_WORDS =
+  '(?:NORMAL|FIRE|WATER|GRASS|ELECTRIC|ICE|FIGHTING|POISON|GROUND|FLYING|PSYCHIC|BUG|ROCK|GHOST|DRAGON|DARK|STEEL|FAIRY)';
+const POKEMON_DUAL_TYPE_PATTERN = new RegExp(
+  `\\b${POKEMON_TYPE_WORDS}\\s*/\\s*${POKEMON_TYPE_WORDS}\\b`,
+  'gi'
+);
+
 function normalizeMoveOcrGlitches(text: string): string {
   return text.replace(
     /\b[l1|](ncinerate|ce\s+(?:beam|shard|punch|fang|burn)|cy\s+wind|cicle\s+spear|ron\s+(?:head|tail)|nfestation)\b/gi,
@@ -235,13 +246,36 @@ function formatMoveDisplayName(rawMove: string): string {
 }
 
 function isFastMoveName(moveName: string): boolean {
-  FAST_MOVE_PATTERN.lastIndex = 0;
-  return FAST_MOVE_PATTERN.test(moveName);
+  const clean = moveName.replace(/\s+/g, ' ').trim();
+  return clean.length > 0 && FULL_FAST_MOVE_PATTERN.test(clean);
 }
 
 function isChargedMoveName(moveName: string): boolean {
-  CHARGED_MOVE_PATTERN.lastIndex = 0;
-  return CHARGED_MOVE_PATTERN.test(moveName);
+  const clean = moveName.replace(/\s+/g, ' ').trim();
+  return clean.length > 0 && FULL_CHARGED_MOVE_PATTERN.test(clean);
+}
+
+/**
+ * Checks whether any detected move in `moves` is an Elite / Legacy move for `speciesName`.
+ */
+export function hasLegacyMoveForSpecies(
+  speciesName: string,
+  moves: readonly string[],
+  eliteMoves?: readonly string[]
+): boolean {
+  if (moves.length === 0) return false;
+  const baseKey = speciesName.split(' (')[0].trim().toLowerCase();
+  const pool = new Set<string>();
+  for (const m of eliteMoves ?? []) {
+    const clean = m.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (clean) pool.add(clean);
+  }
+  for (const m of SPECIES_LEGACY_MOVES[baseKey] ?? []) {
+    const clean = m.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (clean) pool.add(clean);
+  }
+  if (pool.size === 0) return false;
+  return moves.some((m) => pool.has(m.replace(/\s+/g, ' ').trim().toLowerCase()));
 }
 
 /**
@@ -717,6 +751,158 @@ export function evaluatePvpStages(
   };
 }
 
+export interface PurifiedPvpEvaluation {
+  purifiedIvs: { ivAttack: number; ivDefense: number; ivHp: number };
+  purifiedLevel: number;
+  purifiedCurrentCp: number | null;
+  evaluation: PvpEvaluation;
+}
+
+/**
+ * Computes Purified IVs (+2 to each stat, capped at 15) from a Shadow Pokémon's IVs.
+ */
+export function computePurifiedIvs(
+  ivAttack: number,
+  ivDefense: number,
+  ivHp: number
+): { ivAttack: number; ivDefense: number; ivHp: number } {
+  const clampPlusTwo = (val: number) => Math.min(15, Math.max(0, Math.round(val)) + 2);
+  return {
+    ivAttack: clampPlusTwo(ivAttack),
+    ivDefense: clampPlusTwo(ivDefense),
+    ivHp: clampPlusTwo(ivHp),
+  };
+}
+
+/**
+ * Evaluates Great & Ultra League PvP ranks if a Shadow Pokémon were Purified
+ * (+2/+2/+2 IVs capped at 15, and level raised to at least Lv 25.0).
+ */
+export function evaluatePurifiedPvpStages(
+  species: PokemonSpecies,
+  shadowIvAttack: number,
+  shadowIvDefense: number,
+  shadowIvHp: number,
+  catalog: PokemonSpecies[],
+  observedShadowCp?: number | null
+): PurifiedPvpEvaluation {
+  const purifiedIvs = computePurifiedIvs(shadowIvAttack, shadowIvDefense, shadowIvHp);
+  const shadowLevel = inferPokemonLevelFromCp(
+    species,
+    shadowIvAttack,
+    shadowIvDefense,
+    shadowIvHp,
+    observedShadowCp
+  );
+  const purifiedLevel = Math.max(25.0, shadowLevel ?? 25.0);
+  const cpmIdx = Math.max(
+    0,
+    Math.min(CP_MULTIPLIERS.length - 1, Math.round((purifiedLevel - 1) * 2))
+  );
+  const cpmPurified = CP_MULTIPLIERS[cpmIdx];
+  const purifiedCurrentCp =
+    species.baseAttack && species.baseDefense && species.baseStamina
+      ? calculatePokemonCp(
+          species.baseAttack,
+          species.baseDefense,
+          species.baseStamina,
+          purifiedIvs.ivAttack,
+          purifiedIvs.ivDefense,
+          purifiedIvs.ivHp,
+          cpmPurified
+        )
+      : null;
+
+  const reachableSpecies = getReachableEvolutionStages(species, catalog);
+  const maxCpm = CP_MULTIPLIERS[CP_MULTIPLIERS.length - 1];
+  const stages: PvpEvolutionStageResult[] = [];
+
+  for (const stageSp of reachableSpecies) {
+    if (!stageSp.baseAttack || !stageSp.baseDefense || !stageSp.baseStamina) continue;
+
+    const maxLv50Cp = calculatePokemonCp(
+      stageSp.baseAttack,
+      stageSp.baseDefense,
+      stageSp.baseStamina,
+      purifiedIvs.ivAttack,
+      purifiedIvs.ivDefense,
+      purifiedIvs.ivHp,
+      maxCpm
+    );
+
+    const evolvedNowCp = calculatePokemonCp(
+      stageSp.baseAttack,
+      stageSp.baseDefense,
+      stageSp.baseStamina,
+      purifiedIvs.ivAttack,
+      purifiedIvs.ivDefense,
+      purifiedIvs.ivHp,
+      cpmPurified
+    );
+
+    const leagues: PvpLeagueRank[] = [];
+    const skippedLeagues: Array<{ league: PvpLeague; reason: string }> = [];
+
+    if (evolvedNowCp > GREAT_LEAGUE_CAP) {
+      skippedLeagues.push({
+        league: 'G',
+        reason: `Purified Lv${purifiedLevel} CP ${evolvedNowCp} (>1500)`,
+      });
+    } else {
+      const gl = calculatePvpLeagueRank(
+        stageSp,
+        purifiedIvs.ivAttack,
+        purifiedIvs.ivDefense,
+        purifiedIvs.ivHp,
+        'G'
+      );
+      if (gl) leagues.push(gl);
+    }
+
+    if (maxLv50Cp <= GREAT_LEAGUE_CAP) {
+      skippedLeagues.push({
+        league: 'U',
+        reason: `Max CP ${maxLv50Cp} (below Ultra range)`,
+      });
+    } else if (evolvedNowCp > ULTRA_LEAGUE_CAP) {
+      skippedLeagues.push({
+        league: 'U',
+        reason: `Purified Lv${purifiedLevel} CP ${evolvedNowCp} (>2500)`,
+      });
+    } else {
+      const ul = calculatePvpLeagueRank(
+        stageSp,
+        purifiedIvs.ivAttack,
+        purifiedIvs.ivDefense,
+        purifiedIvs.ivHp,
+        'U'
+      );
+      if (ul) leagues.push(ul);
+    }
+
+    if (leagues.length > 0 || skippedLeagues.length > 0) {
+      stages.push({
+        species: stageSp,
+        evolvedNowCp,
+        maxLv50Cp,
+        leagues,
+        skippedLeagues,
+      });
+    }
+  }
+
+  return {
+    purifiedIvs,
+    purifiedLevel,
+    purifiedCurrentCp,
+    evaluation: {
+      inferredLevel: purifiedLevel,
+      cpUsed: purifiedCurrentCp,
+      stages,
+    },
+  };
+}
+
 /**
  * Resolves the highest/final permanent evolutionary stage in `species`'s forward lineage
  * (or `species` itself if already final or non-evolving).
@@ -756,6 +942,10 @@ export function formatPvpNickname(params: {
   rank: number;
   dualMoved?: boolean;
   legacyMove?: boolean;
+  isShadow?: boolean;
+  isPurified?: boolean;
+  shadowPrefix?: string;
+  purifiedPrefix?: string;
   xxlScore?: number | null;
   xxlSymbol?: string;
   scoreDigits?: number;
@@ -788,14 +978,22 @@ export function formatPvpNickname(params: {
       : params.league === 'U'
       ? (params.ultraPrefix ?? 'U') || 'U'
       : 'M';
+  const statusPrefix = params.isPurified
+    ? sliceCodePoints(params.purifiedPrefix ?? 'Ⓟ', 2)
+    : params.isShadow
+    ? sliceCodePoints(params.shadowPrefix ?? 'Ⓢ', 2)
+    : '';
   const rankRaw = String(Math.max(1, Math.round(params.rank)));
   const rankPad = Math.max(0, Math.min(4, params.rankDigits ?? 0));
   const rankStr = rankPad > 0 ? rankRaw.padStart(rankPad, '0') : rankRaw;
-  const leaguePrefix = `${xxlPrefix}${leagueTag}${rankStr}`;
-  const availableForName = Math.max(0, maxLen - leaguePrefix.length - suffix.length);
-  const nameFill = cleanName.slice(0, availableForName);
+  const leaguePrefix = `${xxlPrefix}${leagueTag}${statusPrefix}${rankStr}`;
+  const availableForName = Math.max(
+    0,
+    maxLen - codePointLength(leaguePrefix) - codePointLength(suffix)
+  );
+  const nameFill = sliceCodePoints(cleanName, availableForName);
 
-  return `${leaguePrefix}${nameFill}${suffix}`.slice(0, maxLen);
+  return sliceCodePoints(`${leaguePrefix}${nameFill}${suffix}`, maxLen);
 }
 
 /**
@@ -817,13 +1015,16 @@ export function detectMovesFromOcrText(
   // so moves emitted before TRAINER BATTLES are preserved.
   const primaryZoneMatch = /\b(?:GYMS\s*(?:[&8+]\s*)?RAIDS|POWER\s+UP|NEW\s+ATTACK)\b/i.exec(normalized);
   let moveSlice = normalized;
+  let hasResourceAnchor = false;
+  let trainerMatch: RegExpExecArray | null = null;
   if (primaryZoneMatch) {
     moveSlice = normalized.slice(primaryZoneMatch.index);
   } else {
-    const trainerMatch = /\bTRAINER\s*BATTLES\b/i.exec(normalized);
+    trainerMatch = /\bTRAINER\s*BATTLES\b/i.exec(normalized);
     if (trainerMatch) {
       const resourceMatch = /\b(?:CANDY(?:\s+XL)?|STARDUST)\b/i.exec(normalized);
       if (resourceMatch && resourceMatch.index < trainerMatch.index) {
+        hasResourceAnchor = true;
         moveSlice = normalized.slice(resourceMatch.index + resourceMatch[0].length);
       } else {
         moveSlice = normalized.slice(trainerMatch.index);
@@ -831,7 +1032,17 @@ export function detectMovesFromOcrText(
     }
   }
 
-  moveSlice = normalizeMoveOcrGlitches(moveSlice);
+  moveSlice = normalizeMoveOcrGlitches(moveSlice).replace(POKEMON_DUAL_TYPE_PATTERN, ' ');
+  if (
+    !hasMoveTabs &&
+    !hasNewAttack &&
+    !primaryZoneMatch &&
+    !trainerMatch &&
+    !hasResourceAnchor &&
+    /\b(?:WEIGHT|HEIGHT)\b/i.test(moveSlice)
+  ) {
+    moveSlice = moveSlice.replace(/\bPSYCHIC\b/gi, ' ');
+  }
 
   const detectedMovesMap = new Map<string, string>();
   const detectedChargedLower = new Set<string>();
@@ -848,11 +1059,24 @@ export function detectMovesFromOcrText(
     }
   };
 
+  // Span-overlap deduplication (longest match wins) so substrings like HEADBUTT inside
+  // "Zen Headbutt" or PECK inside "Drill Peck" are never double-counted as separate moves.
+  const spanCandidates: Array<{ start: number; end: number; text: string; isCharged: boolean }> = [];
   for (const m of moveSlice.matchAll(FAST_MOVE_PATTERN)) {
-    recordMove(m[0], false);
+    const start = m.index ?? 0;
+    spanCandidates.push({ start, end: start + m[0].length, text: m[0], isCharged: false });
   }
   for (const m of moveSlice.matchAll(CHARGED_MOVE_PATTERN)) {
-    recordMove(m[0], true);
+    const start = m.index ?? 0;
+    spanCandidates.push({ start, end: start + m[0].length, text: m[0], isCharged: true });
+  }
+  spanCandidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
+
+  const acceptedSpans: Array<{ start: number; end: number }> = [];
+  for (const cand of spanCandidates) {
+    if (acceptedSpans.some((a) => cand.start < a.end && cand.end > a.start)) continue;
+    acceptedSpans.push({ start: cand.start, end: cand.end });
+    recordMove(cand.text, cand.isCharged);
   }
 
   // Check species-specific legacy/elite moves

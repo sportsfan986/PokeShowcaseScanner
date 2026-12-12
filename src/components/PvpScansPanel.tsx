@@ -105,7 +105,10 @@ export function PvpScansPanel({
   const [groupBySpecies, setGroupBySpecies] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [exportBanner, setExportBanner] = useState<string | null>(null);
+  const [exportBanner, setExportBanner] = useState<{
+    message: string;
+    showIvLabLink?: boolean;
+  } | null>(null);
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
 
   // Google Drive optional account / advanced override drawer state
@@ -209,16 +212,17 @@ export function PvpScansPanel({
       link.click();
       document.body.removeChild(link);
       await copySafe(json);
-      setExportBanner(
-        `Opened SilphScope IV Lab with ${effectiveSelectedRecords.length} candidate${
+      setExportBanner({
+        message: `Opened SilphScope IV Lab with ${effectiveSelectedRecords.length} candidate${
           effectiveSelectedRecords.length === 1 ? '' : 's'
-        } (also copied JSON to clipboard as backup).`
-      );
+        } (also copied JSON to clipboard as backup).`,
+      });
     } else {
       await copySafe(json);
-      setExportBanner(
-        `Copied ${effectiveSelectedRecords.length} candidates — open SilphScope IV Lab → Paste PokeScale JSON.`
-      );
+      setExportBanner({
+        message: `Copied ${effectiveSelectedRecords.length} candidates — open SilphScope IV Lab → Paste PokeScale JSON.`,
+        showIvLabLink: true,
+      });
     }
   }
 
@@ -227,11 +231,12 @@ export function PvpScansPanel({
     const payload = buildPvpExportPayload(effectiveSelectedRecords);
     await copySafe(JSON.stringify(payload, null, 2));
     setCopiedJson(true);
-    setExportBanner(
-      `Copied ${payload.candidates.length} candidate${
+    setExportBanner({
+      message: `Copied ${payload.candidates.length} candidate${
         payload.candidates.length === 1 ? '' : 's'
-      } as pokescale_pvp_v1 JSON.`
-    );
+      } as pokescale_pvp_v1 JSON.`,
+      showIvLabLink: true,
+    });
     window.setTimeout(() => setCopiedJson(false), 1600);
   }
 
@@ -247,7 +252,10 @@ export function PvpScansPanel({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setExportBanner(`Downloaded ${payload.candidates.length} candidates (.json).`);
+    setExportBanner({
+      message: `Downloaded ${payload.candidates.length} candidates (.json).`,
+      showIvLabLink: true,
+    });
   }
 
   function handleDownloadCsv() {
@@ -262,7 +270,10 @@ export function PvpScansPanel({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setExportBanner(`Exported ${effectiveSelectedRecords.length} candidates to CSV.`);
+    setExportBanner({
+      message: `Exported ${effectiveSelectedRecords.length} candidates to CSV.`,
+      showIvLabLink: true,
+    });
   }
 
   function handleCsvFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -283,11 +294,11 @@ export function PvpScansPanel({
     onCommitCsvImport(csvImportPreview.candidates);
     setImportModalOpen(false);
     setCsvRawText('');
-    setExportBanner(
-      `Imported ${csvImportPreview.candidates.length} PvP candidate${
+    setExportBanner({
+      message: `Imported ${csvImportPreview.candidates.length} PvP candidate${
         csvImportPreview.candidates.length === 1 ? '' : 's'
-      } (${csvImportPreview.format === 'calcyiv' ? 'Calcy IV' : 'PokéGenie'} CSV).`
-    );
+      } (${csvImportPreview.format === 'calcyiv' ? 'Calcy IV' : 'PokéGenie'} CSV).`,
+    });
   }
 
   const configuredClientId = getConfiguredGoogleDriveClientId();
@@ -632,12 +643,24 @@ export function PvpScansPanel({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="silphscope-companion-link"
-              className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+              className="font-medium text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-blue-600 hover:decoration-blue-400 transition-colors"
             >
               silphscopepvp.com ↗
             </a>
           </span>
-          <span>Exports open directly in SilphScope IV Lab or save as JSON / CSV</span>
+          <span>
+            Exports open directly in{' '}
+            <a
+              href="https://silphscopepvp.com/?view=ivlab"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="silphscope-ivlab-link"
+              className="font-medium text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-blue-600 hover:decoration-blue-400 transition-colors"
+            >
+              SilphScope IV Lab
+            </a>{' '}
+            or save as JSON / CSV
+          </span>
         </div>
 
         {exportBanner && (
@@ -646,7 +669,20 @@ export function PvpScansPanel({
             data-testid="pvp-export-banner"
             className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center justify-between gap-2"
           >
-            <span>{exportBanner}</span>
+            <span>
+              {exportBanner.message}
+              {exportBanner.showIvLabLink && (
+                <a
+                  href="https://silphscopepvp.com/?view=ivlab"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="pvp-banner-silphscope-link"
+                  className="ml-1.5 font-medium underline decoration-emerald-400/70 underline-offset-2 hover:text-emerald-950 whitespace-nowrap"
+                >
+                  Open silphscopepvp.com ↗
+                </a>
+              )}
+            </span>
             <button
               type="button"
               aria-label="Dismiss notification"
@@ -690,6 +726,18 @@ export function PvpScansPanel({
               Import PokéGenie / Calcy IV CSV
             </button>
           </div>
+          <p className="text-[11px] text-slate-400 pt-1">
+            Analyze exported rosters &amp; battle matchups at{' '}
+            <a
+              href="https://silphscopepvp.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="pvp-empty-silphscope-link"
+              className="text-slate-500 underline decoration-slate-300 underline-offset-2 hover:text-blue-600 hover:decoration-blue-400 transition-colors"
+            >
+              silphscopepvp.com ↗
+            </a>
+          </p>
         </section>
       ) : (
         <div className="flex flex-col gap-4">

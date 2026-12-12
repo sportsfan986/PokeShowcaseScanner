@@ -16,6 +16,8 @@ import {
 } from '../utils/pvpCandidates';
 import {
   calculateMasterLeagueCandidate,
+  computePurifiedIvs,
+  evaluatePurifiedPvpStages,
   evaluatePvpStages,
   formatPvpNickname,
 } from '../utils/pvpRanking';
@@ -23,6 +25,7 @@ import {
   DEFAULT_PVP_NAMING_CONFIG,
   buildCustomFormattedNickname,
   formatShowcaseNickname,
+  sliceCodePoints,
 } from '../utils/showcase';
 
 export type SelectedNamingOptionMode = 'default' | 'pvp' | 'ivs-only' | 'xl-size';
@@ -151,10 +154,55 @@ export function PvpLeagueCard({
   const isXxs = input.sizeClass === 'XXS';
   const isXl = input.sizeClass === 'XL';
   const xxlSymbol = namingConfig.symbols.XXL || 'X';
+  const shadowSym = sliceCodePoints(pvpNaming.shadowPrefix ?? 'Ⓢ', 2);
+  const purifiedSym = sliceCodePoints(pvpNaming.purifiedPrefix ?? 'Ⓟ', 2);
+  const activeStatusSym = isPurified ? purifiedSym : isShadow ? shadowSym : '';
 
   const ivTotal = input.ivAttack + input.ivDefense + input.ivHp;
   const ivPercentRounded = Math.round((ivTotal / 45) * 100);
   const isMasterEligible = ivKnown && isMasterLeagueEligibleIv(input.ivAttack, input.ivDefense, input.ivHp);
+
+  const purifiedEval = useMemo(() => {
+    if (!isShadow || !matchedSpecies) return null;
+    return evaluatePurifiedPvpStages(
+      matchedSpecies,
+      input.ivAttack,
+      input.ivDefense,
+      input.ivHp,
+      speciesCatalog,
+      input.cp
+    );
+  }, [isShadow, matchedSpecies, input.ivAttack, input.ivDefense, input.ivHp, speciesCatalog, input.cp]);
+
+  const purifiedIvs = useMemo(
+    () => computePurifiedIvs(input.ivAttack, input.ivDefense, input.ivHp),
+    [input.ivAttack, input.ivDefense, input.ivHp]
+  );
+  const purifiedIvPercentRounded = Math.round(
+    ((purifiedIvs.ivAttack + purifiedIvs.ivDefense + purifiedIvs.ivHp) / 45) * 100
+  );
+  const isPurifiedMasterEligible =
+    ivKnown &&
+    isShadow &&
+    isMasterLeagueEligibleIv(purifiedIvs.ivAttack, purifiedIvs.ivDefense, purifiedIvs.ivHp);
+
+  const purifiedMasterPreview = useMemo(() => {
+    if (!isPurifiedMasterEligible || !matchedSpecies) return null;
+    return calculateMasterLeagueCandidate(
+      matchedSpecies,
+      purifiedIvs.ivAttack,
+      purifiedIvs.ivDefense,
+      purifiedIvs.ivHp,
+      speciesCatalog
+    );
+  }, [
+    isPurifiedMasterEligible,
+    matchedSpecies,
+    purifiedIvs.ivAttack,
+    purifiedIvs.ivDefense,
+    purifiedIvs.ivHp,
+    speciesCatalog,
+  ]);
 
   const masterPreview = useMemo(() => {
     if (!isMasterEligible || !matchedSpecies) return null;
@@ -187,9 +235,44 @@ export function PvpLeagueCard({
         score.totalScore,
         namingConfig,
         ivPayload,
-        { ivsOnly: true, dualMoved, legacyMove }
+        { ivsOnly: true, dualMoved, legacyMove, isShadow, isPurified }
       ),
-    [input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload, dualMoved, legacyMove]
+    [
+      input.speciesName,
+      input.sizeClass,
+      score.totalScore,
+      namingConfig,
+      ivPayload,
+      dualMoved,
+      legacyMove,
+      isShadow,
+      isPurified,
+    ]
+  );
+
+  const purifiedIvsOnlyNick = useMemo(
+    () =>
+      isShadow && ivKnown
+        ? formatShowcaseNickname(
+            input.speciesName,
+            input.sizeClass,
+            score.totalScore,
+            namingConfig,
+            purifiedIvs,
+            { ivsOnly: true, dualMoved, legacyMove, isShadow: false, isPurified: true }
+          )
+        : null,
+    [
+      isShadow,
+      ivKnown,
+      input.speciesName,
+      input.sizeClass,
+      score.totalScore,
+      namingConfig,
+      purifiedIvs,
+      dualMoved,
+      legacyMove,
+    ]
   );
 
   const xlSizeNick = useMemo(
@@ -201,10 +284,10 @@ export function PvpLeagueCard({
             score.totalScore,
             namingConfig,
             ivPayload,
-            { forceIncludeSize: true }
+            { forceIncludeSize: true, dualMoved, legacyMove, isShadow, isPurified }
           )
         : null,
-    [isXl, input.speciesName, score.totalScore, namingConfig, ivPayload]
+    [isXl, input.speciesName, score.totalScore, namingConfig, ivPayload, dualMoved, legacyMove, isShadow, isPurified]
   );
 
   const defaultSizeNick = useMemo(
@@ -215,10 +298,11 @@ export function PvpLeagueCard({
             input.sizeClass,
             score.totalScore,
             namingConfig,
-            ivPayload
+            ivPayload,
+            { dualMoved, legacyMove, isShadow, isPurified }
           )
         : null,
-    [isXxl, isXxs, input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload]
+    [isXxl, isXxs, input.speciesName, input.sizeClass, score.totalScore, namingConfig, ivPayload, dualMoved, legacyMove, isShadow, isPurified]
   );
 
   const copyItems = useMemo(() => {
@@ -231,6 +315,10 @@ export function PvpLeagueCard({
           rank: entry.rank,
           dualMoved,
           legacyMove,
+          isShadow,
+          isPurified,
+          shadowPrefix: pvpNaming.shadowPrefix,
+          purifiedPrefix: pvpNaming.purifiedPrefix,
           xxlScore: includeXxlCombo && isXxl ? score.totalScore : null,
           xxlSymbol,
           scoreDigits: namingConfig.scoreDigits,
@@ -247,11 +335,62 @@ export function PvpLeagueCard({
           stage,
           entry,
           text,
+          asPurified: false,
         };
       })
     );
   }, [
     evaluation,
+    dualMoved,
+    legacyMove,
+    isShadow,
+    isPurified,
+    includeXxlCombo,
+    isXxl,
+    score.totalScore,
+    xxlSymbol,
+    namingConfig.scoreDigits,
+    namingConfig.maxLength,
+    pvpNaming,
+  ]);
+
+  const purifiedCopyItems = useMemo(() => {
+    if (!isShadow || !purifiedEval) return [];
+    return purifiedEval.evaluation.stages.flatMap((stage) =>
+      stage.leagues.map((entry) => {
+        const text = formatPvpNickname({
+          speciesName: stage.species.name,
+          league: entry.league,
+          rank: entry.rank,
+          dualMoved,
+          legacyMove,
+          isShadow: false,
+          isPurified: true,
+          shadowPrefix: pvpNaming.shadowPrefix,
+          purifiedPrefix: pvpNaming.purifiedPrefix,
+          xxlScore: includeXxlCombo && isXxl ? score.totalScore : null,
+          xxlSymbol,
+          scoreDigits: namingConfig.scoreDigits,
+          maxLength: namingConfig.maxLength,
+          greatPrefix: pvpNaming.greatPrefix,
+          ultraPrefix: pvpNaming.ultraPrefix,
+          dualMoveSymbol: pvpNaming.dualMoveSymbol,
+          legacyMoveSymbol: pvpNaming.legacyMoveSymbol,
+          rankDigits: pvpNaming.rankDigits,
+        });
+        return {
+          key: `pvp-pur:${stage.species.id}-${entry.league}`,
+          rawKey: `pur-${stage.species.id}-${entry.league}`,
+          stage,
+          entry,
+          text,
+          asPurified: true,
+        };
+      })
+    );
+  }, [
+    isShadow,
+    purifiedEval,
     dualMoved,
     legacyMove,
     includeXxlCombo,
@@ -273,6 +412,16 @@ export function PvpLeagueCard({
     [copyItems]
   );
 
+  const purifiedGreatItems = useMemo(
+    () => purifiedCopyItems.filter((item) => item.entry.league === 'G'),
+    [purifiedCopyItems]
+  );
+
+  const purifiedUltraItems = useMemo(
+    () => purifiedCopyItems.filter((item) => item.entry.league === 'U'),
+    [purifiedCopyItems]
+  );
+
   // Keep parent readout synchronized whenever flags/IVs/config update while a non-default option is locked
   useEffect(() => {
     if (!onSelectRef.current) return;
@@ -284,12 +433,18 @@ export function PvpLeagueCard({
       onSelectRef.current(ivsOnlyNick, 'ivs-only');
       return;
     }
+    if (selectedOptionKey === 'ivs-only-purified' && purifiedIvsOnlyNick) {
+      onSelectRef.current(purifiedIvsOnlyNick, 'ivs-only');
+      return;
+    }
     if (selectedOptionKey === 'xl-size' && xlSizeNick) {
       onSelectRef.current(xlSizeNick, 'xl-size');
       return;
     }
-    if (selectedOptionKey.startsWith('pvp:')) {
-      const found = copyItems.find((item) => item.key === selectedOptionKey);
+    if (selectedOptionKey.startsWith('pvp:') || selectedOptionKey.startsWith('pvp-pur:')) {
+      const found =
+        copyItems.find((item) => item.key === selectedOptionKey) ??
+        purifiedCopyItems.find((item) => item.key === selectedOptionKey);
       if (found) {
         onSelectRef.current(
           buildCustomFormattedNickname(found.text, namingConfig.maxLength),
@@ -297,7 +452,15 @@ export function PvpLeagueCard({
         );
       }
     }
-  }, [selectedOptionKey, ivsOnlyNick, xlSizeNick, copyItems, namingConfig.maxLength]);
+  }, [
+    selectedOptionKey,
+    ivsOnlyNick,
+    purifiedIvsOnlyNick,
+    xlSizeNick,
+    copyItems,
+    purifiedCopyItems,
+    namingConfig.maxLength,
+  ]);
 
   const skippedSummary = useMemo(() => {
     if (!evaluation) return [];
@@ -342,6 +505,41 @@ export function PvpLeagueCard({
           catalog: speciesCatalog,
           namingConfig,
           sourceDevice,
+          ...(pvpStageItem.asPurified && purifiedEval
+            ? {
+                overrideIvs: {
+                  atkIv: purifiedIvs.ivAttack,
+                  defIv: purifiedIvs.ivDefense,
+                  staIv: purifiedIvs.ivHp,
+                },
+                overrideCurrentCp: purifiedEval.purifiedCurrentCp,
+                overrideCurrentLevel: purifiedEval.purifiedLevel,
+                overrideIsShadow: false,
+                overrideIsPurified: true,
+              }
+            : {}),
+        });
+        if (cand) onLogPvpCandidate(cand);
+      } else if (mode === 'ivs-only' && optionKey === 'ivs-only-purified' && isPurifiedMasterEligible && purifiedEval) {
+        const cand = buildPvpCandidateFromTap({
+          tap: {
+            kind: 'ivs-only',
+            nickname: copyTextValue,
+          },
+          input,
+          scannedSpeciesObj: matchedSpecies,
+          catalog: speciesCatalog,
+          namingConfig,
+          sourceDevice,
+          overrideIvs: {
+            atkIv: purifiedIvs.ivAttack,
+            defIv: purifiedIvs.ivDefense,
+            staIv: purifiedIvs.ivHp,
+          },
+          overrideCurrentCp: purifiedEval.purifiedCurrentCp,
+          overrideCurrentLevel: purifiedEval.purifiedLevel,
+          overrideIsShadow: false,
+          overrideIsPurified: true,
         });
         if (cand) onLogPvpCandidate(cand);
       } else if (mode === 'ivs-only' && isMasterEligible) {
@@ -581,9 +779,13 @@ export function PvpLeagueCard({
                   <span className="flex items-center justify-between gap-1 min-w-0 w-full">
                     <span className="truncate flex items-center gap-1 min-w-0">
                       <span className="font-mono tabular-nums shrink-0">
-                        {pvpNaming.greatPrefix}#{item.entry.rank}
+                        {pvpNaming.greatPrefix}
+                        {activeStatusSym}#{item.entry.rank}
                       </span>
                       <span className="truncate">{shortStageLabel(item.stage.species.name)}</span>
+                      <span className="font-mono text-[9.5px] opacity-80 shrink-0">
+                        @{item.entry.targetCp}CP
+                      </span>
                     </span>
                     {isCopied || isSelected ? (
                       <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -605,6 +807,74 @@ export function PvpLeagueCard({
             >
               {input.cp && input.cp > 1500 ? '>1500 CP' : '—'}
             </p>
+          )}
+
+          {isShadow && purifiedGreatItems.length > 0 && (
+            <div
+              data-testid="pvp-purified-great-section"
+              className="flex flex-col gap-1 pt-1 mt-0.5 border-t border-sky-400/30"
+            >
+              <span
+                className={`text-[10px] font-semibold font-mono ${
+                  isOverlay ? 'text-sky-300' : 'text-sky-700'
+                }`}
+              >
+                Purify (+2) · {purifiedIvs.ivAttack}/{purifiedIvs.ivDefense}/{purifiedIvs.ivHp}
+              </span>
+              {purifiedGreatItems.map((item) => {
+                const isSelected = selectedOptionKey === item.key;
+                const isCopied = copiedKey === item.key;
+                const btnClass =
+                  isCopied || isSelected
+                    ? isOverlay
+                      ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
+                      : 'bg-emerald-600 border-emerald-600 text-white'
+                    : isOverlay
+                    ? 'bg-sky-500/20 border-sky-300/50 text-sky-100 hover:bg-sky-500/35'
+                    : 'bg-sky-50 border-sky-200 text-sky-900 hover:bg-sky-100';
+
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-testid={`pvp-pur-copy-btn-${item.stage.species.id}-${item.entry.league}`}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      void selectAndCopyOption(
+                        item.key,
+                        'pvp',
+                        buildCustomFormattedNickname(item.text, namingConfig.maxLength),
+                        item.text,
+                        item
+                      )
+                    }
+                    title={`Purified (+2): ${item.text} (${item.stage.species.name} Great League #${item.entry.rank} @${item.entry.targetCp}CP)`}
+                    className={`w-full min-h-[44px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex flex-col items-stretch justify-center gap-0.5 text-left transition-colors ${btnClass}`}
+                  >
+                    <span className="flex items-center justify-between gap-1 min-w-0 w-full">
+                      <span className="truncate flex items-center gap-1 min-w-0">
+                        <span className="font-mono tabular-nums shrink-0">
+                          {pvpNaming.greatPrefix}
+                          {purifiedSym}#{item.entry.rank}
+                        </span>
+                        <span className="truncate">{shortStageLabel(item.stage.species.name)}</span>
+                        <span className="font-mono text-[9.5px] opacity-80 shrink-0">
+                          @{item.entry.targetCp}CP
+                        </span>
+                      </span>
+                      {isCopied || isSelected ? (
+                        <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Copy className="hidden sm:block w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="font-mono text-[9.5px] sm:text-[10.5px] tracking-tighter sm:tracking-normal opacity-90 truncate">
+                      {item.text}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
 
@@ -652,9 +922,13 @@ export function PvpLeagueCard({
                   <span className="flex items-center justify-between gap-1 min-w-0 w-full">
                     <span className="truncate flex items-center gap-1 min-w-0">
                       <span className="font-mono tabular-nums shrink-0">
-                        {pvpNaming.ultraPrefix}#{item.entry.rank}
+                        {pvpNaming.ultraPrefix}
+                        {activeStatusSym}#{item.entry.rank}
                       </span>
                       <span className="truncate">{shortStageLabel(item.stage.species.name)}</span>
+                      <span className="font-mono text-[9.5px] opacity-80 shrink-0">
+                        @{item.entry.targetCp}CP
+                      </span>
                     </span>
                     {isCopied || isSelected ? (
                       <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -676,6 +950,74 @@ export function PvpLeagueCard({
             >
               {input.cp && input.cp > 2500 ? '>2500 CP' : 'Max ≤1500'}
             </p>
+          )}
+
+          {isShadow && purifiedUltraItems.length > 0 && (
+            <div
+              data-testid="pvp-purified-ultra-section"
+              className="flex flex-col gap-1 pt-1 mt-0.5 border-t border-sky-400/30"
+            >
+              <span
+                className={`text-[10px] font-semibold font-mono ${
+                  isOverlay ? 'text-sky-300' : 'text-sky-700'
+                }`}
+              >
+                Purify (+2) · {purifiedIvs.ivAttack}/{purifiedIvs.ivDefense}/{purifiedIvs.ivHp}
+              </span>
+              {purifiedUltraItems.map((item) => {
+                const isSelected = selectedOptionKey === item.key;
+                const isCopied = copiedKey === item.key;
+                const btnClass =
+                  isCopied || isSelected
+                    ? isOverlay
+                      ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
+                      : 'bg-emerald-600 border-emerald-600 text-white'
+                    : isOverlay
+                    ? 'bg-sky-500/20 border-sky-300/50 text-sky-100 hover:bg-sky-500/35'
+                    : 'bg-sky-50 border-sky-200 text-sky-900 hover:bg-sky-100';
+
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-testid={`pvp-pur-copy-btn-${item.stage.species.id}-${item.entry.league}`}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      void selectAndCopyOption(
+                        item.key,
+                        'pvp',
+                        buildCustomFormattedNickname(item.text, namingConfig.maxLength),
+                        item.text,
+                        item
+                      )
+                    }
+                    title={`Purified (+2): ${item.text} (${item.stage.species.name} Ultra League #${item.entry.rank} @${item.entry.targetCp}CP)`}
+                    className={`w-full min-h-[44px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex flex-col items-stretch justify-center gap-0.5 text-left transition-colors ${btnClass}`}
+                  >
+                    <span className="flex items-center justify-between gap-1 min-w-0 w-full">
+                      <span className="truncate flex items-center gap-1 min-w-0">
+                        <span className="font-mono tabular-nums shrink-0">
+                          {pvpNaming.ultraPrefix}
+                          {purifiedSym}#{item.entry.rank}
+                        </span>
+                        <span className="truncate">{shortStageLabel(item.stage.species.name)}</span>
+                        <span className="font-mono text-[9.5px] opacity-80 shrink-0">
+                          @{item.entry.targetCp}CP
+                        </span>
+                      </span>
+                      {isCopied || isSelected ? (
+                        <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Copy className="hidden sm:block w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="font-mono text-[9.5px] sm:text-[10.5px] tracking-tighter sm:tracking-normal opacity-90 truncate">
+                      {item.text}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
 
@@ -751,6 +1093,47 @@ export function PvpLeagueCard({
               {ivsOnlyNick.text || '—'}
             </span>
           </button>
+
+          {/* Below IVs Only on Shadow when Purified qualifies for Master League (>93%) */}
+          {isPurifiedMasterEligible && purifiedIvsOnlyNick && (
+            <button
+              type="button"
+              data-testid="option-purified-ml-btn"
+              aria-pressed={selectedOptionKey === 'ivs-only-purified'}
+              onClick={() =>
+                void selectAndCopyOption(
+                  'ivs-only-purified',
+                  'ivs-only',
+                  purifiedIvsOnlyNick,
+                  purifiedIvsOnlyNick.text
+                )
+              }
+              title={`Purified Master League >93% (${purifiedIvs.ivAttack}/${purifiedIvs.ivDefense}/${purifiedIvs.ivHp} · Lv50 ${purifiedMasterPreview?.targetSpecies.name ?? input.speciesName})`}
+              className={`w-full min-h-[44px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex flex-col items-stretch justify-center gap-0.5 text-left transition-colors ${
+                copiedKey === 'ivs-only-purified' || selectedOptionKey === 'ivs-only-purified'
+                  ? isOverlay
+                    ? 'bg-emerald-600/40 border-emerald-400 text-emerald-50 ring-1 ring-emerald-400/50'
+                    : 'bg-emerald-600 border-emerald-600 text-white'
+                  : isOverlay
+                  ? 'bg-sky-500/20 border-sky-300/60 text-sky-100 hover:bg-sky-500/35'
+                  : 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100'
+              }`}
+            >
+              <span className="flex items-center justify-between gap-1 w-full">
+                <span className="truncate flex items-center gap-1">
+                  <span>Pur {purifiedIvPercentRounded}% · ML</span>
+                </span>
+                {copiedKey === 'ivs-only-purified' || selectedOptionKey === 'ivs-only-purified' ? (
+                  <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Copy className="hidden sm:block w-3 h-3 opacity-60 shrink-0" aria-hidden="true" />
+                )}
+              </span>
+              <span className="font-mono text-[9.5px] sm:text-[10.5px] tracking-tighter sm:tracking-normal opacity-90 truncate">
+                {purifiedIvsOnlyNick.text}
+              </span>
+            </button>
+          )}
 
           {/* Below IVs Only: Optional "XL Size" ONLY when Pokémon is XL (never Normal or XS) */}
           {isXl && xlSizeNick && (
@@ -912,7 +1295,7 @@ export function PvpLeagueCard({
           </div>
 
           {/* Per-Stage Reachable Great & Ultra Stats Table */}
-          {copyItems.length > 0 && (
+          {(copyItems.length > 0 || purifiedCopyItems.length > 0) && (
             <div
               className={`overflow-x-auto rounded-lg border ${
                 isOverlay ? 'border-slate-700/70' : 'border-slate-200 bg-white'
@@ -942,7 +1325,7 @@ export function PvpLeagueCard({
                       : 'divide-y divide-slate-100'
                   }
                 >
-                  {copyItems.map((item) => (
+                  {[...copyItems, ...purifiedCopyItems].map((item) => (
                     <tr
                       key={`row-${item.key}`}
                       onClick={() =>
@@ -970,6 +1353,23 @@ export function PvpLeagueCard({
                         }`}
                       >
                         {item.stage.species.name}
+                        {item.asPurified ? (
+                          <span
+                            className={`ml-1 text-[10px] font-mono ${
+                              isOverlay ? 'text-sky-300' : 'text-sky-700'
+                            }`}
+                          >
+                            Pur
+                          </span>
+                        ) : isShadow ? (
+                          <span
+                            className={`ml-1 text-[10px] font-mono ${
+                              isOverlay ? 'text-purple-300' : 'text-purple-700'
+                            }`}
+                          >
+                            Shd
+                          </span>
+                        ) : null}
                       </td>
                       <td
                         className={`px-1.5 py-1.5 font-bold ${

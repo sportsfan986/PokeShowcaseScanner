@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import app.pokescale.scanner.R
 import app.pokescale.scanner.engine.ShowcaseEngine
 import app.pokescale.scanner.pvp.PvpCandidateRecord
 import app.pokescale.scanner.pvp.PvpCandidateStore
@@ -100,12 +101,11 @@ object GoogleDrivePvpSync {
     fun getClientId(context: Context): String {
         val saved = getCustomSavedClientId(context)
         if (saved.isNotEmpty()) return saved
-        val resId = context.resources.getIdentifier(
-            "default_drive_android_client_id",
-            "string",
-            context.packageName
-        )
-        val fromRes = if (resId != 0) context.getString(resId).trim() else ""
+        val fromRes = try {
+            context.getString(R.string.default_drive_android_client_id).trim()
+        } catch (_: Exception) {
+            ""
+        }
         return fromRes.ifEmpty { DEFAULT_ANDROID_CLIENT_ID }
     }
 

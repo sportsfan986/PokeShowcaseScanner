@@ -6,7 +6,7 @@ import {
   formatFormVariantLabel,
   getFormVariantsForSpecies,
 } from '../data/pokemonSpecies';
-import type { LocalScanResult, NamingConfig, ScanInput } from '../types/showcase';
+import type { LocalScanResult, NamingConfig, SavedScan, ScanInput } from '../types/showcase';
 import {
   analyzeAppraisalBarsFromImageData,
   analyzeGenderIconFromImageData,
@@ -26,12 +26,14 @@ import {
   BLACK_CIRCLED_IVS,
   DEFAULT_NAMING_CONFIG,
   PERFECT_IV_SYMBOL_PRESETS,
+  SHADOW_PURIFIED_PREFIX_PRESETS,
   WHITE_CIRCLED_IVS,
   XXL_SYMBOL_PRESETS,
   XXS_SYMBOL_PRESETS,
   buildCustomFormattedNickname,
   buildShowcaseCsv,
   calculateShowcaseScore,
+  codePointLength,
   formatIvHexSuffix,
   formatIvSuffix,
   formatShowcaseNickname,
@@ -54,13 +56,18 @@ import {
 import {
   GREAT_LEAGUE_CAP,
   MASTER_LEAGUE_CAP,
+  SPECIES_LEGACY_MOVES,
   ULTRA_LEAGUE_CAP,
   calculateMasterLeagueCandidate,
   calculatePokemonCp,
   calculatePvpLeagueRank,
+  computePurifiedIvs,
   detectMovesFromOcrText,
+  evaluatePurifiedPvpStages,
   evaluatePvpStages,
   formatPvpNickname,
+  hasLegacyMoveForSpecies,
+  inferDualMovedFromMoves,
   resolveFinalEvolutionStage,
 } from './pvpRanking';
 import {
@@ -675,6 +682,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   );
   assert.ok(manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'));
   assert.ok(manifest.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION'));
+  assert.ok(!manifest.includes('com.nianticlabs.pokemongo'));
   assert.ok(!manifest.includes('android.permission.BIND_ACCESSIBILITY_SERVICE'));
   assert.ok(!manifest.includes('AccessibilityService'));
   assert.ok(!manifest.includes('PokeScalePasteAccessibilityService'));
@@ -741,7 +749,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(overlayKt.includes('registerCallback'));
   assert.ok(overlayKt.includes('TYPE_APPLICATION_OVERLAY'));
   assert.ok(overlayKt.includes('ClipboardManager'));
-  assert.ok(overlayKt.includes('Copy Active Nickname'));
+  assert.ok(overlayKt.includes('copyActiveNicknameWithFeedback'));
+  assert.ok(overlayKt.includes('text = "Copy"'));
   assert.ok(!overlayKt.includes('PokeScalePasteAccessibilityService'));
   assert.ok(!overlayKt.includes('AutoPaste'));
 
@@ -754,6 +763,9 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'utf8'
   );
   assert.ok(mainActivityKt.includes('SwitchCompat'));
+  assert.ok(!mainActivityKt.includes('launchPokemonGoIfInstalled'));
+  assert.ok(!mainActivityKt.includes('Open Pokémon GO'));
+  assert.ok(mainActivityKt.includes('Start Real-Time Floating Scanner'));
   assert.ok(!mainActivityKt.includes('Accessibility'));
   assert.ok(!mainActivityKt.includes('AutoPaste'));
   assert.ok(!mainActivityKt.includes('Auto-Paste'));
@@ -784,11 +796,16 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.3.2"'));
+  assert.ok(appGradle.includes('versionName = "1.3.7"'));
   assert.ok(appGradle.includes('compileSdk = 36'));
   assert.ok(appGradle.includes('targetSdk = 36'));
   assert.ok(appGradle.includes('create("github")'));
   assert.ok(appGradle.includes('create("play")'));
+  assert.ok(appGradle.includes('isMinifyEnabled = true'));
+  assert.ok(appGradle.includes('isShrinkResources = true'));
+  assert.ok(appGradle.includes('debugSymbolLevel = "SYMBOL_TABLE"'));
+  assert.ok(appGradle.includes('"githubImplementation"("com.google.mlkit:text-recognition:16.0.1")'));
+  assert.ok(appGradle.includes('"playImplementation"("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")'));
   assert.ok(appGradle.includes('com.google.android.gms:play-services-auth:21.2.0'));
   assert.ok(!appGradle.includes('play-services-ads'));
   assert.ok(!appGradle.includes('billingclient'));
@@ -870,6 +887,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
     'ivsOnly',
     'dualMoved',
     'legacyMove',
+    'isShadow',
+    'isPurified',
   ]);
   for (const ktSource of [mainActivityKt, showcaseKt, overlayKt, githubUpdaterKt, githubHooksKt, playHooksKt]) {
     for (const callMatch of ktSource.matchAll(/ShowcaseEngine\.formatShowcaseNickname\(([\s\S]*?)\)/g)) {
@@ -898,10 +917,26 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.3.2'));
+  assert.ok(workflow.includes('v1.3.7'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-36'));
   assert.ok(workflow.includes('speciesSeed.json'));
+  assert.ok(workflow.includes('mapping.txt'));
+  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.3.7-b'));
+
+  const playManifestXml = fs.readFileSync(
+    path.join(root, 'android/app/src/play/AndroidManifest.xml'),
+    'utf8'
+  );
+  assert.ok(playManifestXml.includes('com.google.mlkit.vision.DEPENDENCIES'));
+  assert.ok(playManifestXml.includes('android:value="ocr"'));
+
+  const proguardRules = fs.readFileSync(
+    path.join(root, 'android/app/proguard-rules.pro'),
+    'utf8'
+  );
+  assert.ok(proguardRules.includes('SourceFile,LineNumberTable'));
+  assert.ok(proguardRules.includes('MainActivity$PokeScaleJsBridge'));
 
   const barScannerKt = fs.readFileSync(
     path.join(
@@ -945,7 +980,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(mainActivityKt.includes('manualUltraCol'));
   assert.ok(mainActivityKt.includes('manualIvCol'));
   assert.ok(!mainActivityKt.includes('manualTwoColRow'));
-  assert.ok(overlayKt.includes('#B80D1321'));
+  assert.ok(overlayKt.includes('Color.argb(alpha, 13, 19, 33)'));
   assert.ok(overlayKt.includes('btnStatsToggle'));
   assert.ok(overlayKt.includes('pvpDrawerContainer'));
   assert.ok(overlayKt.includes('pvpThreeColumnRow'));
@@ -4333,6 +4368,8 @@ test('mergeNamingConfigLww syncs naming & HUD preferences across devices via Las
       ultraPrefix: 'UL',
       dualMoveSymbol: '②',
       legacyMoveSymbol: '†',
+      shadowPrefix: 'Ⓢ',
+      purifiedPrefix: 'Ⓟ',
       rankDigits: 3,
       defaultXxlCombo: true,
     },
@@ -4367,6 +4404,969 @@ test('mergeNamingConfigLww syncs naming & HUD preferences across devices via Las
   assert.equal(corruptRemote.updatedAtMs, 500);
   assert.equal(corruptRemote.config.symbols.XXL, '▲');
 });
+
+test('Size-only formatting (XXL, XXS, XL) appends dual and legacy move suffixes within 12-code-point budget and stays in parity across Web and Android', async () => {
+  const bulbaIvs = { ivAttack: 0, ivDefense: 14, ivHp: 11 };
+
+  // 1. XXL with IVs + dualMoved / legacyMove
+  assert.equal(
+    formatShowcaseNickname('Bulbasaur', 'XXL', 1074, DEFAULT_NAMING_CONFIG, bulbaIvs, {
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'X1074Bu0EB2+'
+  );
+  assert.equal(
+    formatShowcaseNickname('Bulbasaur', 'XXL', 1074, DEFAULT_NAMING_CONFIG, bulbaIvs, {
+      dualMoved: true,
+      legacyMove: false,
+    }).text,
+    'X1074Bul0EB2'
+  );
+  assert.equal(
+    formatShowcaseNickname('Bulbasaur', 'XXL', 1074, DEFAULT_NAMING_CONFIG, bulbaIvs, {
+      dualMoved: false,
+      legacyMove: true,
+    }).text,
+    'X1074Bul0EB+'
+  );
+
+  // 2. XXL without IVs (ivs: null)
+  assert.equal(
+    formatShowcaseNickname('Bulbasaur', 'XXL', 1074, DEFAULT_NAMING_CONFIG, null, {
+      dualMoved: true,
+      legacyMove: true,
+    }).text,
+    'X1074Bulba2+'
+  );
+
+  // 3. XXL with Perfect IVs (15/15/15 -> 4*)
+  assert.equal(
+    formatShowcaseNickname(
+      'Bulbasaur',
+      'XXL',
+      1074,
+      DEFAULT_NAMING_CONFIG,
+      { ivAttack: 15, ivDefense: 15, ivHp: 15 },
+      { dualMoved: true, legacyMove: true }
+    ).text,
+    'X1074Bul4*2+'
+  );
+
+  // 4. XXS with IVs
+  assert.equal(
+    formatShowcaseNickname(
+      'Pidgey',
+      'XXS',
+      85,
+      DEFAULT_NAMING_CONFIG,
+      { ivAttack: 9, ivDefense: 14, ivHp: 12 },
+      { dualMoved: true, legacyMove: true }
+    ).text,
+    'x085Pid9EC2+'
+  );
+
+  // 5. XL with forceIncludeSize: true
+  assert.equal(
+    formatShowcaseNickname(
+      'Snorlax',
+      'XL',
+      895,
+      DEFAULT_NAMING_CONFIG,
+      { ivAttack: 14, ivDefense: 12, ivHp: 15 },
+      { forceIncludeSize: true, dualMoved: true, legacyMove: true }
+    ).text,
+    '0895SnoECF2+'
+  );
+
+  // 6. Circled IVs + custom dual/legacy symbols on XXL stay within 12 code points
+  const customCircledConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    ivFormat: 'circled',
+    pvpNaming: {
+      ...DEFAULT_NAMING_CONFIG.pvpNaming!,
+      dualMoveSymbol: '②',
+      legacyMoveSymbol: '†',
+    },
+  };
+  const circledXxl = formatShowcaseNickname(
+    'Bulbasaur',
+    'XXL',
+    1074,
+    customCircledConfig,
+    bulbaIvs,
+    { dualMoved: true, legacyMove: true }
+  );
+  assert.equal(circledXxl.text, 'X1074Bu⓪⑭⑪②†');
+  assert.equal(codePointLength(circledXxl.text), 12);
+
+  // 7. buildShowcaseCsv outputs 2+ suffix for saved XXL scans with dualMoved & legacyMove
+  const savedScan: SavedScan = {
+    id: 'test-bulba-xxl',
+    createdAt: '2026-12-08T15:00:00.000Z',
+    source: 'ocr',
+    speciesName: 'Bulbasaur',
+    baseHeight: 0.7,
+    baseWeight: 6.9,
+    xxlMaxRatio: 1.75,
+    height: 1.14,
+    weight: 12.1,
+    sizeClass: 'XXL',
+    ivAttack: 0,
+    ivDefense: 14,
+    ivHp: 11,
+    dualMoved: true,
+    legacyMove: true,
+    score: calculateShowcaseScore({
+      speciesName: 'Bulbasaur',
+      baseHeight: 0.7,
+      baseWeight: 6.9,
+      xxlMaxRatio: 1.75,
+      height: 1.14,
+      weight: 12.1,
+      sizeClass: 'XXL',
+      ivAttack: 0,
+      ivDefense: 14,
+      ivHp: 11,
+    }),
+  };
+  const csv = buildShowcaseCsv([savedScan], DEFAULT_NAMING_CONFIG);
+  assert.ok(csv.includes('2+'), `Expected CSV to include 2+ move suffix, got:\n${csv}`);
+
+  // 8. Static Web + Kotlin parity checks for Size-only dualMoved & legacyMove propagation
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const pvpCardTsx = fs.readFileSync(
+    path.join(root, 'src/components/PvpLeagueCard.tsx'),
+    'utf8'
+  );
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+
+  assert.ok(pvpCardTsx.includes('forceIncludeSize: true, dualMoved, legacyMove'));
+  assert.ok(pvpCardTsx.includes('dualMoved, legacyMove, isShadow, isPurified'));
+
+  assert.ok(showcaseKt.includes('dualMoved = resolvedDualMoved'));
+  assert.ok(showcaseKt.includes('legacyMove = resolvedLegacyMove'));
+  assert.ok(showcaseKt.includes('dualMoved = active.dualMoved'));
+  assert.ok(showcaseKt.includes('legacyMove = active.legacyMove'));
+  assert.ok(showcaseKt.includes('dualMoved = mergedDualMoved'));
+  assert.ok(showcaseKt.includes('legacyMove = mergedLegacyMove'));
+
+  assert.ok(overlayKt.includes('private fun formatDefaultSizeNickname('));
+  assert.ok(overlayKt.includes('is SelectedHudOption.DefaultSize -> {'));
+  assert.ok(overlayKt.includes('formatDefaultSizeNickname(scan, namingPrefs)'));
+  assert.ok(overlayKt.includes('val defaultSizeString = formatDefaultSizeNickname(scan, namingPrefs)'));
+  assert.ok((overlayKt.match(/forceIncludeSize = true,\s*dualMoved =/g) ?? []).length >= 2);
+
+  assert.ok((mainActivityKt.match(/dualMoved = manualDualMoveFlag/g) ?? []).length >= 3);
+  assert.ok((mainActivityKt.match(/legacyMove = manualLegacyFlag/g) ?? []).length >= 3);
+});
+
+test('Latios Zen Headbutt + Luster Purge + NEW ATTACK never false-triggers 2nd move, detects Luster Purge Legacy, ignores DRAGON / PSYCHIC, and stays sticky across scroll-up', async () => {
+  const latios = findSpeciesByName('Latios', POKEMON_SPECIES);
+  assert.ok(latios, 'Latios must exist in POKEMON_SPECIES');
+
+  // 1. Latios screenshot 1: Zen Headbutt + Luster Purge + NEW ATTACK
+  const latiosWithNewAttack = detectMovesFromOcrText(
+    `CP 3672
+     Latios
+     85.73kg  DRAGON / PSYCHIC  3.05m XXL
+     WEIGHT   HEIGHT
+     POWER UP 9,000 12
+     GYMS & RAIDS   TRAINER BATTLES
+     Zen Headbutt 11
+     Luster Purge
+     NEW ATTACK 100,000 100`,
+    latios
+  );
+  assert.equal(latiosWithNewAttack.movesSectionVisible, true);
+  assert.equal(latiosWithNewAttack.hasSecondMove, false);
+  assert.equal(latiosWithNewAttack.hasLegacyMove, true);
+  assert.deepEqual(latiosWithNewAttack.detectedLegacyMoves, ['Luster Purge']);
+  assert.deepEqual(latiosWithNewAttack.detectedMoveNames, ['Zen Headbutt', 'Luster Purge']);
+
+  // 2. Without NEW ATTACK visible, 1 Fast + 1 Charged (2 total moves) must NOT claim dual-moved
+  const latiosNoNewAttack = detectMovesFromOcrText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     Zen Headbutt 11
+     Luster Purge`,
+    latios
+  );
+  assert.equal(latiosNoNewAttack.hasSecondMove, null);
+  assert.equal(latiosNoNewAttack.hasLegacyMove, true);
+  assert.deepEqual(latiosNoNewAttack.detectedMoveNames, ['Zen Headbutt', 'Luster Purge']);
+  assert.equal(inferDualMovedFromMoves(['Zen Headbutt', 'Luster Purge']), false);
+  assert.equal(hasLegacyMoveForSpecies('Latios', ['Zen Headbutt', 'Luster Purge']), true);
+
+  // 3. True dual-moved Latios (2 Charged Moves = 3 total moves, no NEW ATTACK)
+  const latiosDualMoved = detectMovesFromOcrText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     Zen Headbutt 11
+     Luster Purge
+     Dragon Claw`,
+    latios
+  );
+  assert.equal(latiosDualMoved.hasSecondMove, true);
+  assert.equal(latiosDualMoved.hasLegacyMove, true);
+  assert.equal(latiosDualMoved.detectedMoveNames.length, 3);
+
+  // 4. Scroll down then scroll back up in applyScannedFrameToLinker (screenshots 01:07 -> 01:14)
+  const initialInput: ScanInput = {
+    speciesName: 'Latios',
+    baseHeight: latios.baseHeight,
+    baseWeight: latios.baseWeight,
+    xxlMaxRatio: latios.xxlMaxRatio,
+    height: 3.05,
+    weight: 85.73,
+    sizeClass: 'XXL',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+  const topSummaryFrame = parsePokemonScreenshotText(
+    `CP 3672
+     Latios
+     85.73kg  DRAGON / PSYCHIC  3.05m XXL
+     WEIGHT   HEIGHT`,
+    POKEMON_SPECIES
+  );
+  const appraisalFrame = parsePokemonScreenshotText(
+    `Latios
+     85.73kg  DRAGON / PSYCHIC
+     WEIGHT
+     IV 14/15/13`,
+    POKEMON_SPECIES
+  );
+  // Scrolled down with LATIOS CANDY off-screen (species unknown on this partial frame)
+  const scrolledMovesFrame = parsePokemonScreenshotText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     Zen Headbutt 11
+     Luster Purge
+     NEW ATTACK 100,000 100`,
+    POKEMON_SPECIES
+  );
+  const scrolledBackUpFrame = parsePokemonScreenshotText(
+    `CP 3672
+     Latios
+     85.73kg  DRAGON / PSYCHIC  3.05m XXL
+     WEIGHT   HEIGHT`,
+    POKEMON_SPECIES
+  );
+
+  const s1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    initialInput,
+    topSummaryFrame,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  assert.equal(s1.nextInput.dualMoved, false);
+  assert.equal(s1.nextInput.legacyMove, false);
+  assert.deepEqual(s1.nextInput.detectedMoves, []);
+
+  const s2 = applyScannedFrameToLinker(
+    s1.nextLinkState,
+    s1.nextInput,
+    appraisalFrame,
+    POKEMON_SPECIES,
+    { now: 2000 }
+  );
+  assert.equal(s2.completedFullPokemon, true);
+  assert.equal(s2.nextInput.ivAttack, 14);
+  assert.equal(s2.nextInput.ivDefense, 15);
+  assert.equal(s2.nextInput.ivHp, 13);
+  assert.equal(s2.nextInput.dualMoved, false);
+
+  const s3 = applyScannedFrameToLinker(
+    s2.nextLinkState,
+    s2.nextInput,
+    scrolledMovesFrame,
+    POKEMON_SPECIES,
+    { now: 3000 }
+  );
+  assert.equal(s3.nextInput.dualMoved, false);
+  assert.equal(s3.nextInput.confirmedSingleMoved, true);
+  assert.equal(s3.nextInput.legacyMove, true);
+  assert.deepEqual(s3.nextInput.detectedMoves, ['Zen Headbutt', 'Luster Purge']);
+
+  const s4 = applyScannedFrameToLinker(
+    s3.nextLinkState,
+    s3.nextInput,
+    scrolledBackUpFrame,
+    POKEMON_SPECIES,
+    { now: 4000 }
+  );
+  assert.equal(s4.nextInput.dualMoved, false);
+  assert.equal(s4.nextInput.confirmedSingleMoved, true);
+  assert.equal(s4.nextInput.legacyMove, true);
+
+  const latiosIvs = { ivAttack: 14, ivDefense: 15, ivHp: 13 };
+  const latiosScore = calculateShowcaseScore(s4.nextInput).totalScore;
+  assert.equal(latiosScore, 1112);
+
+  const triangleConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    symbols: { ...DEFAULT_NAMING_CONFIG.symbols, XXL: '▲' },
+  };
+  assert.equal(
+    formatShowcaseNickname('Latios', 'XXL', latiosScore, triangleConfig, latiosIvs, {
+      dualMoved: s4.nextInput.dualMoved,
+      legacyMove: s4.nextInput.legacyMove,
+    }).text,
+    '▲1112LatEFD+'
+  );
+  assert.equal(
+    formatShowcaseNickname('Latios', 'XXL', latiosScore, DEFAULT_NAMING_CONFIG, latiosIvs, {
+      dualMoved: s4.nextInput.dualMoved,
+      legacyMove: s4.nextInput.legacyMove,
+    }).text,
+    'X1112LatEFD+'
+  );
+  assert.equal(
+    formatShowcaseNickname('Latios', 'XXL', latiosScore, DEFAULT_NAMING_CONFIG, latiosIvs, {
+      ivsOnly: true,
+      dualMoved: s4.nextInput.dualMoved,
+      legacyMove: s4.nextInput.legacyMove,
+    }).text,
+    'LatiosEFD+'
+  );
+
+  // 5. Drill Peck substring collision regression (PECK must not match inside Drill Peck)
+  const drillPeckOnly = detectMovesFromOcrText(
+    `GYMS & RAIDS   TRAINER BATTLES
+     Wing Attack
+     Drill Peck`,
+    findSpeciesByName('Zapdos', POKEMON_SPECIES)
+  );
+  assert.deepEqual(drillPeckOnly.detectedMoveNames, ['Wing Attack', 'Drill Peck']);
+  assert.equal(drillPeckOnly.hasSecondMove, null);
+  assert.equal(inferDualMovedFromMoves(['Wing Attack', 'Drill Peck']), false);
+
+  // 6. Full TS SPECIES_LEGACY_MOVES <-> Kotlin PvpRankingEngine.kt speciesLegacyMoves parity
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const pvpEngineKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt'),
+    'utf8'
+  );
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+
+  const ktLegacyStart = pvpEngineKt.indexOf('private val speciesLegacyMoves');
+  const ktLegacyEnd = pvpEngineKt.indexOf('private val fastMoveRegex', ktLegacyStart);
+  const ktLegacyBlock = pvpEngineKt.slice(ktLegacyStart, ktLegacyEnd);
+  const ktLegacyMap = new Map<string, Set<string>>();
+  for (const m of ktLegacyBlock.matchAll(/"([a-z0-9-]+)"\s+to\s+listOf\(([^)]+)\)/g)) {
+    const moves = new Set<string>(
+      [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+    );
+    ktLegacyMap.set(m[1], moves);
+  }
+
+  for (const [speciesKey, expectedMoves] of Object.entries(SPECIES_LEGACY_MOVES)) {
+    const ktMoves = ktLegacyMap.get(speciesKey);
+    assert.ok(ktMoves, `Kotlin speciesLegacyMoves missing species "${speciesKey}"`);
+    for (const move of expectedMoves) {
+      assert.ok(
+        ktMoves.has(move),
+        `Kotlin speciesLegacyMoves["${speciesKey}"] missing legacy move "${move}"`
+      );
+    }
+  }
+
+  assert.ok(pvpEngineKt.includes('matchEntire'));
+  assert.ok(pvpEngineKt.includes('fun hasLegacyMoveForSpecies'));
+  assert.ok(pvpEngineKt.includes('dualTypeRegex'));
+  assert.ok(showcaseKt.includes('confirmedSingleMoved'));
+});
+
+test('Android Floating HUD v1.3.4 UX enhancements & Settings controls static parity', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+
+  for (const sym of [
+    'DraggableOverlayLayout',
+    'onInterceptTouchEvent',
+    'scaledTouchSlop',
+    'OverlayHudPreferences',
+    'autoCollapseOnCopy: Boolean = false',
+    'hapticOnLockOrCopy: Boolean = true',
+    'saveHudPosition',
+    'resetHudPosition',
+    'setHudMinimized',
+    'applyHudOpacity',
+    'HapticFeedbackConstants.CLOCK_TICK',
+  ]) {
+    assert.ok(overlayKt.includes(sym), `PokeScaleOverlayService.kt missing "${sym}"`);
+  }
+
+  for (const sym of [
+    'buildFloatingHudSettingsCard',
+    'Overlay Opacity',
+    'Auto-Collapse on Copy',
+    'Haptic Tick on IV Lock & Copy',
+    'Reset Saved HUD Position',
+  ]) {
+    assert.ok(mainActivityKt.includes(sym), `MainActivity.kt missing "${sym}"`);
+  }
+});
+
+test('Reliable XXS detection (badge priority, XX5 garble, 0.50x rounding, 2-step preservation) & Appraisal-only PvP parity', async () => {
+  // 1. Left-column XS weight badge + right-column XXS height badge -> XXS
+  const xsWeightWithXxsHeight = parsePokemonScreenshotText(
+    `CP 387
+     Slakoth
+     14.01kg XS   0.40m XXS
+     WEIGHT       HEIGHT
+     SLAKOTH CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(xsWeightWithXxsHeight.matchedSpecies?.name, 'Slakoth');
+  assert.equal(xsWeightWithXxsHeight.sizeClass, 'XXS');
+
+  // 2. Left-column XS weight badge + missed XXS badge with 2-decimal 0.50x height (0.15m / 0.30m) -> XXS
+  const pidgeyXxsRounded = parsePokemonScreenshotText(
+    `CP 112
+     Pidgey
+     0.85kg XS   0.15m
+     WEIGHT      HEIGHT
+     PIDGEY CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(pidgeyXxsRounded.matchedSpecies?.name, 'Pidgey');
+  assert.equal(pidgeyXxsRounded.sizeClass, 'XXS');
+
+  // 3. ML Kit XX5 OCR garble on XXS pill -> XXS
+  const xx5Garble = parsePokemonScreenshotText(
+    `CP 250
+     Pidgey
+     0.90kg   0.14m XX5
+     WEIGHT   HEIGHT
+     PIDGEY CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(xx5Garble.sizeClass, 'XXS');
+
+  // 4. 2-step scanLinker preserves XXS symmetrically with XXL
+  const summaryStep = parsePokemonScreenshotText(
+    `CP 387
+     Slakoth
+     14.01kg   0.40m XXS
+     WEIGHT    HEIGHT
+     SLAKOTH CANDY`,
+    POKEMON_SPECIES
+  );
+  const appraisalStep = parsePokemonScreenshotText(
+    `CP 387
+     Slakoth
+     14.01kg
+     WEIGHT
+     Attack Defense HP
+     This Slakoth was caught on 12/7/2026.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 1, ivDefense: 10, ivHp: 9 }
+  );
+  const baseScanInput: ScanInput = {
+    speciesName: 'Pidgeot',
+    baseHeight: 1.5,
+    baseWeight: 39.5,
+    xxlMaxRatio: 1.75,
+    height: 1.5,
+    weight: 39.5,
+    sizeClass: 'Normal',
+    ivAttack: 10,
+    ivDefense: 10,
+    ivHp: 10,
+  };
+  const s1 = applyScannedFrameToLinker(INITIAL_LINKED_SCAN_STATE, baseScanInput, summaryStep, POKEMON_SPECIES);
+  assert.equal(s1.nextInput.sizeClass, 'XXS');
+  const s2 = applyScannedFrameToLinker(s1.nextLinkState, s1.nextInput, appraisalStep, POKEMON_SPECIES);
+  assert.equal(s2.completedFullPokemon, true);
+  assert.equal(s2.nextInput.sizeClass, 'XXS');
+
+  // 5. Static Kotlin parity checks for ShowcaseEngine.kt & PokeScaleOverlayService.kt
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+
+  assert.ok(showcaseKt.includes('fun extractExplicitSizeBadge'));
+  assert.ok(showcaseKt.includes('val ivsDetected: Boolean = ivLinked'));
+  assert.ok(showcaseKt.includes('baseHeight * 0.50 + 0.005'));
+  assert.ok(showcaseKt.includes('summary.sizeClass == "XXS" || appraisal?.sizeClass == "XXS"'));
+  assert.ok(overlayKt.includes('fun isAppraisalOnlyPvpReady'));
+  assert.ok(overlayKt.includes('PvP Ready'));
+});
+
+test('Wimpod Candy XL wrap, leaked HUD noise, physical height guard, teal pill & post-appraisal upgrade parity', async () => {
+  // 1. Wrapped "370 / WIMPOD CANDY / XL" & reordered "STARDUST / WIMPOD CANDY / WIMPOD CANDY / XL"
+  //    with missed XXS pill OCR on Wimpod (0.25m / 0.50m = 0.50x) -> MUST be XXS, never XL
+  const wimpodWrappedCandyXl = parsePokemonScreenshotText(
+    `CP 143
+     Wimpod
+     44 / 44 HP
+     2.64kg   0.25m
+     WEIGHT   BUG / WATER   HEIGHT
+     8,166,712   1,996   370
+     STARDUST   WIMPOD CANDY   WIMPOD CANDY
+     XL
+     POWER UP   1,300   2
+     EVOLVE   400`,
+    POKEMON_SPECIES
+  );
+  assert.equal(wimpodWrappedCandyXl.matchedSpecies?.name, 'Wimpod');
+  assert.equal(wimpodWrappedCandyXl.height, 0.25);
+  assert.equal(wimpodWrappedCandyXl.weight, 2.64);
+  assert.equal(wimpodWrappedCandyXl.sizeClass, 'XXS');
+
+  // 2. Full-screen capture containing leaked PokeScale HUD lines (WimpodC13, Wimpod (XL), XL Size, 0261WimpoC13)
+  const wimpodWithHudNoise = parsePokemonScreenshotText(
+    `PokeScale · Linked 2.64kg ✓
+     WimpodC13
+     Wimpod (XL) · 0.25m · 2.64kg · IVs 12/1/3
+     XL Size
+     0261WimpoC13
+     IVs Only
+     CP 143
+     Wimpod
+     44 / 44 HP
+     2.64kg   0.25m
+     WEIGHT   HEIGHT
+     8,166,712   1,996   370
+     STARDUST   WIMPOD CANDY   WIMPOD CANDY
+     XL`,
+    POKEMON_SPECIES
+  );
+  assert.equal(wimpodWithHudNoise.matchedSpecies?.name, 'Wimpod');
+  assert.equal(wimpodWithHudNoise.sizeClass, 'XXS');
+
+  // 3. Physical height-ratio guard: spurious XL badge with 0.50x height -> XXS;
+  //    spurious XS weight badge with 1.60x XXL height (missed XXL text) -> XXL
+  const spuriousXlWithXxsHeight = parsePokemonScreenshotText(
+    `CP 143
+     Wimpod
+     2.64kg XL   0.25m
+     WEIGHT      HEIGHT
+     WIMPOD CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(spuriousXlWithXxsHeight.sizeClass, 'XXS');
+
+  const spuriousXsWithXxlHeight = parsePokemonScreenshotText(
+    `CP 418
+     Pidgey
+     1.20kg XS   0.48m
+     WEIGHT      HEIGHT
+     PIDGEY CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(spuriousXsWithXxlHeight.sizeClass, 'XXL');
+
+  // 4. Visual teal-pill detection on Cutiefly (baseHeight = 0.1m, 0.06m = 0.60x -> XXS when teal pill detected)
+  const cutieflyTealPill = parsePokemonScreenshotText(
+    `CP 210
+     Cutiefly
+     0.12kg   0.06m
+     WEIGHT   HEIGHT
+     CUTIEFLY CANDY`,
+    POKEMON_SPECIES,
+    undefined,
+    'unknown',
+    true
+  );
+  assert.equal(cutieflyTealPill.matchedSpecies?.name, 'Cutiefly');
+  assert.equal(cutieflyTealPill.sizeClass, 'XXS');
+
+  // 5. Post-Appraisal Summary frame upgrades stale 'XS' sizeClass to 'XXS' when teal pill / XXS badge lands
+  //    (e.g. Cutiefly 0.06m = 0.60x initially missed teal pill -> 'XS', next frame detects teal pill -> 'XXS')
+  const appraisalCutiefly = parsePokemonScreenshotText(
+    `CP 210
+     Cutiefly
+     0.12kg
+     WEIGHT
+     Attack Defense HP
+     This Cutiefly was caught on 12/10/2026.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 12, ivDefense: 1, ivHp: 3 }
+  );
+  const summaryCutieflyNoPill = parsePokemonScreenshotText(
+    `CP 210
+     Cutiefly
+     0.12kg   0.06m
+     WEIGHT   HEIGHT
+     CUTIEFLY CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(summaryCutieflyNoPill.sizeClass, 'XS');
+
+  const cutieflyInitialInput: ScanInput = {
+    speciesName: 'Cutiefly',
+    baseHeight: 0.1,
+    baseWeight: 0.2,
+    xxlMaxRatio: 1.55,
+    height: 0.06,
+    weight: 0.12,
+    sizeClass: 'Normal',
+    ivAttack: 12,
+    ivDefense: 1,
+    ivHp: 3,
+  };
+  const preLinked = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    cutieflyInitialInput,
+    appraisalCutiefly,
+    POKEMON_SPECIES
+  );
+  const linkedPartial = applyScannedFrameToLinker(
+    preLinked.nextLinkState,
+    preLinked.nextInput,
+    summaryCutieflyNoPill,
+    POKEMON_SPECIES
+  );
+  assert.equal(linkedPartial.completedFullPokemon, true);
+  assert.equal(linkedPartial.nextInput.sizeClass, 'XS');
+
+  const postAppraisalXxs = applyScannedFrameToLinker(
+    linkedPartial.nextLinkState,
+    linkedPartial.nextInput,
+    cutieflyTealPill,
+    POKEMON_SPECIES
+  );
+  assert.equal(postAppraisalXxs.completedFullPokemon, true);
+  assert.equal(postAppraisalXxs.nextInput.sizeClass, 'XXS');
+
+  // 6. Static Kotlin parity checks for new XXS hardening symbols
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const scannerKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt'),
+    'utf8'
+  );
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+
+  assert.ok(scannerKt.includes('fun detectHeightTealSizePill'));
+  assert.ok(showcaseKt.includes('heightTealPillDetected: Boolean = false'));
+  assert.ok(showcaseKt.includes('candyRowTopY'));
+  assert.ok(showcaseKt.includes('upgradedSizeClass'));
+  assert.ok(overlayKt.includes('fun filterOwnHudLines') || overlayKt.includes('private fun filterOwnHudLines'));
+  assert.ok(overlayKt.includes('detectHeightTealSizePill'));
+});
+
+test('Shadow/Purified name prefixes, dual Shadow+Purified PvP evaluation, final league CP & XS vs XXS fix parity', async () => {
+  // 1. Shadow & Purified prefix presets in formatPvpNickname and formatShowcaseNickname
+  assert.equal(SHADOW_PURIFIED_PREFIX_PRESETS.length, 4);
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isShadow: true,
+    }),
+    'GⓈ24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isPurified: true,
+    }),
+    'GⓅ24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isShadow: true,
+      shadowPrefix: '●',
+      purifiedPrefix: '○',
+    }),
+    'G●24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isPurified: true,
+      shadowPrefix: '●',
+      purifiedPrefix: '○',
+    }),
+    'G○24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isShadow: true,
+      shadowPrefix: 'S',
+      purifiedPrefix: 'P',
+    }),
+    'GS24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isPurified: true,
+      shadowPrefix: 'S',
+      purifiedPrefix: 'P',
+    }),
+    'GP24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Pikachu',
+      league: 'G',
+      rank: 24,
+      isShadow: true,
+      shadowPrefix: '',
+      purifiedPrefix: '',
+    }),
+    'G24Pikachu'
+  );
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Bulbasaur',
+      league: 'G',
+      rank: 10,
+      dualMoved: true,
+      legacyMove: true,
+      isShadow: true,
+    }),
+    'GⓈ10Bulbas2+'
+  );
+  assert.equal(
+    formatShowcaseNickname(
+      'Mewtwo',
+      'Normal',
+      0,
+      DEFAULT_NAMING_CONFIG,
+      { ivAttack: 15, ivDefense: 14, ivHp: 15 },
+      { ivsOnly: true, isShadow: true }
+    ).text,
+    'ⓈMewtwoFEF'
+  );
+  assert.equal(
+    formatShowcaseNickname(
+      'Sableye',
+      'Normal',
+      0,
+      DEFAULT_NAMING_CONFIG,
+      { ivAttack: 15, ivDefense: 15, ivHp: 15 },
+      { ivsOnly: true, isPurified: true }
+    ).text,
+    'ⓅSableye4*'
+  );
+
+  // mergeNamingConfigLww preserves explicit empty "" ("Off") shadow/purified prefixes
+  const offConfig: NamingConfig = {
+    ...DEFAULT_NAMING_CONFIG,
+    pvpNaming: {
+      ...DEFAULT_NAMING_CONFIG.pvpNaming!,
+      shadowPrefix: '',
+      purifiedPrefix: '',
+    },
+  };
+  const mergedOff = mergeNamingConfigLww(DEFAULT_NAMING_CONFIG, 1000, offConfig, 2000);
+  assert.equal(mergedOff.appliedRemote, true);
+  assert.equal(mergedOff.config.pvpNaming?.shadowPrefix, '');
+  assert.equal(mergedOff.config.pvpNaming?.purifiedPrefix, '');
+
+  // 2. computePurifiedIvs & evaluatePurifiedPvpStages (+2/+2/+2 IVs capped at 15, Lv >= 25)
+  assert.deepEqual(computePurifiedIvs(1, 14, 15), {
+    ivAttack: 3,
+    ivDefense: 15,
+    ivHp: 15,
+  });
+
+  const sableye = findSpeciesByName('Sableye')!;
+  const purSableye = evaluatePurifiedPvpStages(sableye, 1, 13, 13, POKEMON_SPECIES, 380);
+  assert.deepEqual(purSableye.purifiedIvs, { ivAttack: 3, ivDefense: 15, ivHp: 15 });
+  assert.equal(purSableye.purifiedLevel, 25);
+  assert.ok(purSableye.purifiedCurrentCp !== null && purSableye.purifiedCurrentCp < 1500);
+  const purSableyeGl = purSableye.evaluation.stages[0]?.leagues.find((l) => l.league === 'G');
+  assert.ok(purSableyeGl && purSableyeGl.rank >= 1 && purSableyeGl.targetCp <= 1500);
+
+  // High-CP Shadow Machop purified to Lv 25 Machamp exceeds GL 1500 CP -> GL hidden, UL included
+  const machop = findSpeciesByName('Machop')!;
+  const machamp = findSpeciesByName('Machamp')!;
+  const purMachop = evaluatePurifiedPvpStages(machop, 0, 12, 13, POKEMON_SPECIES, 300);
+  assert.equal(purMachop.purifiedLevel, 25);
+  const machampStage = purMachop.evaluation.stages.find((st) => st.species.id === machamp.id);
+  assert.ok(machampStage);
+  assert.equal(machampStage.leagues.some((l) => l.league === 'G'), false);
+  assert.ok(machampStage.leagues.some((l) => l.league === 'U'));
+  assert.ok(
+    machampStage.skippedLeagues.some((sk) => sk.league === 'G' && sk.reason.includes('Purified Lv25'))
+  );
+
+  // Purified candidate logging via buildPvpCandidateFromTap override fields
+  const purLogged = buildPvpCandidateFromTap({
+    tap: {
+      kind: 'pvp-league',
+      stage: purSableye.evaluation.stages[0],
+      rankEntry: purSableyeGl!,
+      nickname: `GⓅ${purSableyeGl!.rank}Sableye`,
+    },
+    input: {
+      speciesName: 'Sableye',
+      baseHeight: sableye.baseHeight,
+      baseWeight: sableye.baseWeight,
+      height: 0.5,
+      weight: 11,
+      sizeClass: 'Normal',
+      ivAttack: 1,
+      ivDefense: 13,
+      ivHp: 13,
+      cp: 380,
+      isShadow: true,
+    },
+    scannedSpeciesObj: sableye,
+    catalog: POKEMON_SPECIES,
+    namingConfig: DEFAULT_NAMING_CONFIG,
+    overrideIvs: { atkIv: 3, defIv: 15, staIv: 15 },
+    overrideCurrentCp: purSableye.purifiedCurrentCp,
+    overrideCurrentLevel: 25,
+    overrideIsShadow: false,
+    overrideIsPurified: true,
+  });
+  assert.ok(purLogged);
+  assert.equal(purLogged.isShadow, false);
+  assert.equal(purLogged.isPurified, true);
+  assert.equal(purLogged.atkIv, 3);
+  assert.equal(purLogged.defIv, 15);
+  assert.equal(purLogged.staIv, 15);
+  assert.equal(purLogged.currentLevel, 25);
+
+  // 3. XS vs XXS regressions: explicit XS at 0.50x, XXS Weight + XS Height, XXS Weight + unbadged XS, false teal pill on XS
+  const explicitXsBoundary = parsePokemonScreenshotText(
+    `CP 312
+     Pidgey
+     0.95kg XS   0.15m XS
+     WEIGHT      HEIGHT
+     PIDGEY CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(explicitXsBoundary.sizeClass, 'XS');
+
+  const xxsWeightXsHeight = parsePokemonScreenshotText(
+    `CP 450
+     Pidgey
+     0.65kg XXS   0.20m XS
+     WEIGHT       HEIGHT
+     PIDGEY CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(xxsWeightXsHeight.sizeClass, 'XS');
+
+  const xxsWeightUnbadgedXsHeight = parsePokemonScreenshotText(
+    `CP 180
+     Wimpod
+     4.10kg XXS   0.34m
+     WEIGHT       HEIGHT
+     WIMPOD CANDY`,
+    POKEMON_SPECIES
+  );
+  assert.equal(xxsWeightUnbadgedXsHeight.sizeClass, 'XS');
+
+  const falseTealPillOnXs = parsePokemonScreenshotText(
+    `CP 500
+     Pikachu
+     4.10kg   0.27m
+     WEIGHT   HEIGHT
+     PIKACHU CANDY`,
+    POKEMON_SPECIES,
+    undefined,
+    'unknown',
+    true
+  );
+  assert.equal(falseTealPillOnXs.sizeClass, 'XS');
+
+  // 4. Static Kotlin parity checks
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const pvpEngineKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt'),
+    'utf8'
+  );
+  const scannerKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/AppraisalBarScanner.kt'),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+
+  assert.ok(showcaseKt.includes('pvpShadowPrefix'));
+  assert.ok(showcaseKt.includes('pvpPurifiedPrefix'));
+  assert.ok(showcaseKt.includes('hasSummaryHeight: Boolean = false'));
+  assert.ok(showcaseKt.includes('tealPillAllowsXxs'));
+  assert.ok(pvpEngineKt.includes('data class PurifiedPvpEvaluation'));
+  assert.ok(pvpEngineKt.includes('fun computePurifiedIvs'));
+  assert.ok(pvpEngineKt.includes('fun evaluatePurifiedPvpStages'));
+  assert.ok(scannerKt.includes('g >= 180 && b >= 180'));
+  assert.ok(overlayKt.includes('PurifiedIvsOnly'));
+  assert.ok(overlayKt.includes('@${entry.targetCp}CP'));
+  assert.ok(overlayKt.includes('Purify (+2)'));
+  assert.ok(mainActivityKt.includes('etPvpShadowPrefix'));
+  assert.ok(mainActivityKt.includes('etPvpPurifiedPrefix'));
+  assert.ok(mainActivityKt.includes('pvpStatusPresetChipViews'));
+  assert.ok(mainActivityKt.includes('@${entry.targetCp}CP'));
+});
+
 
 
 

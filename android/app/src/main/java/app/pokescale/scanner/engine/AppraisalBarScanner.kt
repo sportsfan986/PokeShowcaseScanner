@@ -687,6 +687,87 @@ object AppraisalBarScanner {
             else -> PokemonGender.UNKNOWN
         }
     }
+
+    private val tealPillDecimalHeightRegex = Regex(
+        "(?<![0-9])([0-9]{1,3}\\.[0-9]{1,3}|\\.[0-9]{2})\\s*m(?![a-zA-Z])",
+        RegexOption.IGNORE_CASE
+    )
+    private val tealPillWholeHeightRegex = Regex(
+        "(?<![0-9.])([1-9][0-9]{0,2})\\s*m(?![a-zA-Z])",
+        RegexOption.IGNORE_CASE
+    )
+    private val tealPillHeightLabelRegex = Regex(
+        "\\b(?:HEIGHT|TALLEST|SHORTEST)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Detects Pokémon GO's bright teal size pill (#7CD5D3) directly above the right-column
+     * Summary height readout (`0.25m`, `2.47m`), which visually distinguishes `XXS`/`XXL`
+     * from un-tinted gray `XS`/`XL` pills even when ML Kit misses tiny stylized pill text.
+     */
+    fun detectHeightTealSizePill(bitmap: Bitmap, ocrLines: List<OcrLineBox>): Boolean {
+        if (bitmap.width < 100 || bitmap.height < 100 || ocrLines.isEmpty()) return false
+
+        val minRightX = (bitmap.width * 0.55f).toInt()
+        val minY = bitmap.height * 0.25f
+        val maxY = bitmap.height * 0.78f
+
+        val hasIntactHeightLabel = ocrLines.any { line ->
+            line.right >= minRightX &&
+                line.centerY in minY..maxY &&
+                tealPillHeightLabelRegex.containsMatchIn(line.text)
+        }
+
+        val heightLine = ocrLines.firstOrNull { line ->
+            line.right >= minRightX &&
+                line.centerY in minY..maxY &&
+                !line.text.contains("kg", ignoreCase = true) &&
+                (tealPillDecimalHeightRegex.containsMatchIn(line.text) ||
+                    (hasIntactHeightLabel && tealPillWholeHeightRegex.containsMatchIn(line.text)))
+        } ?: return false
+
+        val cx = (heightLine.left + heightLine.right) / 2
+        val halfW = max(
+            (bitmap.width * 0.09f).toInt(),
+            (heightLine.right - heightLine.left) / 2 + (bitmap.width * 0.03f).toInt()
+        )
+        val x0 = (cx - halfW).coerceAtLeast((bitmap.width * 0.62f).toInt())
+        val x1 = (cx + halfW).coerceAtMost(bitmap.width - 2)
+        val lineH = max(12, heightLine.bottom - heightLine.top)
+        val y1 = (heightLine.top - 1).coerceAtLeast(0)
+        val y0 = (heightLine.top - min((lineH * 1.9f).toInt(), (bitmap.height * 0.032f).toInt())).coerceAtLeast(0)
+
+        if (x1 <= x0 + 6 || y1 <= y0 + 4) return false
+
+        val boxW = x1 - x0
+        val rowPixels = IntArray(boxW)
+        val minRowPixels = max(8, (bitmap.width * 0.035f).toInt())
+        var tealRows = 0
+        var totalTealPixels = 0
+
+        for (y in y0 until y1) {
+            bitmap.getPixels(rowPixels, 0, boxW, x0, y, boxW, 1)
+            var rowCount = 0
+            for (x in 0 until boxW) {
+                val c = rowPixels[x]
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                if (g >= 180 && b >= 180 && r in 75..165 && (g - r) >= 45 && (b - r) >= 42 && abs(g - b) <= 25) {
+                    rowCount++
+                    totalTealPixels++
+                }
+            }
+            if (rowCount >= minRowPixels) {
+                tealRows++
+            }
+        }
+
+        val minRows = max(5, (bitmap.height * 0.008f).toInt())
+        val minTotal = max(60, (bitmap.width * bitmap.height * 0.00025f).toInt())
+        return tealRows >= minRows && totalTealPixels >= minTotal
+    }
 }
 
 enum class PokemonGender {

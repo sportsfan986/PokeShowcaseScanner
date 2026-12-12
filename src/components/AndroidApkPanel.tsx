@@ -280,7 +280,11 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
               ivDefense: effectiveSimInput.ivDefense,
               ivHp: effectiveSimInput.ivHp,
             }
-          : null
+          : null,
+        {
+          dualMoved: Boolean(effectiveSimInput.dualMoved),
+          legacyMove: Boolean(effectiveSimInput.legacyMove),
+        }
       ),
     [
       effectiveSimInput.speciesName,
@@ -288,6 +292,8 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
       effectiveSimInput.ivAttack,
       effectiveSimInput.ivDefense,
       effectiveSimInput.ivHp,
+      effectiveSimInput.dualMoved,
+      effectiveSimInput.legacyMove,
       simScore.totalScore,
       namingConfig,
       isCurrentLinked,
@@ -411,7 +417,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
     setCheckingRelease(true);
     try {
-      const res = await checkGithubLatestRelease(normalized, '1.3.2');
+      const res = await checkGithubLatestRelease(normalized, '1.3.7');
       setReleaseResult(res);
     } catch (err) {
       setReleaseResult(null);
@@ -517,7 +523,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                     <Play className="w-3.5 h-3.5" aria-hidden="true" />
                     {overlayRunning
                       ? 'Stop Real-Time Overlay'
-                      : 'Start Real-Time Overlay & Open Pokémon GO'}
+                      : 'Start Real-Time Overlay'}
                   </button>
                 </div>
               </div>
@@ -598,7 +604,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
 
                 <div className="pt-3.5">
                   <h3 className="text-xs font-bold text-slate-900">
-                    03. Google Play Edition &amp; Ad-Free GitHub APK (v1.3.2)
+                    03. Google Play Edition &amp; Ad-Free GitHub APK (v1.3.7)
                   </h3>
                   <ol className="mt-2 space-y-2 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
                     <li>
@@ -617,7 +623,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                     </li>
                     <li>
                       <strong>Cloud CI &amp; Local Android Studio:</strong> GitHub Actions builds
-                      both signed <code className="font-mono">v1.3.2</code> artifacts automatically,
+                      both signed <code className="font-mono">v1.3.7</code> artifacts automatically,
                       or run <code className="font-mono">./gradlew assembleGithubRelease bundlePlayRelease</code>{' '}
                       locally with JDK 17 + SDK 35.
                     </li>
@@ -712,7 +718,7 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                       }`}
                     >
                       {releaseResult.isUpdateAvailable
-                        ? `Newer than v1.3.2`
+                        ? `Newer than v1.3.7`
                         : 'Matches latest Release'}
                     </span>
                   </div>

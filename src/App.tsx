@@ -63,10 +63,12 @@ import {
 import type { ScrollQueueEntry } from './utils/scanLinker';
 import {
   DEFAULT_NAMING_CONFIG,
+  DEFAULT_PVP_NAMING_CONFIG,
   calculateShowcaseScore,
   formatShowcaseNickname,
   sanitizePerfectIvSymbol,
   shouldShowShowcaseScore,
+  sliceCodePoints,
   validateScanInput,
 } from './utils/showcase';
 
@@ -136,6 +138,18 @@ function loadNamingConfig(): NamingConfig {
         ...DEFAULT_NAMING_CONFIG.symbols,
         ...(parsed?.symbols ?? {}),
         XXS: resolvedXxsSymbol,
+      },
+      pvpNaming: {
+        ...DEFAULT_PVP_NAMING_CONFIG,
+        ...(parsed?.pvpNaming ?? {}),
+        shadowPrefix:
+          typeof parsed?.pvpNaming?.shadowPrefix === 'string'
+            ? sliceCodePoints(parsed.pvpNaming.shadowPrefix, 2)
+            : DEFAULT_PVP_NAMING_CONFIG.shadowPrefix,
+        purifiedPrefix:
+          typeof parsed?.pvpNaming?.purifiedPrefix === 'string'
+            ? sliceCodePoints(parsed.pvpNaming.purifiedPrefix, 2)
+            : DEFAULT_PVP_NAMING_CONFIG.purifiedPrefix,
       },
     };
   } catch {
@@ -275,7 +289,13 @@ export default function App() {
               ivDefense: scanInput.ivDefense,
               ivHp: scanInput.ivHp,
             }
-          : null
+          : null,
+        {
+          dualMoved: Boolean(scanInput.dualMoved),
+          legacyMove: Boolean(scanInput.legacyMove),
+          isShadow: Boolean(scanInput.isShadow) && !scanInput.isPurified,
+          isPurified: Boolean(scanInput.isPurified),
+        }
       ),
     [
       scanInput.speciesName,
@@ -283,6 +303,10 @@ export default function App() {
       scanInput.ivAttack,
       scanInput.ivDefense,
       scanInput.ivHp,
+      scanInput.dualMoved,
+      scanInput.legacyMove,
+      scanInput.isShadow,
+      scanInput.isPurified,
       liveScore.totalScore,
       namingConfig,
       isActiveIvKnown,
@@ -452,6 +476,12 @@ export default function App() {
         ivAttack: scan.ivAttack,
         ivDefense: scan.ivDefense,
         ivHp: scan.ivHp,
+      },
+      {
+        dualMoved: Boolean(scan.dualMoved),
+        legacyMove: Boolean(scan.legacyMove),
+        isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+        isPurified: Boolean(scan.isPurified),
       }
     ).text;
     await copyText(text);
@@ -471,6 +501,12 @@ export default function App() {
         ivAttack: completedInput.ivAttack,
         ivDefense: completedInput.ivDefense,
         ivHp: completedInput.ivHp,
+      },
+      {
+        dualMoved: Boolean(completedInput.dualMoved),
+        legacyMove: Boolean(completedInput.legacyMove),
+        isShadow: Boolean(completedInput.isShadow) && !completedInput.isPurified,
+        isPurified: Boolean(completedInput.isPurified),
       }
     ).text;
     if (!nick) return null;
@@ -622,7 +658,13 @@ export default function App() {
           ivDefense: compactInput.ivDefense,
           ivHp: compactInput.ivHp,
         }
-      : null
+      : null,
+    {
+      dualMoved: Boolean(compactInput.dualMoved),
+      legacyMove: Boolean(compactInput.legacyMove),
+      isShadow: Boolean(compactInput.isShadow) && !compactInput.isPurified,
+      isPurified: Boolean(compactInput.isPurified),
+    }
   );
   const displayedCompactNick = compactOverrideNick ?? compactNick;
   const showCompactScore = shouldShowShowcaseScore(
@@ -853,8 +895,22 @@ export default function App() {
             <p className="text-sm text-slate-500 mt-1">
               {activeTab === 'scanner' &&
                 'Scroll through multiple Pokémon, ignore sprite-occluded CP, start fresh scans on new weight, and float a HUD over Pokémon GO.'}
-              {activeTab === 'pvp' &&
-                'Curated Great, Ultra & >93% Master League candidates logged on tap, synced via your Google Drive, and exported to SilphScope PvP.'}
+              {activeTab === 'pvp' && (
+                <>
+                  Curated Great, Ultra &amp; &gt;93% Master League candidates logged on tap, synced
+                  via your Google Drive, and exported to{' '}
+                  <a
+                    href="https://silphscopepvp.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="pvp-header-silphscope-link"
+                    className="text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-blue-600 hover:decoration-blue-400 transition-colors"
+                  >
+                    SilphScope PvP
+                  </a>
+                  .
+                </>
+              )}
               {activeTab === 'box' &&
                 'Rank, search, and copy your saved XXL showcase contenders using your active naming format.'}
               {activeTab === 'species' &&
@@ -1007,6 +1063,12 @@ export default function App() {
                         ivAttack: scan.ivAttack,
                         ivDefense: scan.ivDefense,
                         ivHp: scan.ivHp,
+                      },
+                      {
+                        dualMoved: Boolean(scan.dualMoved),
+                        legacyMove: Boolean(scan.legacyMove),
+                        isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+                        isPurified: Boolean(scan.isPurified),
                       }
                     );
                     const isCopied = copiedQuickId === scan.id;

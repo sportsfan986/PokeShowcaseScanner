@@ -154,6 +154,7 @@ export interface ScanInput {
   ivHp: number; // 0-15
   cp?: number;
   dualMoved?: boolean;
+  confirmedSingleMoved?: boolean;
   legacyMove?: boolean;
   isShadow?: boolean;
   isPurified?: boolean;
@@ -189,6 +190,8 @@ export interface PvpNamingConfig {
   ultraPrefix: string; // Default "U"
   dualMoveSymbol: string; // Default "2"
   legacyMoveSymbol: string; // Default "+"
+  shadowPrefix: string; // Default "Ⓢ" (supports "", "●", "S", etc.)
+  purifiedPrefix: string; // Default "Ⓟ" (supports "", "○", "P", etc.)
   rankDigits: 0 | 2 | 3; // Default 0 (unpadded e.g. G10Bulbasa2+); 3 -> G010Bulbas2+
   defaultXxlCombo: boolean; // Default false; true auto-enables X####G###Name2+ on XXL Pokémon
 }

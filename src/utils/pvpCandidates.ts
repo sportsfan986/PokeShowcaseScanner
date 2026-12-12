@@ -78,16 +78,21 @@ export function buildPvpCandidateFromTap(params: {
   namingConfig: NamingConfig;
   sourceDevice?: PvpSourceDevice;
   nowMs?: number;
+  overrideIvs?: { atkIv: number; defIv: number; staIv: number };
+  overrideCurrentCp?: number | null;
+  overrideCurrentLevel?: number | null;
+  overrideIsShadow?: boolean;
+  overrideIsPurified?: boolean;
 }): PvpCandidateRecord | null {
   const { tap, input, scannedSpeciesObj, catalog, namingConfig } = params;
   const nowMs = params.nowMs ?? Date.now();
-  const atkIv = Math.max(0, Math.min(15, Math.round(input.ivAttack)));
-  const defIv = Math.max(0, Math.min(15, Math.round(input.ivDefense)));
-  const staIv = Math.max(0, Math.min(15, Math.round(input.ivHp)));
+  const atkIv = Math.max(0, Math.min(15, Math.round(params.overrideIvs?.atkIv ?? input.ivAttack)));
+  const defIv = Math.max(0, Math.min(15, Math.round(params.overrideIvs?.defIv ?? input.ivDefense)));
+  const staIv = Math.max(0, Math.min(15, Math.round(params.overrideIvs?.staIv ?? input.ivHp)));
   const ivTotal = atkIv + defIv + staIv;
   const ivPercent = Number(((ivTotal / 45) * 100).toFixed(1));
-  const isPurified = Boolean(input.isPurified);
-  const isShadow = !isPurified && Boolean(input.isShadow);
+  const isPurified = params.overrideIsPurified ?? Boolean(input.isPurified);
+  const isShadow = !isPurified && (params.overrideIsShadow ?? Boolean(input.isShadow));
   const isLucky = Boolean(input.isLucky);
   const dualMoved = Boolean(input.dualMoved);
   const legacyMove = Boolean(input.legacyMove);
@@ -98,13 +103,18 @@ export function buildPvpCandidateFromTap(params: {
   const scannedSpeciesName = (baseSpecies?.name ?? input.speciesName).trim();
   if (!scannedSpeciesName) return null;
 
+  const rawCp =
+    params.overrideCurrentCp !== undefined ? params.overrideCurrentCp : input.cp;
   const currentCp =
-    typeof input.cp === 'number' && Number.isFinite(input.cp) && input.cp >= 10
-      ? Math.round(input.cp)
+    typeof rawCp === 'number' && Number.isFinite(rawCp) && rawCp >= 10
+      ? Math.round(rawCp)
       : null;
-  const currentLevel = baseSpecies
-    ? inferPokemonLevelFromCp(baseSpecies, atkIv, defIv, staIv, currentCp)
-    : null;
+  const currentLevel =
+    params.overrideCurrentLevel !== undefined
+      ? params.overrideCurrentLevel
+      : baseSpecies
+      ? inferPokemonLevelFromCp(baseSpecies, atkIv, defIv, staIv, currentCp)
+      : null;
   const evolveCandyCost = resolveEffectiveEvolveCandyCost(baseSpecies, isPurified);
   const detectedMoves = [...new Set(input.detectedMoves ?? [])];
 
@@ -816,6 +826,10 @@ export function parseImportedPvpCsv(
           rank: leagueEntry.rank,
           dualMoved,
           legacyMove: false,
+          isShadow,
+          isPurified,
+          shadowPrefix: pvpCfg.shadowPrefix,
+          purifiedPrefix: pvpCfg.purifiedPrefix,
           maxLength: namingConfig.maxLength,
           greatPrefix: pvpCfg.greatPrefix,
           ultraPrefix: pvpCfg.ultraPrefix,

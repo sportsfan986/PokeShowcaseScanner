@@ -18,9 +18,18 @@ export const DEFAULT_PVP_NAMING_CONFIG: PvpNamingConfig = {
   ultraPrefix: 'U',
   dualMoveSymbol: '2',
   legacyMoveSymbol: '+',
+  shadowPrefix: 'Ⓢ',
+  purifiedPrefix: 'Ⓟ',
   rankDigits: 0,
   defaultXxlCombo: false,
 };
+
+export const SHADOW_PURIFIED_PREFIX_PRESETS = [
+  { id: 'circled', label: 'Ⓢ / Ⓟ', shadow: 'Ⓢ', purified: 'Ⓟ' },
+  { id: 'dots', label: '● / ○', shadow: '●', purified: '○' },
+  { id: 'letters', label: 'S / P', shadow: 'S', purified: 'P' },
+  { id: 'off', label: 'Off', shadow: '', purified: '' },
+] as const;
 
 export const DEFAULT_NAMING_CONFIG: NamingConfig = {
   maxLength: POKEMON_GO_MAX_NAME_LENGTH,
@@ -392,6 +401,10 @@ export interface NicknameFormatOptions {
   dualMoved?: boolean;
   /** Appends configured legacy/elite move symbol (default "+") after IVs/dual-move symbol. */
   legacyMove?: boolean;
+  /** Prepends configured Shadow prefix before the species name (ignored if isPurified is true). */
+  isShadow?: boolean;
+  /** Prepends configured Purified prefix before the species name. */
+  isPurified?: boolean;
 }
 
 /**
@@ -439,7 +452,11 @@ export function buildCustomFormattedNickname(
     const isDigit = char >= '0' && char <= '9';
     const isPlus = char === '+' || char === '*';
     const kind: FormattedNickname['slots'][number]['kind'] =
-      idx === 0 && (char === 'G' || char === 'U' || char === 'X' || char === 'x' || char === 's')
+      (idx === 0 && (char === 'G' || char === 'U' || char === 'X' || char === 'x' || char === 's')) ||
+      char === 'Ⓢ' ||
+      char === 'Ⓟ' ||
+      char === '●' ||
+      char === '○'
         ? 'symbol'
         : isPlus
         ? 'iv'
@@ -540,6 +557,11 @@ export function formatShowcaseNickname(
   };
 
   const pvpCfg = { ...DEFAULT_PVP_NAMING_CONFIG, ...(config.pvpNaming ?? {}) };
+  const statusPrefix = options?.isPurified
+    ? sliceCodePoints(pvpCfg.purifiedPrefix ?? 'Ⓟ', 2)
+    : options?.isShadow
+    ? sliceCodePoints(pvpCfg.shadowPrefix ?? 'Ⓢ', 2)
+    : '';
   const moveSuffix = `${options?.dualMoved ? (pvpCfg.dualMoveSymbol ?? '2') : ''}${
     options?.legacyMove ? (pvpCfg.legacyMoveSymbol ?? '+') : ''
   }`;
@@ -550,11 +572,13 @@ export function formatShowcaseNickname(
   const fixedNonNameLen =
     codePointLength(symbolPart) +
     codePointLength(scorePart) +
+    codePointLength(statusPrefix) +
     codePointLength(ivPart) +
     codePointLength(moveSuffix) +
     (nonNameSegments > 1 ? sepCodeLen * (nonNameSegments - 1) : 0);
 
-  const extraSepForName = nonNameSegments > 0 && fullNameCodeLen > 0 ? sepCodeLen : 0;
+  const extraSepForName =
+    nonNameSegments > 0 && (fullNameCodeLen > 0 || statusPrefix.length > 0) ? sepCodeLen : 0;
   const availableForName = Math.max(0, maxLength - fixedNonNameLen - extraSepForName);
   const namePart = sliceCodePoints(fullNormalizedName, availableForName);
   const isTruncated = fullNameCodeLen > codePointLength(namePart);
@@ -568,6 +592,14 @@ export function formatShowcaseNickname(
       for (const ch of sep) {
         if (slots.length < maxLength) {
           slots.push({ char: ch, kind: 'separator' });
+          text += ch;
+        }
+      }
+    }
+    if (seg.kind === 'name' && statusPrefix.length > 0) {
+      for (const ch of statusPrefix) {
+        if (slots.length < maxLength) {
+          slots.push({ char: ch, kind: 'symbol' });
           text += ch;
         }
       }
@@ -636,6 +668,12 @@ export function buildShowcaseCsv(scans: SavedScan[], config: NamingConfig): stri
         ivAttack: scan.ivAttack,
         ivDefense: scan.ivDefense,
         ivHp: scan.ivHp,
+      },
+      {
+        dualMoved: Boolean(scan.dualMoved),
+        legacyMove: Boolean(scan.legacyMove),
+        isShadow: Boolean(scan.isShadow) && !scan.isPurified,
+        isPurified: Boolean(scan.isPurified),
       }
     );
     return [

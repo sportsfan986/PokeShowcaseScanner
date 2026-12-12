@@ -16,7 +16,7 @@ const GH_WORKFLOW_PATH = path.resolve(__dirname, '.github/workflows/build-androi
 const DISK_CACHE_DIR = path.resolve(__dirname, '.cache');
 const DISK_CACHE_PATH = path.resolve(DISK_CACHE_DIR, 'species-db.json');
 
-const ANDROID_BUILD_README = `# PokeScale Native Android Project v1.3.2 (Read-Only Overlay + Clipboard Copy)
+const ANDROID_BUILD_README = `# PokeScale Native Android Project v1.3.7 (Read-Only Overlay + Clipboard Copy)
 
 This archive contains the complete native Android Kotlin application (\`app.pokescale.scanner\`, Android SDK 35) with two product flavors:
 - **\`github\` Flavor (100% Ad-Free Direct Release)**: Produces \`PokeScale.apk\` with zero ad or billing SDKs and a direct HTTPS link (\`github.com/<owner>/<repo>/releases/latest/download/PokeScale.apk\`) in Settings.
@@ -48,7 +48,7 @@ This archive contains the complete native Android Kotlin application (\`app.poke
 ## First-Run Setup on Your Android Phone
 
 1. Open **PokeScale** and tap **Grant Floating Overlay Permission** (enable *Display over other apps*).
-2. Tap **Start Real-Time Scanner & Open Pokémon GO**, approve Android's single-app screen-capture prompt, and scroll through your Pokémon!
+2. Tap **Start Real-Time Floating Scanner**, approve Android's single-app screen-capture prompt, and scroll through your Pokémon!
 3. Every scanned nickname is copied automatically to your system clipboard — tap Pokémon GO's rename pencil and paste from your keyboard clipboard bar.
 `;
 

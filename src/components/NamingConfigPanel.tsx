@@ -14,6 +14,7 @@ import {
   DEFAULT_PVP_NAMING_CONFIG,
   PERFECT_IV_SYMBOL_PRESETS,
   POKEMON_GO_MAX_NAME_LENGTH,
+  SHADOW_PURIFIED_PREFIX_PRESETS,
   XXL_SYMBOL_PRESETS,
   XXS_SYMBOL_PRESETS,
   formatIvSuffix,
@@ -105,6 +106,8 @@ const PVP_PREVIEW_SAMPLES: Array<{
   rank: number;
   dualMoved: boolean;
   legacyMove: boolean;
+  isShadow?: boolean;
+  isPurified?: boolean;
   xxlScore?: number;
   note: string;
 }> = [
@@ -115,6 +118,24 @@ const PVP_PREVIEW_SAMPLES: Array<{
     dualMoved: true,
     legacyMove: true,
     note: 'Great #10 · 2nd Move + Legacy',
+  },
+  {
+    species: 'Pikachu',
+    league: 'G',
+    rank: 24,
+    dualMoved: false,
+    legacyMove: false,
+    isShadow: true,
+    note: 'Shadow Great #24 · Shadow prefix',
+  },
+  {
+    species: 'Pikachu',
+    league: 'G',
+    rank: 24,
+    dualMoved: false,
+    legacyMove: false,
+    isPurified: true,
+    note: 'Purified Great #24 · Purified prefix',
   },
   {
     species: 'Bulbasaur',
@@ -885,6 +906,89 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
             </div>
           </div>
 
+          {/* Shadow & Purified Name Prefix Presets + Custom Inputs */}
+          <div className="rounded-xl bg-slate-50/80 border border-slate-200/80 p-3 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">
+                Shadow &amp; Purified Prefix
+              </span>
+              <div
+                role="group"
+                aria-label="Shadow and Purified prefix presets"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {SHADOW_PURIFIED_PREFIX_PRESETS.map((preset) => {
+                  const isActive =
+                    (pvpNaming.shadowPrefix ?? 'Ⓢ') === preset.shadow &&
+                    (pvpNaming.purifiedPrefix ?? 'Ⓟ') === preset.purified;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`pvp-status-preset-${preset.id}`}
+                      aria-pressed={isActive}
+                      onClick={() =>
+                        updatePvpNaming({
+                          shadowPrefix: preset.shadow,
+                          purifiedPrefix: preset.purified,
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold border transition-colors ${
+                        isActive
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="pvp-shadow-prefix"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Shadow Prefix
+                </label>
+                <input
+                  id="pvp-shadow-prefix"
+                  type="text"
+                  maxLength={4}
+                  value={pvpNaming.shadowPrefix ?? 'Ⓢ'}
+                  onChange={(e) =>
+                    updatePvpNaming({ shadowPrefix: sliceCodePoints(e.target.value, 2) })
+                  }
+                  placeholder="Off"
+                  className="w-full h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="pvp-purified-prefix"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Purified Prefix
+                </label>
+                <input
+                  id="pvp-purified-prefix"
+                  type="text"
+                  maxLength={4}
+                  value={pvpNaming.purifiedPrefix ?? 'Ⓟ'}
+                  onChange={(e) =>
+                    updatePvpNaming({ purifiedPrefix: sliceCodePoints(e.target.value, 2) })
+                  }
+                  placeholder="Off"
+                  className="w-full h-10 px-3 text-sm font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
             <div>
               <span className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -964,6 +1068,10 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                 rank: sample.rank,
                 dualMoved: sample.dualMoved,
                 legacyMove: sample.legacyMove,
+                isShadow: Boolean(sample.isShadow),
+                isPurified: Boolean(sample.isPurified),
+                shadowPrefix: pvpNaming.shadowPrefix,
+                purifiedPrefix: pvpNaming.purifiedPrefix,
                 xxlScore: sample.xxlScore ?? null,
                 xxlSymbol: config.symbols.XXL || 'X',
                 scoreDigits: config.scoreDigits,
@@ -974,9 +1082,14 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                 legacyMoveSymbol: pvpNaming.legacyMoveSymbol,
                 rankDigits: pvpNaming.rankDigits,
               });
+              const statusTag = sample.isShadow
+                ? '-shd'
+                : sample.isPurified
+                ? '-pur'
+                : '';
               return (
                 <div
-                  key={`${sample.species}-${sample.league}-${sample.rank}-${sample.xxlScore ?? 'std'}`}
+                  key={`${sample.species}-${sample.league}-${sample.rank}-${sample.xxlScore ?? 'std'}${statusTag}`}
                   className="py-2.5 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
@@ -990,7 +1103,7 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                   </div>
                   <div className="text-right shrink-0">
                     <code
-                      data-testid={`pvp-preview-${sample.species.toLowerCase()}-${sample.league}-${sample.xxlScore ? 'xxl' : 'std'}`}
+                      data-testid={`pvp-preview-${sample.species.toLowerCase()}-${sample.league}-${sample.xxlScore ? 'xxl' : 'std'}${statusTag}`}
                       className="block font-mono text-sm font-bold text-blue-900"
                     >
                       {formatted}
