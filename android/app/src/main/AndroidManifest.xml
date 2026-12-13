@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Allows launching the SilphScope companion app on Android 11+ -->
     <queries>
@@ -50,6 +51,43 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Exported transparent trampoline Activity for Tasker / automation intents & deep links -->
+        <activity
+            android:name=".overlay.OverlayControlActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PokeScale.Transparent">
+            <intent-filter>
+                <action android:name="app.pokescale.scanner.action.START_OVERLAY" />
+                <action android:name="app.pokescale.scanner.action.STOP_OVERLAY" />
+                <action android:name="app.pokescale.scanner.action.TOGGLE_OVERLAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="overlay"
+                    android:scheme="pokescale" />
+            </intent-filter>
+        </activity>
+
+        <!-- Exported BroadcastReceiver for Tasker / automation broadcasts -->
+        <receiver
+            android:name=".overlay.OverlayControlReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.pokescale.scanner.action.START_OVERLAY" />
+                <action android:name="app.pokescale.scanner.action.STOP_OVERLAY" />
+                <action android:name="app.pokescale.scanner.action.TOGGLE_OVERLAY" />
+            </intent-filter>
+        </receiver>
 
     </application>
 </manifest>

@@ -796,7 +796,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.3.7"'));
+  assert.ok(appGradle.includes('versionName = "1.3.8"'));
   assert.ok(appGradle.includes('compileSdk = 36'));
   assert.ok(appGradle.includes('targetSdk = 36'));
   assert.ok(appGradle.includes('create("github")'));
@@ -917,12 +917,12 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.3.7'));
+  assert.ok(workflow.includes('v1.3.8'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-36'));
   assert.ok(workflow.includes('speciesSeed.json'));
   assert.ok(workflow.includes('mapping.txt'));
-  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.3.7-b'));
+  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.3.8-b'));
 
   const playManifestXml = fs.readFileSync(
     path.join(root, 'android/app/src/play/AndroidManifest.xml'),
@@ -4819,7 +4819,7 @@ test('Android Floating HUD v1.3.4 UX enhancements & Settings controls static par
     'resetHudPosition',
     'setHudMinimized',
     'applyHudOpacity',
-    'HapticFeedbackConstants.CLOCK_TICK',
+    'performHapticTick',
   ]) {
     assert.ok(overlayKt.includes(sym), `PokeScaleOverlayService.kt missing "${sym}"`);
   }
@@ -5365,6 +5365,85 @@ test('Shadow/Purified name prefixes, dual Shadow+Purified PvP evaluation, final 
   assert.ok(mainActivityKt.includes('etPvpPurifiedPrefix'));
   assert.ok(mainActivityKt.includes('pvpStatusPresetChipViews'));
   assert.ok(mainActivityKt.includes('@${entry.targetCp}CP'));
+});
+
+test('Android Tasker automation intents, transparent trampoline Activity, BroadcastReceiver, and Vibrator haptics satisfy static contracts', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const manifest = fs.readFileSync(
+    path.join(root, 'android/app/src/main/AndroidManifest.xml'),
+    'utf8'
+  );
+  const themesXml = fs.readFileSync(
+    path.join(root, 'android/app/src/main/res/values/themes.xml'),
+    'utf8'
+  );
+  const overlayControlActivityKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/overlay/OverlayControlActivity.kt'
+    ),
+    'utf8'
+  );
+  const overlayControlReceiverKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/overlay/OverlayControlReceiver.kt'
+    ),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(
+      root,
+      'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'
+    ),
+    'utf8'
+  );
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+
+  // Manifest contracts
+  assert.ok(manifest.includes('android.permission.VIBRATE'));
+  assert.ok(manifest.includes('android:name=".overlay.PokeScaleOverlayService"'));
+  assert.ok(manifest.includes('android:exported="false"'));
+  assert.ok(manifest.includes('android:name=".overlay.OverlayControlActivity"'));
+  assert.ok(manifest.includes('android:theme="@style/Theme.PokeScale.Transparent"'));
+  assert.ok(!manifest.includes('android:noHistory="true"'));
+  assert.ok(manifest.includes('app.pokescale.scanner.action.START_OVERLAY'));
+  assert.ok(manifest.includes('app.pokescale.scanner.action.STOP_OVERLAY'));
+  assert.ok(manifest.includes('app.pokescale.scanner.action.TOGGLE_OVERLAY'));
+  assert.ok(manifest.includes('android:scheme="pokescale"'));
+  assert.ok(manifest.includes('android:host="overlay"'));
+  assert.ok(manifest.includes('android:name=".overlay.OverlayControlReceiver"'));
+  assert.ok(manifest.includes('android:exported="true"'));
+
+  // Transparent theme contract
+  assert.ok(themesXml.includes('Theme.PokeScale.Transparent'));
+
+  // Trampoline Activity & Receiver contracts
+  assert.ok(overlayControlActivityKt.includes('PokeScaleOverlayService.ACTION_START'));
+  assert.ok(overlayControlActivityKt.includes('PokeScaleOverlayService.ACTION_STOP'));
+  assert.ok(overlayControlActivityKt.includes('PokeScaleOverlayService.ACTION_TOGGLE'));
+  assert.ok(overlayControlActivityKt.includes('PokeScaleOverlayService.stopRunningOverlay'));
+  assert.ok(overlayControlReceiverKt.includes('PokeScaleOverlayService.ACTION_START'));
+  assert.ok(overlayControlReceiverKt.includes('PokeScaleOverlayService.ACTION_STOP'));
+  assert.ok(overlayControlReceiverKt.includes('PokeScaleOverlayService.ACTION_TOGGLE'));
+  assert.ok(overlayControlReceiverKt.includes('PokeScaleOverlayService.stopRunningOverlay'));
+
+  // Haptics & unified stop helper contracts
+  assert.ok(overlayKt.includes('const val ACTION_TOGGLE'));
+  assert.ok(overlayKt.includes('fun stopRunningOverlay'));
+  assert.ok(overlayKt.includes('fun performHapticTick'));
+  assert.ok(overlayKt.includes('VibratorManager'));
+  assert.ok(overlayKt.includes('VibrationEffect.createOneShot'));
+  assert.ok(overlayKt.includes('VibrationAttributes.USAGE_MEDIA'));
+  assert.ok(mainActivityKt.includes('fun buildTaskerAutomationCard'));
+  assert.ok(mainActivityKt.includes('PokeScaleOverlayService.stopRunningOverlay'));
+  assert.ok(mainActivityKt.includes('PokeScaleOverlayService.performHapticTick'));
 });
 
 

@@ -1,6 +1,6 @@
 # PokeScale — Antigravity Workspace & Architecture Guide
 
-PokeScale (`app.pokescale.scanner`, currently `v1.3.7`, Android API 36) is an offline Pokémon GO Showcase score calculator, 12-character nickname formatter, and PvP candidate logger/exporter (with companion handoff to `https://silphscopepvp.com`).
+PokeScale (`app.pokescale.scanner`, currently `v1.3.8`, Android API 36) is an offline Pokémon GO Showcase score calculator, 12-character nickname formatter, and PvP candidate logger/exporter (with companion handoff to `https://silphscopepvp.com`).
 
 This single repository houses **both** the **Web / PWA companion app** (`/src`, `/server.ts`) and the **100% Native Kotlin Android app** (`/android`) with dual distribution flavors (`github` and `play`).
 
@@ -36,7 +36,7 @@ This single repository houses **both** the **Web / PWA companion app** (`/src`, 
 3. **Never Include Self-Update APK Installers in `play`**: `GithubApkUpdater` must exist ONLY in `src/github/`, never in `src/main/` or `src/play/`.
 4. **100% Offline On-Device Scanning & Narrow `drive.file` Scope**: No cloud OCR, no LLM calls, no `client_secret` in Web or Android code, and never request broad Drive scopes beyond `https://www.googleapis.com/auth/drive.file`.
 5. **Preserve Deterministic Signing SHA-1**: Local and CI builds derive `pokescale-release.keystore` from `SIGNING_SEED=pokescale-owner-sportsfan986` (`android/scripts/generate_deterministic_keystore.py`) so USB ADB installs update in-place over GitHub Releases and match the registered Google Cloud Android OAuth SHA-1 (`236324788978-uhd0gdang6li7j6533lefo2kb0li6ncm.apps.googleusercontent.com`).
-6. **Always Rev App Version & Push to GitHub on Release**: Whenever preparing, building, or uploading a release (Play Store `.aab` or GitHub `.apk`), ALWAYS bump the semantic app version (increment patch by default, e.g., `1.3.7` → `1.3.8`, unless minor/major is specified) across all version-tracked files, update `CHANGELOG.md`, run the verification gate, commit, and push to GitHub so GitHub Releases and Play Store stay in sync. Use the `release-pokescale` skill (`.agents/skills/release-pokescale/SKILL.md`) for the exact file checklist and steps.
+6. **Always Rev App Version & Push to GitHub on Release**: Whenever preparing, building, or uploading a release (Play Store `.aab` or GitHub `.apk`), ALWAYS bump the semantic app version (increment patch by default, e.g., `1.3.8` → `1.3.9`, unless minor/major is specified) across all version-tracked files, update `CHANGELOG.md`, run the verification gate, commit, and push to GitHub so GitHub Releases and Play Store stay in sync. Use the `release-pokescale` skill (`.agents/skills/release-pokescale/SKILL.md`) for the exact file checklist and steps.
 
 ---
 

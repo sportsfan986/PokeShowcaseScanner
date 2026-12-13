@@ -19,6 +19,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -26,6 +27,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -97,6 +103,7 @@ class PokeScaleOverlayService : Service() {
     companion object {
         const val ACTION_START = "app.pokescale.scanner.action.START_OVERLAY"
         const val ACTION_STOP = "app.pokescale.scanner.action.STOP_OVERLAY"
+        const val ACTION_TOGGLE = "app.pokescale.scanner.action.TOGGLE_OVERLAY"
         const val ACTION_REFRESH_PREFS = "app.pokescale.scanner.action.REFRESH_PREFS"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
@@ -116,6 +123,56 @@ class PokeScaleOverlayService : Service() {
 
         @Volatile
         private var activeService: PokeScaleOverlayService? = null
+
+        fun stopRunningOverlay(context: Context) {
+            isRunning = false
+            activeService?.let { svc ->
+                svc.mainHandler.post { svc.stopSelf() }
+            }
+            try {
+                val appCtx = context.applicationContext
+                appCtx.stopService(Intent(appCtx, PokeScaleOverlayService::class.java))
+            } catch (_: Exception) {
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        fun performHapticTick(context: Context, fallbackView: View? = null): Boolean {
+            val vibrator = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                } else {
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            if (vibrator != null && vibrator.hasVibrator()) {
+                try {
+                    val effect = VibrationEffect.createOneShot(28L, VibrationEffect.DEFAULT_AMPLITUDE)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val attrs = VibrationAttributes.Builder()
+                            .setUsage(VibrationAttributes.USAGE_MEDIA)
+                            .build()
+                        vibrator.vibrate(effect, attrs)
+                    } else {
+                        val attrs = AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                        vibrator.vibrate(effect, attrs)
+                    }
+                    return true
+                } catch (_: Exception) {
+                }
+            }
+
+            return fallbackView?.performHapticFeedback(
+                HapticFeedbackConstants.CONTEXT_CLICK,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+            ) == true
+        }
 
         fun loadHudPrefs(context: Context): OverlayHudPreferences {
             val sp = context.getSharedPreferences(HUD_PREFS_NAME, Context.MODE_PRIVATE)
@@ -264,6 +321,7 @@ class PokeScaleOverlayService : Service() {
     private var lastAutoCopiedDefaultNickname: String = ""
     private var lastAnalyzedSignature: IntArray? = null
     private var lastAnalyzedAtMs: Long = 0L
+    private var lastHapticAtMs: Long = 0L
     private var wasIvBarsVisibleLastFrame: Boolean = false
 
     @Volatile
@@ -826,8 +884,20 @@ class PokeScaleOverlayService : Service() {
         currentActiveScan = scan
         updateFloatingHudUi(scan)
 
-        val newlyLockedIvs = (scan.ivLinked || scan.ivsDetected) &&
-            !(previousScan?.ivLinked == true || previousScan?.ivsDetected == true)
+        val switchedPokemon = previousScan != null && (
+            !previousScan.speciesName.substringBefore(" (").trim()
+                .equals(scan.speciesName.substringBefore(" (").trim(), ignoreCase = true) ||
+                (previousScan.cp != null && scan.cp != null && previousScan.cp != scan.cp) ||
+                (previousScan.weightKg > 0.0 && scan.weightKg > 0.0 && abs(previousScan.weightKg - scan.weightKg) > 0.005)
+            )
+        val hasIvsNow = scan.ivLinked || scan.ivsDetected
+        val hadIvsBefore = previousScan?.ivLinked == true || previousScan?.ivsDetected == true
+        val ivTripleChanged = hasIvsNow && previousScan != null && (
+            scan.ivAttack != previousScan.ivAttack ||
+                scan.ivDefense != previousScan.ivDefense ||
+                scan.ivHp != previousScan.ivHp
+            )
+        val newlyLockedIvs = hasIvsNow && (!hadIvsBefore || switchedPokemon || ivTripleChanged)
         var copiedNow = false
 
         val resolvedNick = resolveActiveNicknameForScan(scan)
@@ -858,10 +928,10 @@ class PokeScaleOverlayService : Service() {
 
     private fun triggerHapticTickIfEnabled() {
         if (!hudPrefs.hapticOnLockOrCopy) return
-        overlayRoot?.performHapticFeedback(
-            HapticFeedbackConstants.CLOCK_TICK,
-            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-        )
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHapticAtMs < 150L) return
+        lastHapticAtMs = now
+        performHapticTick(this, overlayRoot)
     }
 
     private fun writeClipboardPlainText(text: String) {

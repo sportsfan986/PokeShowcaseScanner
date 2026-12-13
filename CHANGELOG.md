@@ -2,6 +2,16 @@
 
 All notable changes to **PokeScale** (`app.pokescale.scanner`) are documented in this file.
 
+## [1.3.8] - 2026-12-12
+
+### Added
+- **Tasker & Automation Overlay Intents**: Added exported transparent `OverlayControlActivity` and `OverlayControlReceiver` supporting `app.pokescale.scanner.action.START_OVERLAY`, `STOP_OVERLAY`, `TOGGLE_OVERLAY` (via Activity or silent BroadcastReceiver), plus `pokescale://overlay/{start|stop|toggle}` deep links and a 1-tap copy **Tasker & Automation Intents** card in Settings.
+- **Haptic Test Button**: Added a 1-tap **Test** pill next to **Haptic Tick on IV Lock & Copy** in Settings (and immediate tactile confirmation when enabling the toggle).
+
+### Fixed
+- **Android 13–16 Overlay Haptics**: Added `android.permission.VIBRATE` and replaced `View.performHapticFeedback(CLOCK_TICK)` on non-focusable overlay windows with direct `VibratorManager` / `Vibrator` (`VibrationEffect.createOneShot`, `USAGE_MEDIA`) pulses debounced at 150 ms, and fixed `newlyLockedIvs` detection so consecutive Appraisal swipes trigger haptic feedback on every Pokémon.
+- **Background-Safe Overlay Stop**: Unified overlay shutdown via `PokeScaleOverlayService.stopRunningOverlay(context)` using `stopService` instead of `startService` to avoid background `IllegalStateException` crashes on Android 8+.
+
 ## [1.3.7] - 2026-12-12
 
 ### Added

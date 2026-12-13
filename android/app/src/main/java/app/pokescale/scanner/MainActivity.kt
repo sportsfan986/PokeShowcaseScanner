@@ -956,6 +956,9 @@ class MainActivity : AppCompatActivity() {
         // Native Floating HUD Behavior Card (Opacity, Auto-Collapse, Haptics, Position Reset)
         settingsSection.addView(buildFloatingHudSettingsCard())
 
+        // Tasker / Automation Intents & Deep Links Card
+        settingsSection.addView(buildTaskerAutomationCard())
+
         // Flavor-Specific Distribution Card (GitHub Release Checker on GitHub vs Remove Ads / Restore Purchase on Google Play)
         distributionCardHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1388,6 +1391,7 @@ class MainActivity : AppCompatActivity() {
             label: String,
             description: String,
             initialChecked: Boolean,
+            extraControl: View? = null,
             onToggle: (Boolean) -> Unit
         ): LinearLayout {
             val row = LinearLayout(this).apply {
@@ -1421,6 +1425,9 @@ class MainActivity : AppCompatActivity() {
                 setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
             }
             row.addView(textCol)
+            if (extraControl != null) {
+                row.addView(extraControl)
+            }
             row.addView(toggle)
             return row
         }
@@ -1435,14 +1442,47 @@ class MainActivity : AppCompatActivity() {
             PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
         }
 
+        val testHapticBtn = TextView(this).apply {
+            text = "Test"
+            setTextColor(Color.parseColor("#2563EB"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#EFF6FF"))
+                setStroke(dp(1), Color.parseColor("#BFDBFE"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                val ok = PokeScaleOverlayService.performHapticTick(this@MainActivity, it)
+                if (!ok) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "No vibration motor available on this device",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
         val hapticRow = makeHudToggleRow(
             label = "Haptic Tick on IV Lock & Copy",
             description = "Subtle vibration when Appraisal IVs lock or a nickname is copied.",
-            initialChecked = initialHud.hapticOnLockOrCopy
+            initialChecked = initialHud.hapticOnLockOrCopy,
+            extraControl = testHapticBtn
         ) { checked ->
             val cur = PokeScaleOverlayService.loadHudPrefs(this)
             PokeScaleOverlayService.saveHudPrefs(this, cur.copy(hapticOnLockOrCopy = checked))
             PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+            if (checked) {
+                PokeScaleOverlayService.performHapticTick(this)
+            }
         }
 
         val resetPosBtn = TextView(this).apply {
@@ -1475,6 +1515,92 @@ class MainActivity : AppCompatActivity() {
         card.addView(autoCollapseRow)
         card.addView(hapticRow)
         card.addView(resetPosBtn)
+        return card
+    }
+
+    private fun buildTaskerAutomationCard(): LinearLayout {
+        val card = createCardLayout()
+        card.addView(TextView(this).apply {
+            text = "Tasker & Automation Intents"
+            setTextColor(Color.parseColor("#0F172A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = "Use Send Intent (Activity or Broadcast) in Tasker or MacroDroid with Package app.pokescale.scanner. Android requires confirming the screen capture dialog on Start. Tap any row to copy."
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(dp(2).toFloat(), 1.05f)
+            setPadding(0, dp(3), 0, dp(10))
+        })
+
+        fun makeCopyableIntentRow(label: String, value: String, isLast: Boolean = false): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor("#F8FAFC"))
+                    setStroke(dp(1), Color.parseColor("#E2E8F0"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (!isLast) bottomMargin = dp(6)
+                }
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8)
+                }
+            }
+            textCol.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#475569"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            textCol.addView(TextView(this).apply {
+                text = value
+                setTextColor(Color.parseColor("#0F172A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.MONOSPACE
+                setPadding(0, dp(2), 0, 0)
+            })
+            val copyBadge = TextView(this).apply {
+                text = "Copy"
+                setTextColor(Color.parseColor("#2563EB"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            row.addView(textCol)
+            row.addView(copyBadge)
+            row.setOnClickListener {
+                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cb.setPrimaryClip(ClipData.newPlainText(label, value))
+                if (PokeScaleOverlayService.loadHudPrefs(this@MainActivity).hapticOnLockOrCopy) {
+                    PokeScaleOverlayService.performHapticTick(this@MainActivity, it)
+                }
+                Toast.makeText(this@MainActivity, "Copied $value", Toast.LENGTH_SHORT).show()
+            }
+            return row
+        }
+
+        val entries = listOf(
+            "Package Name" to packageName,
+            "Start Action (Activity / Broadcast)" to PokeScaleOverlayService.ACTION_START,
+            "Stop Action (Broadcast / Activity)" to PokeScaleOverlayService.ACTION_STOP,
+            "Toggle Action (Activity / Broadcast)" to PokeScaleOverlayService.ACTION_TOGGLE,
+            "Deep Link · Start" to "pokescale://overlay/start",
+            "Deep Link · Stop" to "pokescale://overlay/stop",
+            "Deep Link · Toggle" to "pokescale://overlay/toggle"
+        )
+        entries.forEachIndexed { idx, (lbl, valStr) ->
+            card.addView(makeCopyableIntentRow(lbl, valStr, idx == entries.lastIndex))
+        }
         return card
     }
 
@@ -3976,10 +4102,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopOverlayService() {
-        val stopIntent = Intent(this, PokeScaleOverlayService::class.java).apply {
-            action = PokeScaleOverlayService.ACTION_STOP
-        }
-        startService(stopIntent)
+        PokeScaleOverlayService.stopRunningOverlay(this)
         refreshStatusLabels()
     }
 
@@ -4063,7 +4186,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.3.7"
+            val vName = pkgInfo.versionName ?: "1.3.8"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -4071,7 +4194,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.3.7" to 0L
+            "1.3.8" to 0L
         }
     }
 
