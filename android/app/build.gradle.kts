@@ -32,7 +32,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = autoVersionCode
-        versionName = "1.3.8"
+        versionName = "1.3.9"
         resValue("string", "default_drive_android_client_id", safeAndroidDriveClientId)
     }
 

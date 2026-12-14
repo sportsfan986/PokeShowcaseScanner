@@ -451,12 +451,12 @@ export function buildSilphScopeWebExport(selected: PvpCandidateRecord[]): {
   const compactJson = JSON.stringify(compactPayload);
   const prettyJson = JSON.stringify(payload, null, 2);
   const encoded = encodeUtf8ToBase64Url(compactJson);
-  const url = `https://silphscopepvp.com/?view=ivlab&import=${encoded}`;
+  const url = `https://silphscopepvp.com/?view=ivlab#import=${encoded}`;
   return {
     payload,
     json: prettyJson,
     url,
-    fitsInUrl: url.length < 6500,
+    fitsInUrl: url.length < 24000,
   };
 }
 

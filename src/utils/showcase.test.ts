@@ -796,7 +796,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.3.8"'));
+  assert.ok(appGradle.includes('versionName = "1.3.9"'));
   assert.ok(appGradle.includes('compileSdk = 36'));
   assert.ok(appGradle.includes('targetSdk = 36'));
   assert.ok(appGradle.includes('create("github")'));
@@ -917,12 +917,12 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.3.8'));
+  assert.ok(workflow.includes('v1.3.9'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-36'));
   assert.ok(workflow.includes('speciesSeed.json'));
   assert.ok(workflow.includes('mapping.txt'));
-  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.3.8-b'));
+  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.3.9-b'));
 
   const playManifestXml = fs.readFileSync(
     path.join(root, 'android/app/src/play/AndroidManifest.xml'),
@@ -1017,6 +1017,8 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(pvpStoreKt.includes('SCHEMA_VERSION = "pokescale_pvp_v1"'));
   assert.ok(pvpStoreKt.includes('MASTER_LEAGUE_IV_TOTAL_MIN = 42'));
   assert.ok(pvpStoreKt.includes('silphscope://ivlab?p='));
+  assert.ok(pvpStoreKt.includes('EXTRA_POKESCALE_PVP_JSON = "pokescale_pvp_json"'));
+  assert.ok(pvpStoreKt.includes('https://silphscopepvp.com/?view=ivlab#import='));
   assert.ok(pvpStoreKt.includes('com.silphscopepvp.app'));
   assert.ok(pvpStoreKt.includes('parseImportedPvpCsv'));
   assert.ok(driveSyncKt.includes('https://www.googleapis.com/auth/drive.file'));
@@ -3193,9 +3195,16 @@ test('LWW two-way merge handles soft delete tombstones, 30-day expiry, sent prun
 
   const webLinkSmall = buildSilphScopeWebExport([localRec]);
   assert.equal(webLinkSmall.fitsInUrl, true);
-  assert.ok(webLinkSmall.url.startsWith('https://silphscopepvp.com/?view=ivlab&import='));
+  assert.ok(webLinkSmall.url.startsWith('https://silphscopepvp.com/?view=ivlab#import='));
 
-  const hugeBatch = Array.from({ length: 25 }, (_, i) => ({
+  const mediumBatch = Array.from({ length: 25 }, (_, i) => ({
+    ...localRec,
+    id: `${localRec.id}_${i}`,
+  }));
+  const webLinkMedium = buildSilphScopeWebExport(mediumBatch);
+  assert.equal(webLinkMedium.fitsInUrl, true);
+
+  const hugeBatch = Array.from({ length: 100 }, (_, i) => ({
     ...localRec,
     id: `${localRec.id}_${i}`,
   }));

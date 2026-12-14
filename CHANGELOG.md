@@ -2,6 +2,15 @@
 
 All notable changes to **PokeScale** (`app.pokescale.scanner`) are documented in this file.
 
+## [1.3.9] - 2026-12-14
+
+### Added
+- **Large-Batch SilphScope Intent Extra (`PvpCandidateStore.kt`)**: Attaches `EXTRA_POKESCALE_PVP_JSON` (`"pokescale_pvp_json"`, up to `200 KB`) on `silphscope://ivlab` Intents so batches over 15 PvP scans launch SilphScope PvP in 1 tap instead of falling back to clipboard-only copy.
+- **Automatic SilphScope Web IV Lab Fallback (`PvpCandidateStore.kt`)**: When SilphScope PvP (`com.silphscopepvp.app`) is not installed (`ActivityNotFoundException`), automatically opens `https://silphscopepvp.com/?view=ivlab#import=<base64url>` (up to `24,000` chars) with JSON copied to clipboard as backup.
+
+### Changed
+- **URL Hash `#import=` Web Deep Links (`src/utils/pvpCandidates.ts`)**: Updates `buildSilphScopeWebExport()` to emit `#import=` URL hash fragments (`fitsInUrl < 24,000` chars), bypassing HTTP query-string/header length limits when exporting large candidate batches to SilphScope Web IV Lab.
+
 ## [1.3.8] - 2026-12-12
 
 ### Added

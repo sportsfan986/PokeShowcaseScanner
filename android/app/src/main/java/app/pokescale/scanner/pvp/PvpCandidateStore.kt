@@ -82,7 +82,10 @@ object PvpCandidateStore {
     const val MASTER_LEAGUE_IV_TOTAL_MIN = 42 // >= 42/45 (93.3% - 100%, >93%)
     const val TOMBSTONE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
     const val SILPHSCOPE_PACKAGE = "com.silphscopepvp.app"
+    const val EXTRA_POKESCALE_PVP_JSON = "pokescale_pvp_json"
     const val MAX_DEEPLINK_CANDIDATES = 15
+    const val MAX_INTENT_EXTRA_BYTES = 200_000
+    const val MAX_WEB_HASH_URL_CHARS = 24_000
 
     private const val PREFS_NAME = "pokescale_prefs"
     private const val PREFS_KEY = "pokescale_pvp_candidates_v1"
@@ -576,16 +579,21 @@ object PvpCandidateStore {
         }
 
         val fullJson = buildExportPayloadJson(active, includeDeletedTombstones = false, pretty = false)
+        val compactJson = buildCompactDeepLinkJson(active)
+        val encoded = Base64.encodeToString(
+            compactJson.toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
 
-        if (active.size <= MAX_DEEPLINK_CANDIDATES) {
-            val compactJson = buildCompactDeepLinkJson(active)
-            val encoded = Base64.encodeToString(
-                compactJson.toByteArray(Charsets.UTF_8),
-                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-            )
-            val deepLinkUri = Uri.parse("silphscope://ivlab?p=$encoded")
+        if (compactJson.toByteArray(Charsets.UTF_8).size <= MAX_INTENT_EXTRA_BYTES) {
+            val deepLinkUri = if (active.size <= MAX_DEEPLINK_CANDIDATES) {
+                Uri.parse("silphscope://ivlab?p=$encoded")
+            } else {
+                Uri.parse("silphscope://ivlab")
+            }
             val launchIntent = Intent(Intent.ACTION_VIEW, deepLinkUri).apply {
                 setPackage(SILPHSCOPE_PACKAGE)
+                putExtra(EXTRA_POKESCALE_PVP_JSON, compactJson)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             try {
@@ -598,13 +606,31 @@ object PvpCandidateStore {
                     message = "Sent ${active.size} candidates to SilphScope PvP."
                 )
             } catch (_: ActivityNotFoundException) {
-                // Fallback to clipboard JSON if SilphScope app is not installed
+                // Fallback to SilphScope Web IV Lab hash URL or clipboard JSON if SilphScope app is not installed
             } catch (_: Exception) {
                 // Fallback to clipboard JSON on any Intent launch restriction
             }
         }
 
         copyToClipboard(context, "PokeScale PvP JSON", fullJson)
+        val webHashUrl = "https://silphscopepvp.com/?view=ivlab#import=$encoded"
+        if (webHashUrl.length <= MAX_WEB_HASH_URL_CHARS) {
+            try {
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webHashUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(webIntent)
+                markSentToSilphScope(context, active.map { it.id }.toSet())
+                return SilphScopeSendResult(
+                    launchedApp = false,
+                    copiedToClipboard = true,
+                    sentCount = active.size,
+                    message = "Opened SilphScope Web IV Lab with ${active.size} candidates (JSON copied as backup)."
+                )
+            } catch (_: Exception) {
+                // Fall back to clipboard-only notification below
+            }
+        }
         markSentToSilphScope(context, active.map { it.id }.toSet())
         val toastMsg = "Copied ${active.size} candidates — open SilphScope IV Lab → Paste PokeScale JSON"
         Toast.makeText(context, toastMsg, Toast.LENGTH_LONG).show()
