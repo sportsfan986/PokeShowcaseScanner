@@ -1,6 +1,7 @@
 import { findSpeciesByName } from '../data/pokemonSpecies';
 import type {
   LocalScanResult,
+  PokemonGender,
   PokemonSpecies,
   ScanInput,
   ScoreBreakdown,
@@ -26,8 +27,18 @@ export interface ScanStepCapture {
   isShadow?: boolean;
   isPurified?: boolean;
   isLucky?: boolean;
+  gender?: PokemonGender;
   detectedMoves?: string[];
   previewUrl?: string;
+}
+
+function mergeGender(
+  primary?: PokemonGender,
+  secondary?: PokemonGender
+): PokemonGender {
+  if (primary && primary !== 'unknown') return primary;
+  if (secondary && secondary !== 'unknown') return secondary;
+  return 'unknown';
 }
 
 export interface LinkedScanState {
@@ -170,6 +181,7 @@ export function applyScannedFrameToLinker(
     isShadow: Boolean(scanned.isShadow) && !scanned.isPurified,
     isPurified: Boolean(scanned.isPurified),
     isLucky: Boolean(scanned.isLucky),
+    gender: scanned.gender ?? 'unknown',
     detectedMoves: scanned.moveDetection?.detectedMoveNames ?? [],
     previewUrl: options?.previewUrl,
   };
@@ -269,6 +281,7 @@ export function applyScannedFrameToLinker(
       isShadow: Boolean(capture.isShadow) && !capture.isPurified,
       isPurified: Boolean(capture.isPurified),
       isLucky: Boolean(capture.isLucky),
+      gender: capture.gender ?? 'unknown',
       detectedMoves: nextMoves,
     };
 
@@ -333,6 +346,7 @@ export function applyScannedFrameToLinker(
           : currentInput.sizeClass === 'Normal' && capture.sizeClass !== 'Normal'
           ? capture.sizeClass
           : currentInput.sizeClass;
+      const mergedGender = mergeGender(existingSummary.gender, capture.gender);
       const mergedSummaryStep: ScanStepCapture = {
         ...existingSummary,
         cp: existingSummary.cp ?? capture.cp,
@@ -346,6 +360,7 @@ export function applyScannedFrameToLinker(
         isShadow: mergedShadow,
         isPurified: mergedPurified,
         isLucky: mergedLucky,
+        gender: mergedGender,
         detectedMoves: mergedMoves,
       };
       const nextInput: ScanInput = {
@@ -358,6 +373,7 @@ export function applyScannedFrameToLinker(
         isShadow: mergedShadow,
         isPurified: mergedPurified,
         isLucky: mergedLucky,
+        gender: mergeGender(currentInput.gender, capture.gender),
         detectedMoves: mergedMoves,
       };
       return {
@@ -460,6 +476,7 @@ export function applyScannedFrameToLinker(
           !Boolean(capture.isPurified || waitingAppraisal.isPurified) &&
           Boolean(capture.isShadow || waitingAppraisal.isShadow),
         isLucky: Boolean(capture.isLucky || waitingAppraisal.isLucky),
+        gender: mergeGender(capture.gender, waitingAppraisal.gender),
         detectedMoves: linkedMoves,
       };
       const appraisalFirstLinkVia = priorAppraisalWeightMatches
@@ -510,6 +527,7 @@ export function applyScannedFrameToLinker(
       isShadow: Boolean(capture.isShadow) && !capture.isPurified,
       isPurified: Boolean(capture.isPurified),
       isLucky: Boolean(capture.isLucky),
+      gender: capture.gender ?? 'unknown',
       detectedMoves: step1Moves,
     };
 
@@ -628,6 +646,7 @@ export function applyScannedFrameToLinker(
           !Boolean(waitingSummary.isPurified || capture.isPurified) &&
           Boolean(waitingSummary.isShadow || capture.isShadow),
         isLucky: Boolean(waitingSummary.isLucky || capture.isLucky),
+        gender: mergeGender(waitingSummary.gender, capture.gender),
         detectedMoves: linkedMoves,
       };
 
@@ -639,7 +658,12 @@ export function applyScannedFrameToLinker(
 
       return {
         nextLinkState: {
-          summaryStep: { ...waitingSummary, speciesName: finalSpeciesName, sizeClass: finalSizeClass },
+          summaryStep: {
+            ...waitingSummary,
+            speciesName: finalSpeciesName,
+            sizeClass: finalSizeClass,
+            gender: mergeGender(waitingSummary.gender, capture.gender),
+          },
           appraisalStep: capture,
           isLinked: true,
           linkedHeightM: waitingSummary.height,
@@ -691,6 +715,7 @@ export function applyScannedFrameToLinker(
       isShadow: Boolean(capture.isShadow) && !capture.isPurified,
       isPurified: Boolean(capture.isPurified),
       isLucky: Boolean(capture.isLucky),
+      gender: capture.gender ?? 'unknown',
       detectedMoves: step2Moves,
     };
 
@@ -736,6 +761,7 @@ export function applyScannedFrameToLinker(
         isShadow: Boolean(capture.isShadow) && !capture.isPurified,
         isPurified: Boolean(capture.isPurified),
         isLucky: Boolean(capture.isLucky),
+        gender: capture.gender ?? 'unknown',
         detectedMoves: capture.detectedMoves ?? [],
       },
       completedFullPokemon: false,
@@ -816,6 +842,9 @@ export function applyScannedFrameToLinker(
       isShadow: mergedShadow,
       isPurified: mergedPurified,
       isLucky: mergedLucky,
+      gender: canMergeScrolledFlags
+        ? mergeGender(currentInput.gender, capture.gender)
+        : currentInput.gender ?? 'unknown',
       dualMoved: mergedDualMoved,
       confirmedSingleMoved: mergedConfirmedSingle,
       legacyMove: mergedLegacyMove,

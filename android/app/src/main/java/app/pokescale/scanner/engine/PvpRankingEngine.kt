@@ -538,13 +538,89 @@ object PvpRankingEngine {
     private fun statTotal(sp: PokemonSpeciesEntry): Int =
         sp.baseAttack + sp.baseDefense + sp.baseStamina
 
-    fun getReachableEvolutionStages(
+    fun formatPvpStageLabel(speciesName: String): String {
+        val trimmed = speciesName.trim()
+        if (trimmed.isEmpty()) return ""
+        if (Regex("\\(male\\)", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)) {
+            return Regex("\\s*\\(male\\)\\s*", RegexOption.IGNORE_CASE).replace(trimmed, " ♂").trim()
+        }
+        if (Regex("\\(female\\)", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)) {
+            return Regex("\\s*\\(female\\)\\s*", RegexOption.IGNORE_CASE).replace(trimmed, " ♀").trim()
+        }
+        return trimmed
+    }
+
+    private fun isBurmyCloakCompatible(source: PokemonSpeciesEntry, cand: PokemonSpeciesEntry): Boolean {
+        if (source.dexNumber == 412 && cand.dexNumber == 413) {
+            return source.form.trim().uppercase(Locale.US) == cand.form.trim().uppercase(Locale.US)
+        }
+        return true
+    }
+
+    fun isGenderSensitivePvpSpecies(
         species: PokemonSpeciesEntry,
         catalog: List<PokemonSpeciesEntry>
+    ): Boolean {
+        if (species.dexNumber == 415 || species.dexNumber == 757) return true
+        if (catalog.any { it.dexNumber == species.dexNumber && ShowcaseEngine.requiredGenderForSpecies(it) != PokemonGender.UNKNOWN }) {
+            return true
+        }
+        val stages = getReachableEvolutionStages(species, catalog, PokemonGender.UNKNOWN)
+        return stages.any { ShowcaseEngine.requiredGenderForSpecies(it) != PokemonGender.UNKNOWN }
+    }
+
+    fun getReachableEvolutionStages(
+        species: PokemonSpeciesEntry,
+        catalog: List<PokemonSpeciesEntry>,
+        gender: PokemonGender = PokemonGender.UNKNOWN
     ): List<PokemonSpeciesEntry> {
-        if (species.evolveCandyCost == null && !species.freeTradeEvolve) {
+        if (gender == PokemonGender.MALE && (species.dexNumber == 415 || species.dexNumber == 757)) {
             return listOf(species)
         }
+        if (species.evolveCandyCost == null && !species.freeTradeEvolve && species.evolvesTo.isEmpty()) {
+            return listOf(species)
+        }
+
+        val regionalForms = setOf("ALOLA", "GALARIAN", "HISUIAN", "PALDEA")
+
+        if (species.evolvesTo.isNotEmpty()) {
+            val visited = LinkedHashMap<String, PokemonSpeciesEntry>()
+            val queue = ArrayDeque<PokemonSpeciesEntry>()
+            val rootKey = "${species.dexNumber}:${species.name.lowercase(Locale.US)}"
+            visited[rootKey] = species
+            queue.addLast(species)
+
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                val curForm = cur.form.uppercase(Locale.US)
+                val curIsRegional = curForm in regionalForms
+                for (targetKey in cur.evolvesTo) {
+                    val lower = targetKey.lowercase(Locale.US)
+                    val directMatches = catalog.filter {
+                        it.name.lowercase(Locale.US) == lower || it.baseSpeciesName.lowercase(Locale.US) == lower
+                    }
+                    val compatibleMatches = directMatches.filter { cand ->
+                        if (!ShowcaseEngine.isGenderCompatible(cand, gender)) return@filter false
+                        if (!isBurmyCloakCompatible(cur, cand)) return@filter false
+                        val candForm = cand.form.uppercase(Locale.US)
+                        if (curIsRegional) {
+                            candForm == curForm || (candForm.isEmpty() && cand.dexNumber > cur.dexNumber && cand.dexNumber >= 862)
+                        } else {
+                            candForm !in regionalForms
+                        }
+                    }
+                    for (match in compatibleMatches) {
+                        val mKey = "${match.dexNumber}:${match.name.lowercase(Locale.US)}"
+                        if (!visited.containsKey(mKey)) {
+                            visited[mKey] = match
+                            queue.addLast(match)
+                        }
+                    }
+                }
+            }
+            return visited.values.sortedByDescending { statTotal(it) }
+        }
+
         if (species.familyId.isBlank()) return listOf(species)
 
         val family = catalog.filter {
@@ -552,7 +628,6 @@ object PvpRankingEngine {
         }
         if (family.size <= 1) return listOf(species)
 
-        val regionalForms = setOf("ALOLA", "GALARIAN", "HISUIAN", "PALDEA")
         val curForm = species.form.uppercase(Locale.US)
         val isRegional = curForm in regionalForms
         val curCost = species.evolveCandyCost
@@ -572,6 +647,8 @@ object PvpRankingEngine {
         reachable.add(species)
         for (cand in formCompatible) {
             if (cand.dexNumber == species.dexNumber) continue
+            if (!ShowcaseEngine.isGenderCompatible(cand, gender)) continue
+            if (!isBurmyCloakCompatible(species, cand)) continue
             val candCost = cand.evolveCandyCost
             val candStats = statTotal(cand)
 
@@ -597,7 +674,8 @@ object PvpRankingEngine {
         ivDefense: Int,
         ivHp: Int,
         catalog: List<PokemonSpeciesEntry>,
-        observedCp: Int?
+        observedCp: Int?,
+        gender: PokemonGender = PokemonGender.UNKNOWN
     ): PvpEvaluation {
         val inferredLevel = inferPokemonLevelFromCp(species, ivAttack, ivDefense, ivHp, observedCp)
         val cpmNow = inferredLevel?.let { lvl ->
@@ -605,7 +683,7 @@ object PvpRankingEngine {
             cpMultipliers[idx]
         }
         val maxCpm = cpMultipliers.last()
-        val reachable = getReachableEvolutionStages(species, catalog)
+        val reachable = getReachableEvolutionStages(species, catalog, gender)
 
         val stageResults = ArrayList<PvpEvolutionStageResult>()
         for (stageSp in reachable) {
@@ -681,7 +759,8 @@ object PvpRankingEngine {
         shadowIvDefense: Int,
         shadowIvHp: Int,
         catalog: List<PokemonSpeciesEntry>,
-        observedShadowCp: Int?
+        observedShadowCp: Int?,
+        gender: PokemonGender = PokemonGender.UNKNOWN
     ): PurifiedPvpEvaluation {
         val (pAtk, pDef, pHp) = computePurifiedIvs(shadowIvAttack, shadowIvDefense, shadowIvHp)
         val shadowLevel = inferPokemonLevelFromCp(species, shadowIvAttack, shadowIvDefense, shadowIvHp, observedShadowCp)
@@ -694,7 +773,7 @@ object PvpRankingEngine {
             null
         }
         val maxCpm = cpMultipliers.last()
-        val reachable = getReachableEvolutionStages(species, catalog)
+        val reachable = getReachableEvolutionStages(species, catalog, gender)
         val stageResults = ArrayList<PvpEvolutionStageResult>()
         for (stageSp in reachable) {
             if (stageSp.baseAttack <= 0 || stageSp.baseDefense <= 0 || stageSp.baseStamina <= 0) continue
@@ -743,9 +822,10 @@ object PvpRankingEngine {
 
     fun resolveFinalEvolutionStage(
         species: PokemonSpeciesEntry,
-        catalog: List<PokemonSpeciesEntry>
+        catalog: List<PokemonSpeciesEntry>,
+        gender: PokemonGender = PokemonGender.UNKNOWN
     ): PokemonSpeciesEntry {
-        val reachable = getReachableEvolutionStages(species, catalog)
+        val reachable = getReachableEvolutionStages(species, catalog, gender)
         return reachable.firstOrNull() ?: species
     }
 
@@ -754,9 +834,10 @@ object PvpRankingEngine {
         ivAttack: Int,
         ivDefense: Int,
         ivHp: Int,
-        catalog: List<PokemonSpeciesEntry>
+        catalog: List<PokemonSpeciesEntry>,
+        gender: PokemonGender = PokemonGender.UNKNOWN
     ): Pair<PokemonSpeciesEntry, PvpLeagueRank>? {
-        val targetStage = resolveFinalEvolutionStage(species, catalog)
+        val targetStage = resolveFinalEvolutionStage(species, catalog, gender)
         val rankEntry = calculatePvpLeagueRank(targetStage, ivAttack, ivDefense, ivHp, "M") ?: return null
         return targetStage to rankEntry
     }

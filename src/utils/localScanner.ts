@@ -1,9 +1,18 @@
 import { editDistance, findSpeciesByName } from '../data/pokemonSpecies';
-import type { LocalScanResult, PokemonSpecies, SizeClass } from '../types/showcase';
-import { CP_MULTIPLIERS, calculatePokemonCp, detectMovesFromOcrText } from './pvpRanking';
+import type { LocalScanResult, PokemonGender, PokemonSpecies, SizeClass } from '../types/showcase';
+import {
+  CP_MULTIPLIERS,
+  FEMALE_ONLY_DEX_NUMBERS,
+  MALE_ONLY_DEX_NUMBERS,
+  calculatePokemonCp,
+  detectMovesFromOcrText,
+  isSpeciesGenderCompatible,
+  requiredGenderForSpecies,
+} from './pvpRanking';
 import { inferSizeClassFromRatio } from './showcase';
 
-export type PokemonGender = 'male' | 'female' | 'unknown';
+export type { PokemonGender };
+export { requiredGenderForSpecies, isSpeciesGenderCompatible };
 
 export interface AppraisalBarScanResult {
   detected: boolean;
@@ -447,46 +456,6 @@ export function analyzeGenderIconFromImageData(
     return 'male';
   }
   return 'unknown';
-}
-
-const MALE_ONLY_DEX_NUMBERS = new Set<number>([
-  32, 33, 34, // Nidoran♂, Nidorino, Nidoking
-  106, 107, 128, 236, 237, 313, 381,
-  414, // Mothim (Burmy candy branch)
-  475, // Gallade (Ralts candy branch)
-  538, 539, 627, 628, 641, 642, 645,
-  859, 860, 861,
-  1014, 1015, 1016,
-]);
-
-const FEMALE_ONLY_DEX_NUMBERS = new Set<number>([
-  29, 30, 31, // Nidoran♀, Nidorina, Nidoqueen
-  113, 115, 124, 238, 241, 242, 314, 380,
-  413, // Wormadam (Burmy candy branch)
-  416, // Vespiquen (Combee candy branch — Male Combee cannot evolve!)
-  440,
-  478, // Froslass (Snorunt candy branch)
-  488, 548, 549, 629, 630, 669, 670, 671,
-  758, // Salazzle (Salandit candy branch — Male Salandit cannot evolve!)
-  761, 762, 763, 856, 857, 858, 868, 869, 905, 957, 958, 959, 1017,
-]);
-
-export function requiredGenderForSpecies(sp: PokemonSpecies): PokemonGender {
-  if (MALE_ONLY_DEX_NUMBERS.has(sp.dexNumber)) return 'male';
-  if (FEMALE_ONLY_DEX_NUMBERS.has(sp.dexNumber)) return 'female';
-  const lower = sp.name.toLowerCase();
-  if (lower.includes('♂') || lower.includes(' male') || lower.includes('(male)')) return 'male';
-  if (lower.includes('♀') || lower.includes(' female') || lower.includes('(female)')) return 'female';
-  return 'unknown';
-}
-
-export function isSpeciesGenderCompatible(
-  sp: PokemonSpecies,
-  observedGender: PokemonGender
-): boolean {
-  if (observedGender === 'unknown') return true;
-  const req = requiredGenderForSpecies(sp);
-  return req === 'unknown' || req === observedGender;
 }
 
 function inferGenderFromOcrText(text: string): PokemonGender {
@@ -1657,7 +1626,8 @@ export function parsePokemonScreenshotText(
       evoSignal.evolveCandyCost !== null ||
       evoSignal.hasEvolveButton ||
       evoSignal.confirmedNoEvolveButton ||
-      explicitSize !== null;
+      explicitSize !== null ||
+      effectiveGender !== 'unknown';
     if (siblings.length > 1 && !hasExplicitParenFormInText && hasAnyFormSignal) {
       matchedSpecies =
         rankBestCandidateInCandyFamily(
@@ -1669,7 +1639,8 @@ export function parsePokemonScreenshotText(
           explicitSize,
           [],
           inferredMoveTypes,
-          upperCardSlice
+          upperCardSlice,
+          effectiveGender
         ) ?? matchedSpecies;
     }
   }
@@ -1820,6 +1791,7 @@ export function parsePokemonScreenshotText(
     isShadow,
     isPurified,
     isLucky,
+    gender: effectiveGender,
     moveDetection,
     confidence,
     rawOcrText: rawText.trim(),

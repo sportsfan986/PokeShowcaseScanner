@@ -1,5 +1,6 @@
 import type {
   MoveDetectionResult,
+  PokemonGender,
   PokemonSpecies,
   PvpEvaluation,
   PvpEvolutionStageResult,
@@ -7,6 +8,65 @@ import type {
   PvpLeagueRank,
 } from '../types/showcase';
 import { codePointLength, sliceCodePoints } from './showcase';
+
+export const MALE_ONLY_DEX_NUMBERS = new Set<number>([
+  32, 33, 34, // Nidoran♂, Nidorino, Nidoking
+  106, 107, 128, 236, 237, 313, 381,
+  414, // Mothim (Burmy candy branch)
+  475, // Gallade (Ralts candy branch)
+  538, 539, 627, 628, 641, 642, 645,
+  859, 860, 861,
+  1014, 1015, 1016,
+]);
+
+export const FEMALE_ONLY_DEX_NUMBERS = new Set<number>([
+  29, 30, 31, // Nidoran♀, Nidorina, Nidoqueen
+  113, 115, 124, 238, 241, 242, 314, 380,
+  413, // Wormadam (Burmy candy branch)
+  416, // Vespiquen (Combee candy branch — Male Combee cannot evolve!)
+  440,
+  478, // Froslass (Snorunt candy branch)
+  488, 548, 549, 629, 630, 669, 670, 671,
+  758, // Salazzle (Salandit candy branch — Male Salandit cannot evolve!)
+  761, 762, 763, 856, 857, 858, 868, 869, 905, 957, 958, 959, 1017,
+]);
+
+export function requiredGenderForSpecies(sp: PokemonSpecies): PokemonGender {
+  if (MALE_ONLY_DEX_NUMBERS.has(sp.dexNumber)) return 'male';
+  if (FEMALE_ONLY_DEX_NUMBERS.has(sp.dexNumber)) return 'female';
+  const formUpper = (sp.form ?? '').trim().toUpperCase();
+  if (formUpper === 'MALE') return 'male';
+  if (formUpper === 'FEMALE') return 'female';
+  const lower = sp.name.toLowerCase();
+  if (lower.includes('♂') || lower.includes(' male') || lower.includes('(male)')) return 'male';
+  if (lower.includes('♀') || lower.includes(' female') || lower.includes('(female)')) return 'female';
+  return 'unknown';
+}
+
+export function isSpeciesGenderCompatible(
+  sp: PokemonSpecies,
+  observedGender: PokemonGender
+): boolean {
+  if (observedGender === 'unknown') return true;
+  const req = requiredGenderForSpecies(sp);
+  return req === 'unknown' || req === observedGender;
+}
+
+/**
+ * Formats a compact UI label for PvP evolution stages, rendering Male/Female forms
+ * with crisp gender glyphs (e.g. "Oinkologne (Female)" -> "Oinkologne ♀").
+ */
+export function formatPvpStageLabel(speciesName: string): string {
+  const trimmed = speciesName.trim();
+  if (!trimmed) return '';
+  if (/\((?:male)\)/i.test(trimmed)) {
+    return trimmed.replace(/\s*\(male\)\s*/i, ' ♂').trim();
+  }
+  if (/\((?:female)\)/i.test(trimmed)) {
+    return trimmed.replace(/\s*\(female\)\s*/i, ' ♀').trim();
+  }
+  return trimmed;
+}
 
 /**
  * Official Pokémon GO CP Multipliers (CPM) for Levels 1.0 to 50.0 in 0.5-level increments.
@@ -542,18 +602,35 @@ function statTotal(sp: PokemonSpecies): number {
   return (sp.baseAttack ?? 0) + (sp.baseDefense ?? 0) + (sp.baseStamina ?? 0);
 }
 
+function isBurmyCloakCompatible(source: PokemonSpecies, cand: PokemonSpecies): boolean {
+  if (source.dexNumber === 412 && cand.dexNumber === 413) {
+    return (source.form ?? '').toUpperCase() === (cand.form ?? '').toUpperCase();
+  }
+  return true;
+}
+
 /**
  * Returns the scanned species plus all forward permanent evolutionary stages it can reach.
- * Respects regional form lineages (e.g. Alolan Vulpix -> Alolan Ninetales) and never evolves backwards.
+ * Respects regional form lineages (e.g. Alolan Vulpix -> Alolan Ninetales), Burmy cloaks,
+ * and gender-branched/dimorphic evolutions (e.g. Lechonk -> Oinkologne ♂/♀, Ralts/Kirlia -> Gallade/Gardevoir,
+ * Snorunt -> Froslass/Glalie, Male Combee/Salandit cannot evolve) and never evolves backwards.
  */
 export function getReachableEvolutionStages(
   species: PokemonSpecies,
-  catalog: PokemonSpecies[]
+  catalog: PokemonSpecies[],
+  gender: PokemonGender = 'unknown'
 ): PokemonSpecies[] {
+  // Male Combee (#415) and Male Salandit (#757) cannot evolve in Pokémon GO
+  if (gender === 'male' && (species.dexNumber === 415 || species.dexNumber === 757)) {
+    return [species];
+  }
+
   // Final/non-evolving Pokémon only evaluates itself
   if (species.evolveCandyCost == null && !species.freeTradeEvolve && !species.evolvesTo?.length) {
     return [species];
   }
+
+  const regionalVariants = new Set(['ALOLA', 'GALARIAN', 'HISUIAN', 'PALDEA']);
 
   // 1. If Game Master explicit `evolvesTo` graph is populated, walk forward via BFS
   if (species.evolvesTo && species.evolvesTo.length > 0) {
@@ -563,20 +640,32 @@ export function getReachableEvolutionStages(
 
     while (queue.length > 0) {
       const cur = queue.shift()!;
+      const curForm = (cur.form ?? '').toUpperCase();
+      const curIsRegional = regionalVariants.has(curForm);
       for (const targetKey of cur.evolvesTo ?? []) {
         const lower = targetKey.toLowerCase();
-        const match =
-          catalog.find((s) => s.id.toLowerCase() === lower) ??
-          catalog.find((s) => s.name.toLowerCase() === lower) ??
-          catalog.find(
-            (s) =>
-              s.pokemonId?.toLowerCase() === lower &&
-              (cur.form ? s.form === cur.form : !s.form)
-          ) ??
-          catalog.find((s) => s.pokemonId?.toLowerCase() === lower && !s.form);
-        if (match && !visited.has(match.id)) {
-          visited.set(match.id, match);
-          queue.push(match);
+        const directMatches = catalog.filter(
+          (s) => s.id.toLowerCase() === lower || s.name.toLowerCase() === lower
+        );
+        const byPokemonId =
+          directMatches.length > 0
+            ? directMatches
+            : catalog.filter((s) => s.pokemonId?.toLowerCase() === lower);
+        const compatibleMatches = byPokemonId.filter((s) => {
+          if (!isSpeciesGenderCompatible(s, gender)) return false;
+          if (!isBurmyCloakCompatible(cur, s)) return false;
+          const sForm = (s.form ?? '').toUpperCase();
+          if (curIsRegional) {
+            return sForm === curForm || (!sForm && s.dexNumber > cur.dexNumber && s.dexNumber >= 862);
+          }
+          if (regionalVariants.has(sForm)) return false;
+          return true;
+        });
+        for (const match of compatibleMatches) {
+          if (!visited.has(match.id)) {
+            visited.set(match.id, match);
+            queue.push(match);
+          }
         }
       }
     }
@@ -584,7 +673,7 @@ export function getReachableEvolutionStages(
     return [...visited.values()].sort((a, b) => statTotal(b) - statTotal(a));
   }
 
-  // 2. Fallback using familyId + evolveCandyCost stage progression + regional form alignment
+  // 2. Fallback using familyId + evolveCandyCost stage progression + regional form & gender alignment
   if (!species.familyId) return [species];
 
   const family = catalog.filter(
@@ -596,7 +685,6 @@ export function getReachableEvolutionStages(
   const currentCost = species.evolveCandyCost ?? null;
   const currentStatSum = statTotal(species);
 
-  const regionalVariants = new Set(['ALOLA', 'GALARIAN', 'HISUIAN', 'PALDEA']);
   const isRegional = regionalVariants.has(currentForm);
 
   // Filter family to compatible forms
@@ -620,6 +708,8 @@ export function getReachableEvolutionStages(
     if (cand.id === species.id) continue;
     // Skip alternate forms of the same Dex number (e.g. Pumpkaboo Small vs Super)
     if (cand.dexNumber === species.dexNumber) continue;
+    if (!isSpeciesGenderCompatible(cand, gender)) continue;
+    if (!isBurmyCloakCompatible(species, cand)) continue;
 
     const candCost = cand.evolveCandyCost ?? null;
     const candStatSum = statTotal(cand);
@@ -655,6 +745,26 @@ export function getReachableEvolutionStages(
 }
 
 /**
+ * Returns true if a species has gender-branched evolutions or gender-distinct stat forms
+ * (e.g. Lechonk/Oinkologne, Ralts/Kirlia, Snorunt, Burmy, Combee, Salandit, Indeedee, Basculin White-Striped/Basculegion).
+ */
+export function isGenderSensitivePvpSpecies(
+  species: PokemonSpecies,
+  catalog: PokemonSpecies[]
+): boolean {
+  if (species.dexNumber === 415 || species.dexNumber === 757) return true;
+  if (
+    catalog.some(
+      (s) => s.dexNumber === species.dexNumber && requiredGenderForSpecies(s) !== 'unknown'
+    )
+  ) {
+    return true;
+  }
+  const stages = getReachableEvolutionStages(species, catalog, 'unknown');
+  return stages.some((s) => requiredGenderForSpecies(s) !== 'unknown');
+}
+
+/**
  * Evaluates Great League (1500 CP) and Ultra League (2500 CP) ranks & stats
  * for each reachable evolutionary stage that can stay at or below the CP cap.
  */
@@ -664,7 +774,8 @@ export function evaluatePvpStages(
   ivDefense: number,
   ivHp: number,
   catalog: PokemonSpecies[],
-  observedCp?: number | null
+  observedCp?: number | null,
+  gender: PokemonGender = 'unknown'
 ): PvpEvaluation {
   const inferredLevel = inferPokemonLevelFromCp(species, ivAttack, ivDefense, ivHp, observedCp);
   const cpmNow =
@@ -672,7 +783,7 @@ export function evaluatePvpStages(
       ? CP_MULTIPLIERS[Math.max(0, Math.min(CP_MULTIPLIERS.length - 1, Math.round((inferredLevel - 1) * 2)))]
       : null;
 
-  const reachableSpecies = getReachableEvolutionStages(species, catalog);
+  const reachableSpecies = getReachableEvolutionStages(species, catalog, gender);
   const maxCpm = CP_MULTIPLIERS[CP_MULTIPLIERS.length - 1];
 
   const stages: PvpEvolutionStageResult[] = [];
@@ -784,7 +895,8 @@ export function evaluatePurifiedPvpStages(
   shadowIvDefense: number,
   shadowIvHp: number,
   catalog: PokemonSpecies[],
-  observedShadowCp?: number | null
+  observedShadowCp?: number | null,
+  gender: PokemonGender = 'unknown'
 ): PurifiedPvpEvaluation {
   const purifiedIvs = computePurifiedIvs(shadowIvAttack, shadowIvDefense, shadowIvHp);
   const shadowLevel = inferPokemonLevelFromCp(
@@ -813,7 +925,7 @@ export function evaluatePurifiedPvpStages(
         )
       : null;
 
-  const reachableSpecies = getReachableEvolutionStages(species, catalog);
+  const reachableSpecies = getReachableEvolutionStages(species, catalog, gender);
   const maxCpm = CP_MULTIPLIERS[CP_MULTIPLIERS.length - 1];
   const stages: PvpEvolutionStageResult[] = [];
 
@@ -909,9 +1021,10 @@ export function evaluatePurifiedPvpStages(
  */
 export function resolveFinalEvolutionStage(
   species: PokemonSpecies,
-  catalog: PokemonSpecies[]
+  catalog: PokemonSpecies[],
+  gender: PokemonGender = 'unknown'
 ): PokemonSpecies {
-  const reachable = getReachableEvolutionStages(species, catalog);
+  const reachable = getReachableEvolutionStages(species, catalog, gender);
   return reachable[0] ?? species;
 }
 
@@ -923,9 +1036,10 @@ export function calculateMasterLeagueCandidate(
   ivAttack: number,
   ivDefense: number,
   ivHp: number,
-  catalog: PokemonSpecies[]
+  catalog: PokemonSpecies[],
+  gender: PokemonGender = 'unknown'
 ): { targetSpecies: PokemonSpecies; rankEntry: PvpLeagueRank } | null {
-  const targetSpecies = resolveFinalEvolutionStage(species, catalog);
+  const targetSpecies = resolveFinalEvolutionStage(species, catalog, gender);
   const rankEntry = calculatePvpLeagueRank(targetSpecies, ivAttack, ivDefense, ivHp, 'M');
   if (!rankEntry) return null;
   return { targetSpecies, rankEntry };

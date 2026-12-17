@@ -50,6 +50,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.pokescale.scanner.engine.ActivePokemonScan
 import app.pokescale.scanner.engine.NamingPreferences
+import app.pokescale.scanner.engine.PokemonGender
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
@@ -105,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etPvpShadowPrefix: EditText
     private lateinit var etPvpPurifiedPrefix: EditText
     private lateinit var switchPvpDefaultXxlCombo: SwitchCompat
+    private lateinit var switchPvpDefaultXxsCombo: SwitchCompat
     private val pvpRankPadChipViews = LinkedHashMap<Int, TextView>()
     private val pvpStatusPresetChipViews = LinkedHashMap<String, TextView>()
     private var suppressSwitchCallback: Boolean = false
@@ -131,6 +133,7 @@ class MainActivity : AppCompatActivity() {
     private var manualShadowFlag: Boolean = false
     private var manualPurifiedFlag: Boolean = false
     private var manualLuckyFlag: Boolean = false
+    private var manualGenderOverride: PokemonGender = PokemonGender.UNKNOWN
     private var suppressManualWatchers: Boolean = false
     private var manualInitialized: Boolean = false
     private lateinit var tvManualNickname: TextView
@@ -144,6 +147,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var acManualSpeciesView: AutoCompleteTextView
     private lateinit var manualFormOverrideContainer: HorizontalScrollView
     private lateinit var manualFormOverrideRow: LinearLayout
+    private lateinit var manualGenderRow: LinearLayout
+    private val manualGenderChipViews = LinkedHashMap<PokemonGender, TextView>()
     private lateinit var etManualHeight: EditText
     private lateinit var etManualWeight: EditText
     private lateinit var etManualIvAtk: EditText
@@ -1250,6 +1255,10 @@ class MainActivity : AppCompatActivity() {
         val xxlComboRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
         val xxlComboLabel = TextView(this).apply {
             text = "Default XXL + PvP Combo (X####G###Name2+) on XXL scans"
@@ -1273,6 +1282,32 @@ class MainActivity : AppCompatActivity() {
         xxlComboRow.addView(xxlComboLabel)
         xxlComboRow.addView(switchPvpDefaultXxlCombo)
 
+        val xxsComboRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val xxsComboLabel = TextView(this).apply {
+            text = "Default XXS + PvP Combo (x###G###Name2+) on XXS scans"
+            setTextColor(Color.parseColor("#334155"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+        }
+        switchPvpDefaultXxsCombo = SwitchCompat(this).apply {
+            isChecked = initialPrefs.pvpDefaultXxsCombo
+            setOnCheckedChangeListener { _, isChecked ->
+                if (!suppressSwitchCallback) {
+                    val cur = ShowcaseEngine.loadNamingPreferences(this@MainActivity)
+                    saveNamingPreferences(cur.copy(pvpDefaultXxsCombo = isChecked))
+                    PokeScaleOverlayService.refreshOverlayPrefsOnMainThread()
+                    refreshNamingPreview()
+                }
+            }
+        }
+        xxsComboRow.addView(xxsComboLabel)
+        xxsComboRow.addView(switchPvpDefaultXxsCombo)
+
         card.addView(title)
         card.addView(subtitle)
         card.addView(tvPvpNamingPreview)
@@ -1283,6 +1318,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(padLabel)
         card.addView(padRow)
         card.addView(xxlComboRow)
+        card.addView(xxsComboRow)
         return card
     }
 
@@ -1747,6 +1783,9 @@ class MainActivity : AppCompatActivity() {
         if (::switchPvpDefaultXxlCombo.isInitialized) {
             switchPvpDefaultXxlCombo.isChecked = prefs.pvpDefaultXxlCombo
         }
+        if (::switchPvpDefaultXxsCombo.isInitialized) {
+            switchPvpDefaultXxsCombo.isChecked = prefs.pvpDefaultXxsCombo
+        }
         suppressSwitchCallback = false
 
         if (::ivFormatOptionsContainer.isInitialized) {
@@ -1942,8 +1981,24 @@ class MainActivity : AppCompatActivity() {
                 legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
                 rankDigits = prefs.pvpRankDigits
             )
+            val xxsComboSample = PvpRankingEngine.formatPvpNickname(
+                speciesName = "Bulbasaur",
+                league = "G",
+                rank = 10,
+                dualMoved = true,
+                legacyMove = true,
+                xxlScore = 240,
+                xxlSymbol = prefs.xxsSymbol.ifEmpty { "x" },
+                scoreDigits = prefs.xxsScoreDigits,
+                maxLength = prefs.maxLength,
+                greatPrefix = prefs.pvpGreatPrefix,
+                ultraPrefix = prefs.pvpUltraPrefix,
+                dualMoveSymbol = prefs.pvpDualMoveSymbol,
+                legacyMoveSymbol = prefs.pvpLegacyMoveSymbol,
+                rankDigits = prefs.pvpRankDigits
+            )
             tvPvpNamingPreview.text =
-                "Great (2+):  $glSample\nShadow/Pur:  $glShadowSample · $glPurifiedSample\nUltra (1m):  $ulSample\nXXL + PvP:   $xxlComboSample"
+                "Great (2+):  $glSample\nShadow/Pur:  $glShadowSample · $glPurifiedSample\nUltra (1m):  $ulSample\nXXL + PvP:   $xxlComboSample\nXXS + PvP:   $xxsComboSample"
 
             suppressPvpNamingWatchers = true
             if (::etPvpShadowPrefix.isInitialized && etPvpShadowPrefix.text.toString() != prefs.pvpShadowPrefix) {
@@ -2502,6 +2557,62 @@ class MainActivity : AppCompatActivity() {
         formCard.addView(flagsStripLabel)
         formCard.addView(manualFlagsRow)
 
+        manualGenderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val genderLbl = TextView(this).apply {
+            text = "Gender:"
+            setTextColor(Color.parseColor("#475569"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, dp(8), 0)
+        }
+        manualGenderRow.addView(genderLbl)
+        manualGenderChipViews.clear()
+        val genderOpts = listOf(
+            PokemonGender.UNKNOWN to "All",
+            PokemonGender.MALE to "♂ Male",
+            PokemonGender.FEMALE to "♀ Female"
+        )
+        for ((idx, pair) in genderOpts.withIndex()) {
+            val (gVal, gLabel) = pair
+            val chip = TextView(this).apply {
+                text = gLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < genderOpts.lastIndex) marginEnd = dp(5)
+                }
+                setOnClickListener {
+                    manualGenderOverride = gVal
+                    val curSp = manualSelectedSpecies
+                    if (curSp != null && gVal != PokemonGender.UNKNOWN) {
+                        val targetSibling = manualSpeciesCatalog.firstOrNull {
+                            it.dexNumber == curSp.dexNumber && it.form.equals(gVal.name, ignoreCase = true)
+                        }
+                        if (targetSibling != null) {
+                            manualSelectedSpecies = targetSibling
+                            suppressManualWatchers = true
+                            acManualSpeciesView.setText(targetSibling.name, false)
+                            suppressManualWatchers = false
+                        }
+                    }
+                    recalculateManualWhatIf()
+                }
+            }
+            manualGenderChipViews[gVal] = chip
+            manualGenderRow.addView(chip)
+        }
+        formCard.addView(manualGenderRow)
+
         wrapper.addView(formCard)
 
         // Wire Listeners
@@ -2516,6 +2627,7 @@ class MainActivity : AppCompatActivity() {
                 val hRatio = if (oldBaseH > 0.0) curH / oldBaseH else 1.62
                 val wRatio = if (oldBaseW > 0.0) curW / oldBaseW else 1.85
                 manualSelectedSpecies = found
+                manualGenderOverride = ShowcaseEngine.requiredGenderForSpecies(found)
                 suppressManualWatchers = true
                 etManualHeight.setText(String.format(Locale.US, "%.2f", found.baseHeight * hRatio))
                 etManualWeight.setText(String.format(Locale.US, "%.2f", found.baseWeight * wRatio))
@@ -2735,6 +2847,45 @@ class MainActivity : AppCompatActivity() {
         val prefs = ShowcaseEngine.loadNamingPreferences(this)
         val effShadow = !manualPurifiedFlag && manualShadowFlag
         val effPurified = manualPurifiedFlag
+        val effGender = when {
+            manualGenderOverride != PokemonGender.UNKNOWN -> manualGenderOverride
+            sp != null -> ShowcaseEngine.requiredGenderForSpecies(sp)
+            else -> PokemonGender.UNKNOWN
+        }
+        val showGenderRow = sp != null && PvpRankingEngine.isGenderSensitivePvpSpecies(sp, manualSpeciesCatalog)
+        if (::manualGenderRow.isInitialized) {
+            manualGenderRow.visibility = if (showGenderRow) View.VISIBLE else View.GONE
+            for ((gVal, chip) in manualGenderChipViews) {
+                val active = effGender == gVal
+                val bgHex = when {
+                    active && gVal == PokemonGender.MALE -> "#0284C7"
+                    active && gVal == PokemonGender.FEMALE -> "#DB2777"
+                    active -> "#0F172A"
+                    else -> "#F1F5F9"
+                }
+                chip.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#334155"))
+                chip.background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor(bgHex))
+                    setStroke(dp(1), Color.parseColor(if (active) bgHex else "#CBD5E1"))
+                }
+            }
+        }
+        val manualComboScore = when {
+            manualSizeClass == "XXL" && prefs.pvpDefaultXxlCombo && score.totalScore > 0 -> score.totalScore
+            manualSizeClass == "XXS" && prefs.pvpDefaultXxsCombo && score.totalScore > 0 -> score.totalScore
+            else -> null
+        }
+        val manualComboSymbol = if (manualSizeClass == "XXS") {
+            prefs.xxsSymbol.ifEmpty { "x" }
+        } else {
+            prefs.xxlSymbol.ifEmpty { "X" }
+        }
+        val manualComboDigits = if (manualSizeClass == "XXS") {
+            prefs.xxsScoreDigits
+        } else {
+            prefs.scoreDigits
+        }
         val defaultNick = ShowcaseEngine.formatShowcaseNickname(
             speciesName = spName,
             sizeClass = manualSizeClass,
@@ -2823,7 +2974,8 @@ class MainActivity : AppCompatActivity() {
             legacyMove = manualLegacyFlag,
             isShadow = manualShadowFlag,
             isPurified = manualPurifiedFlag,
-            isLucky = manualLuckyFlag
+            isLucky = manualLuckyFlag,
+            gender = effGender
         )
 
         fun buildManualColHeader(title: String, colorHex: String): TextView =
@@ -2940,7 +3092,7 @@ class MainActivity : AppCompatActivity() {
             else -> ""
         }
         val purEval = if (effShadow && sp != null) {
-            PvpRankingEngine.evaluatePurifiedPvpStages(sp, atk, def, hp, manualSpeciesCatalog, null)
+            PvpRankingEngine.evaluatePurifiedPvpStages(sp, atk, def, hp, manualSpeciesCatalog, null, effGender)
         } else {
             null
         }
@@ -3040,10 +3192,11 @@ class MainActivity : AppCompatActivity() {
                 ivDefense = def,
                 ivHp = hp,
                 catalog = manualSpeciesCatalog,
-                observedCp = null
+                observedCp = null,
+                gender = effGender
             )
             for (stage in eval.stages) {
-                val shortName = stage.species.baseSpeciesName
+                val shortName = PvpRankingEngine.formatPvpStageLabel(stage.species.name)
                 for (entry in stage.leagues) {
                     val formatted = PvpRankingEngine.formatPvpNickname(
                         speciesName = stage.species.name,
@@ -3055,9 +3208,9 @@ class MainActivity : AppCompatActivity() {
                         isPurified = effPurified,
                         shadowPrefix = prefs.pvpShadowPrefix,
                         purifiedPrefix = prefs.pvpPurifiedPrefix,
-                        xxlScore = if (prefs.pvpDefaultXxlCombo && manualSizeClass == "XXL") score.totalScore else null,
-                        xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
-                        scoreDigits = prefs.scoreDigits,
+                        xxlScore = manualComboScore,
+                        xxlSymbol = manualComboSymbol,
+                        scoreDigits = manualComboDigits,
                         maxLength = prefs.maxLength,
                         greatPrefix = prefs.pvpGreatPrefix,
                         ultraPrefix = prefs.pvpUltraPrefix,
@@ -3113,7 +3266,7 @@ class MainActivity : AppCompatActivity() {
                 var addedPurGreat = false
                 var addedPurUltra = false
                 for (stage in purEval.evaluation.stages) {
-                    val shortName = stage.species.baseSpeciesName
+                    val shortName = PvpRankingEngine.formatPvpStageLabel(stage.species.name)
                     for (entry in stage.leagues) {
                         val isGreat = entry.league == "G"
                         val targetCol = if (isGreat) manualGreatCol else manualUltraCol
@@ -3144,9 +3297,9 @@ class MainActivity : AppCompatActivity() {
                             isPurified = true,
                             shadowPrefix = prefs.pvpShadowPrefix,
                             purifiedPrefix = prefs.pvpPurifiedPrefix,
-                            xxlScore = if (prefs.pvpDefaultXxlCombo && manualSizeClass == "XXL") score.totalScore else null,
-                            xxlSymbol = prefs.xxlSymbol.ifEmpty { "X" },
-                            scoreDigits = prefs.scoreDigits,
+                            xxlScore = manualComboScore,
+                            xxlSymbol = manualComboSymbol,
+                            scoreDigits = manualComboDigits,
                             maxLength = prefs.maxLength,
                             greatPrefix = prefs.pvpGreatPrefix,
                             ultraPrefix = prefs.pvpUltraPrefix,
@@ -4186,7 +4339,7 @@ class MainActivity : AppCompatActivity() {
     private fun getInstalledVersionPair(): Pair<String, Long> {
         return try {
             val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            val vName = pkgInfo.versionName ?: "1.3.9"
+            val vName = pkgInfo.versionName ?: "1.4.0"
             val vCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
             } else {
@@ -4194,7 +4347,7 @@ class MainActivity : AppCompatActivity() {
             }
             vName to vCode
         } catch (_: Exception) {
-            "1.3.9" to 0L
+            "1.4.0" to 0L
         }
     }
 

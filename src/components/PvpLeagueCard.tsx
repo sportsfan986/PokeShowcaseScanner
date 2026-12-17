@@ -4,6 +4,7 @@ import { findSpeciesByName } from '../data/pokemonSpecies';
 import type {
   FormattedNickname,
   NamingConfig,
+  PokemonGender,
   PokemonSpecies,
   PvpCandidateRecord,
   PvpSourceDevice,
@@ -20,6 +21,9 @@ import {
   evaluatePurifiedPvpStages,
   evaluatePvpStages,
   formatPvpNickname,
+  formatPvpStageLabel,
+  isGenderSensitivePvpSpecies,
+  requiredGenderForSpecies,
 } from '../utils/pvpRanking';
 import {
   DEFAULT_PVP_NAMING_CONFIG,
@@ -47,8 +51,12 @@ interface PvpLeagueCardProps {
 }
 
 function shortStageLabel(name: string): string {
-  const base = name.split(' (')[0].trim();
-  return base.length > 7 ? base.slice(0, 6) : base;
+  const formatted = formatPvpStageLabel(name);
+  const genderMatch = /\s([♂♀])$/.exec(formatted);
+  const genderSuffix = genderMatch ? genderMatch[1] : '';
+  const base = formatted.replace(/\s[♂♀]$/, '').split(' (')[0].trim();
+  const shortBase = base.length > (genderSuffix ? 6 : 7) ? base.slice(0, genderSuffix ? 5 : 6) : base;
+  return genderSuffix ? `${shortBase}${genderSuffix}` : shortBase;
 }
 
 async function copyStringSafe(text: string): Promise<void> {
@@ -88,7 +96,12 @@ export function PvpLeagueCard({
   );
 
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
-  const [includeXxlCombo, setIncludeXxlCombo] = useState<boolean>(pvpNaming.defaultXxlCombo);
+  const [includeXxlCombo, setIncludeXxlCombo] = useState<boolean>(
+    pvpNaming.defaultXxlCombo ?? true
+  );
+  const [includeXxsCombo, setIncludeXxsCombo] = useState<boolean>(
+    pvpNaming.defaultXxsCombo ?? true
+  );
   const [selectedOptionKey, setSelectedOptionKey] = useState<string>('default');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [lastCopiedString, setLastCopiedString] = useState<string | null>(null);
@@ -97,8 +110,12 @@ export function PvpLeagueCard({
   onSelectRef.current = onSelectNicknameOverride;
 
   useEffect(() => {
-    setIncludeXxlCombo(pvpNaming.defaultXxlCombo);
+    setIncludeXxlCombo(pvpNaming.defaultXxlCombo ?? true);
   }, [pvpNaming.defaultXxlCombo]);
+
+  useEffect(() => {
+    setIncludeXxsCombo(pvpNaming.defaultXxsCombo ?? true);
+  }, [pvpNaming.defaultXxsCombo]);
 
   // Reset manual option lock ONLY when a different Pokémon (species/height/weight) is loaded or scanned
   const pokemonIdentity = `${input.speciesName.split(' (')[0].trim().toLowerCase()}|${input.height}|${input.weight}`;
@@ -126,6 +143,20 @@ export function PvpLeagueCard({
     [input.speciesName, speciesCatalog]
   );
 
+  const isGenderSensitive = useMemo(
+    () => (matchedSpecies ? isGenderSensitivePvpSpecies(matchedSpecies, speciesCatalog) : false),
+    [matchedSpecies, speciesCatalog]
+  );
+
+  const activeGender: PokemonGender = useMemo(() => {
+    if (input.gender && input.gender !== 'unknown') return input.gender;
+    if (matchedSpecies) {
+      const req = requiredGenderForSpecies(matchedSpecies);
+      if (req !== 'unknown') return req;
+    }
+    return 'unknown';
+  }, [input.gender, matchedSpecies]);
+
   const evaluation = useMemo(() => {
     if (!matchedSpecies) return null;
     return evaluatePvpStages(
@@ -134,7 +165,8 @@ export function PvpLeagueCard({
       input.ivDefense,
       input.ivHp,
       speciesCatalog,
-      input.cp
+      input.cp,
+      activeGender
     );
   }, [
     matchedSpecies,
@@ -143,6 +175,7 @@ export function PvpLeagueCard({
     input.ivHp,
     speciesCatalog,
     input.cp,
+    activeGender,
   ]);
 
   const dualMoved = Boolean(input.dualMoved);
@@ -154,6 +187,16 @@ export function PvpLeagueCard({
   const isXxs = input.sizeClass === 'XXS';
   const isXl = input.sizeClass === 'XL';
   const xxlSymbol = namingConfig.symbols.XXL || 'X';
+  const xxsSymbol = namingConfig.symbols.XXS || 'x';
+  const xxsScoreDigits = namingConfig.xxsScoreDigits ?? 3;
+  const activeComboScore =
+    isXxl && includeXxlCombo && score.totalScore > 0
+      ? score.totalScore
+      : isXxs && includeXxsCombo && score.totalScore > 0
+      ? score.totalScore
+      : null;
+  const activeComboSymbol = isXxs ? xxsSymbol : xxlSymbol;
+  const activeComboDigits = isXxs ? xxsScoreDigits : namingConfig.scoreDigits;
   const shadowSym = sliceCodePoints(pvpNaming.shadowPrefix ?? 'Ⓢ', 2);
   const purifiedSym = sliceCodePoints(pvpNaming.purifiedPrefix ?? 'Ⓟ', 2);
   const activeStatusSym = isPurified ? purifiedSym : isShadow ? shadowSym : '';
@@ -170,9 +213,19 @@ export function PvpLeagueCard({
       input.ivDefense,
       input.ivHp,
       speciesCatalog,
-      input.cp
+      input.cp,
+      activeGender
     );
-  }, [isShadow, matchedSpecies, input.ivAttack, input.ivDefense, input.ivHp, speciesCatalog, input.cp]);
+  }, [
+    isShadow,
+    matchedSpecies,
+    input.ivAttack,
+    input.ivDefense,
+    input.ivHp,
+    speciesCatalog,
+    input.cp,
+    activeGender,
+  ]);
 
   const purifiedIvs = useMemo(
     () => computePurifiedIvs(input.ivAttack, input.ivDefense, input.ivHp),
@@ -193,7 +246,8 @@ export function PvpLeagueCard({
       purifiedIvs.ivAttack,
       purifiedIvs.ivDefense,
       purifiedIvs.ivHp,
-      speciesCatalog
+      speciesCatalog,
+      activeGender
     );
   }, [
     isPurifiedMasterEligible,
@@ -202,6 +256,7 @@ export function PvpLeagueCard({
     purifiedIvs.ivDefense,
     purifiedIvs.ivHp,
     speciesCatalog,
+    activeGender,
   ]);
 
   const masterPreview = useMemo(() => {
@@ -211,9 +266,18 @@ export function PvpLeagueCard({
       input.ivAttack,
       input.ivDefense,
       input.ivHp,
-      speciesCatalog
+      speciesCatalog,
+      activeGender
     );
-  }, [isMasterEligible, matchedSpecies, input.ivAttack, input.ivDefense, input.ivHp, speciesCatalog]);
+  }, [
+    isMasterEligible,
+    matchedSpecies,
+    input.ivAttack,
+    input.ivDefense,
+    input.ivHp,
+    speciesCatalog,
+    activeGender,
+  ]);
 
   const ivPayload = useMemo(
     () =>
@@ -319,9 +383,9 @@ export function PvpLeagueCard({
           isPurified,
           shadowPrefix: pvpNaming.shadowPrefix,
           purifiedPrefix: pvpNaming.purifiedPrefix,
-          xxlScore: includeXxlCombo && isXxl ? score.totalScore : null,
-          xxlSymbol,
-          scoreDigits: namingConfig.scoreDigits,
+          xxlScore: activeComboScore,
+          xxlSymbol: activeComboSymbol,
+          scoreDigits: activeComboDigits,
           maxLength: namingConfig.maxLength,
           greatPrefix: pvpNaming.greatPrefix,
           ultraPrefix: pvpNaming.ultraPrefix,
@@ -345,11 +409,9 @@ export function PvpLeagueCard({
     legacyMove,
     isShadow,
     isPurified,
-    includeXxlCombo,
-    isXxl,
-    score.totalScore,
-    xxlSymbol,
-    namingConfig.scoreDigits,
+    activeComboScore,
+    activeComboSymbol,
+    activeComboDigits,
     namingConfig.maxLength,
     pvpNaming,
   ]);
@@ -368,9 +430,9 @@ export function PvpLeagueCard({
           isPurified: true,
           shadowPrefix: pvpNaming.shadowPrefix,
           purifiedPrefix: pvpNaming.purifiedPrefix,
-          xxlScore: includeXxlCombo && isXxl ? score.totalScore : null,
-          xxlSymbol,
-          scoreDigits: namingConfig.scoreDigits,
+          xxlScore: activeComboScore,
+          xxlSymbol: activeComboSymbol,
+          scoreDigits: activeComboDigits,
           maxLength: namingConfig.maxLength,
           greatPrefix: pvpNaming.greatPrefix,
           ultraPrefix: pvpNaming.ultraPrefix,
@@ -393,11 +455,9 @@ export function PvpLeagueCard({
     purifiedEval,
     dualMoved,
     legacyMove,
-    includeXxlCombo,
-    isXxl,
-    score.totalScore,
-    xxlSymbol,
-    namingConfig.scoreDigits,
+    activeComboScore,
+    activeComboSymbol,
+    activeComboDigits,
     namingConfig.maxLength,
     pvpNaming,
   ]);
@@ -728,6 +788,74 @@ export function PvpLeagueCard({
         >
           Lck
         </button>
+
+        {isGenderSensitive && (
+          <div
+            role="group"
+            aria-label="Pokémon gender for PvP evolutions"
+            data-testid="pvp-gender-selector"
+            className="inline-flex items-center rounded-md overflow-hidden border border-slate-300/60 ml-auto"
+          >
+            {(
+              [
+                { value: 'unknown', label: 'All' },
+                { value: 'male', label: '♂' },
+                { value: 'female', label: '♀' },
+              ] as const
+            ).map((opt) => {
+              const active = activeGender === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`pvp-gender-btn-${opt.value}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    const targetSibling =
+                      matchedSpecies && opt.value !== 'unknown'
+                        ? speciesCatalog.find(
+                            (s) =>
+                              s.dexNumber === matchedSpecies.dexNumber &&
+                              (s.form ?? '').toUpperCase() === opt.value.toUpperCase()
+                          )
+                        : undefined;
+                    onUpdateInput({
+                      ...input,
+                      gender: opt.value,
+                      ...(targetSibling
+                        ? {
+                            speciesName: targetSibling.name,
+                            baseHeight: targetSibling.baseHeight,
+                            baseWeight: targetSibling.baseWeight,
+                            xxlMaxRatio: targetSibling.xxlMaxRatio,
+                          }
+                        : {}),
+                    });
+                  }}
+                  className={`px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? opt.value === 'male'
+                        ? isOverlay
+                          ? 'bg-sky-500/40 text-sky-100'
+                          : 'bg-sky-600 text-white'
+                        : opt.value === 'female'
+                        ? isOverlay
+                          ? 'bg-pink-500/40 text-pink-100'
+                          : 'bg-pink-600 text-white'
+                        : isOverlay
+                        ? 'bg-slate-600 text-white'
+                        : 'bg-slate-800 text-white'
+                      : isOverlay
+                      ? 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80'
+                      : 'bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Three-Column Options Grid: Col 1 = Great League | Col 2 = Ultra League | Col 3 = IVs (+ Conditional Size) */}
@@ -1251,6 +1379,25 @@ export function PvpLeagueCard({
               </button>
             )}
 
+            {isXxs && (
+              <button
+                type="button"
+                data-testid="pvp-toggle-xxs-combo"
+                onClick={() => setIncludeXxsCombo((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  includeXxsCombo
+                    ? isOverlay
+                      ? 'bg-amber-500/30 border-amber-400 text-amber-100'
+                      : 'bg-amber-500 border-amber-500 text-slate-950'
+                    : isOverlay
+                    ? 'bg-slate-800/80 border-slate-700 text-slate-300'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                XXS Combo: {includeXxsCombo ? 'ON' : 'OFF'}
+              </button>
+            )}
+
             {isMasterEligible && masterPreview && (
               <span
                 className={`text-[11px] font-mono ${
@@ -1352,7 +1499,7 @@ export function PvpLeagueCard({
                           isOverlay ? 'text-slate-100' : 'text-slate-900'
                         }`}
                       >
-                        {item.stage.species.name}
+                        {formatPvpStageLabel(item.stage.species.name)}
                         {item.asPurified ? (
                           <span
                             className={`ml-1 text-[10px] font-mono ${

@@ -109,6 +109,7 @@ function loadNamingConfig(): NamingConfig {
     if (!raw) return DEFAULT_NAMING_CONFIG;
     const parsed = JSON.parse(raw);
     const isPreXxsMigration = parsed?.xxsScoreDigits === undefined;
+    const isPreXxsComboMigration = parsed?.pvpNaming?.defaultXxsCombo === undefined;
     const rawXxsSymbol = parsed?.symbols?.XXS;
     const resolvedXxsSymbol =
       isPreXxsMigration && (rawXxsSymbol === undefined || rawXxsSymbol === '')
@@ -150,6 +151,15 @@ function loadNamingConfig(): NamingConfig {
           typeof parsed?.pvpNaming?.purifiedPrefix === 'string'
             ? sliceCodePoints(parsed.pvpNaming.purifiedPrefix, 2)
             : DEFAULT_PVP_NAMING_CONFIG.purifiedPrefix,
+        defaultXxlCombo: isPreXxsComboMigration
+          ? true
+          : typeof parsed?.pvpNaming?.defaultXxlCombo === 'boolean'
+          ? parsed.pvpNaming.defaultXxlCombo
+          : true,
+        defaultXxsCombo:
+          typeof parsed?.pvpNaming?.defaultXxsCombo === 'boolean'
+            ? parsed.pvpNaming.defaultXxsCombo
+            : true,
       },
     };
   } catch {

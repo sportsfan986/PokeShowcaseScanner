@@ -159,6 +159,7 @@ function normalizeRemoteNamingConfig(raw: unknown): NamingConfig | null {
   if (!hasCoreField) return null;
 
   const isPreXxsMigration = obj.xxsScoreDigits === undefined;
+  const isPreXxsComboMigration = obj.pvpNaming?.defaultXxsCombo === undefined;
   const rawXxsSym = obj.symbols?.XXS;
   const resolvedXxsSym =
     isPreXxsMigration && (rawXxsSym === undefined || rawXxsSym === '')
@@ -224,6 +225,15 @@ function normalizeRemoteNamingConfig(raw: unknown): NamingConfig | null {
         typeof obj.pvpNaming?.purifiedPrefix === 'string'
           ? sliceCodePoints(obj.pvpNaming.purifiedPrefix, 2)
           : DEFAULT_PVP_NAMING_CONFIG.purifiedPrefix,
+      defaultXxlCombo: isPreXxsComboMigration
+        ? true
+        : typeof obj.pvpNaming?.defaultXxlCombo === 'boolean'
+        ? obj.pvpNaming.defaultXxlCombo
+        : true,
+      defaultXxsCombo:
+        typeof obj.pvpNaming?.defaultXxsCombo === 'boolean'
+          ? obj.pvpNaming.defaultXxsCombo
+          : true,
     },
   };
 }

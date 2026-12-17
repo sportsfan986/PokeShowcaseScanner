@@ -21,7 +21,8 @@ export const DEFAULT_PVP_NAMING_CONFIG: PvpNamingConfig = {
   shadowPrefix: 'Ⓢ',
   purifiedPrefix: 'Ⓟ',
   rankDigits: 0,
-  defaultXxlCombo: false,
+  defaultXxlCombo: true,
+  defaultXxsCombo: true,
 };
 
 export const SHADOW_PURIFIED_PREFIX_PRESETS = [
@@ -452,7 +453,19 @@ export function buildCustomFormattedNickname(
     const isDigit = char >= '0' && char <= '9';
     const isPlus = char === '+' || char === '*';
     const kind: FormattedNickname['slots'][number]['kind'] =
-      (idx === 0 && (char === 'G' || char === 'U' || char === 'X' || char === 'x' || char === 's')) ||
+      (idx === 0 &&
+        (char === 'G' ||
+          char === 'U' ||
+          char === 'X' ||
+          char === 'x' ||
+          char === 's' ||
+          char === '⇑' ||
+          char === '⇈' ||
+          char === '▲' ||
+          char === '⇓' ||
+          char === '⇊' ||
+          char === '▽' ||
+          char === '▾')) ||
       char === 'Ⓢ' ||
       char === 'Ⓟ' ||
       char === '●' ||

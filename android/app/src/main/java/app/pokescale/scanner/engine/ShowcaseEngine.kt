@@ -59,7 +59,8 @@ data class NamingPreferences(
     val pvpShadowPrefix: String = "Ⓢ",
     val pvpPurifiedPrefix: String = "Ⓟ",
     val pvpRankDigits: Int = 0,
-    val pvpDefaultXxlCombo: Boolean = false
+    val pvpDefaultXxlCombo: Boolean = true,
+    val pvpDefaultXxsCombo: Boolean = true
 ) {
     fun symbolFor(sizeClass: String): String = when {
         sizeClass.equals("XXL", ignoreCase = true) -> xxlSymbol
@@ -101,6 +102,7 @@ data class ParsedFrameResult(
     val isShadow: Boolean = false,
     val isPurified: Boolean = false,
     val isLucky: Boolean = false,
+    val gender: PokemonGender = PokemonGender.UNKNOWN,
     val detectedMoves: List<String> = emptyList()
 )
 
@@ -126,6 +128,7 @@ data class ActivePokemonScan(
     val isShadow: Boolean = false,
     val isPurified: Boolean = false,
     val isLucky: Boolean = false,
+    val gender: PokemonGender = PokemonGender.UNKNOWN,
     val detectedMoves: List<String> = emptyList(),
     val confirmedSingleMoved: Boolean = false
 )
@@ -200,6 +203,9 @@ object ShowcaseEngine {
     fun requiredGenderForSpecies(sp: PokemonSpeciesEntry): PokemonGender {
         if (sp.dexNumber in maleOnlyDexNumbers) return PokemonGender.MALE
         if (sp.dexNumber in femaleOnlyDexNumbers) return PokemonGender.FEMALE
+        val formUpper = sp.form.trim().uppercase(Locale.US)
+        if (formUpper == "MALE") return PokemonGender.MALE
+        if (formUpper == "FEMALE") return PokemonGender.FEMALE
         val lowerName = sp.name.lowercase(Locale.US)
         if (lowerName.contains("♂") || lowerName.contains(" male") || lowerName.contains("(male)")) {
             return PokemonGender.MALE
@@ -365,7 +371,12 @@ object ShowcaseEngine {
                     "Ⓟ"
                 },
                 pvpRankDigits = (pvpObj?.optInt("rankDigits", 0) ?: 0).coerceIn(0, 3),
-                pvpDefaultXxlCombo = pvpObj?.optBoolean("defaultXxlCombo", false) ?: false
+                pvpDefaultXxlCombo = if (pvpObj != null && pvpObj.has("defaultXxsCombo")) {
+                    pvpObj.optBoolean("defaultXxlCombo", true)
+                } else {
+                    true
+                },
+                pvpDefaultXxsCombo = pvpObj?.optBoolean("defaultXxsCombo", true) ?: true
             )
         } catch (_: Exception) {
             null
@@ -389,6 +400,7 @@ object ShowcaseEngine {
             put("purifiedPrefix", prefs.pvpPurifiedPrefix)
             put("rankDigits", prefs.pvpRankDigits)
             put("defaultXxlCombo", prefs.pvpDefaultXxlCombo)
+            put("defaultXxsCombo", prefs.pvpDefaultXxsCombo)
         }
         return JSONObject().apply {
             put("maxLength", prefs.maxLength)
@@ -1521,6 +1533,7 @@ object ShowcaseEngine {
             isShadow = isShadow,
             isPurified = isPurified,
             isLucky = isLucky,
+            gender = effectiveGender,
             detectedMoves = moveDetection.detectedMoveNames
         )
     }
@@ -1935,7 +1948,7 @@ object ShowcaseEngine {
             val pool = if (familyMembers.isNotEmpty()) familyMembers else catalog
             findWholeWordSpecies(caughtBannerTarget, pool)?.let { baseMatch ->
                 return selectBestFormVariant(
-                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes, detectedGender
                 )
             }
         }
@@ -1946,7 +1959,7 @@ object ShowcaseEngine {
             val pool = if (familyMembers.isNotEmpty()) familyMembers else catalog
             findWholeWordSpecies(leaderTarget, pool)?.let { baseMatch ->
                 return selectBestFormVariant(
-                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                    baseMatch, catalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes, detectedGender
                 )
             }
         }
@@ -1995,7 +2008,8 @@ object ShowcaseEngine {
                     explicitBadge,
                     observedTypes,
                     evoSignal,
-                    inferredMoveTypes
+                    inferredMoveTypes,
+                    detectedGender
                 )
             }
             return rankBestCandidateInCandyFamily(
@@ -2020,12 +2034,12 @@ object ShowcaseEngine {
         }
         findWholeWordSpecies(nameBandText, genderCompatibleCatalog)?.let { baseMatch ->
             return selectBestFormVariant(
-                baseMatch, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                baseMatch, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes, detectedGender
             )
         }
         findWholeWordSpecies(upperCardText, genderCompatibleCatalog)?.let { baseMatch ->
             return selectBestFormVariant(
-                baseMatch, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                baseMatch, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes, detectedGender
             )
         }
 
@@ -2033,7 +2047,7 @@ object ShowcaseEngine {
         val rawTitleLines = nameBandText.lines().map { stripTrailingPencilNoise(it) }
         fuzzyMatchSpeciesFromLines(rawTitleLines, genderCompatibleCatalog)?.let { fuzzy ->
             return selectBestFormVariant(
-                fuzzy, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes
+                fuzzy, genderCompatibleCatalog, upperCardText, heightM, weightKg, explicitBadge, observedTypes, evoSignal, inferredMoveTypes, detectedGender
             )
         }
 
@@ -2334,7 +2348,8 @@ object ShowcaseEngine {
         explicitBadge: String?,
         observedTypes: List<String> = emptyList(),
         evoSignal: EvolutionSignal = EvolutionSignal(null, false, false),
-        inferredMoveTypes: List<String> = emptyList()
+        inferredMoveTypes: List<String> = emptyList(),
+        observedGender: PokemonGender = PokemonGender.UNKNOWN
     ): PokemonSpeciesEntry {
         val siblings = catalog.filter {
             it.dexNumber == initial.dexNumber ||
@@ -2351,6 +2366,7 @@ object ShowcaseEngine {
 
         val isPumpkabooFamily = initial.dexNumber == 710 || initial.dexNumber == 711
         if (!isPumpkabooFamily &&
+            observedGender == PokemonGender.UNKNOWN &&
             heightM <= 0.0 &&
             weightKg <= 0.0 &&
             observedTypes.isEmpty() &&
@@ -2372,7 +2388,8 @@ object ShowcaseEngine {
                 heightM = heightM,
                 weightKg = weightKg,
                 explicitBadge = explicitBadge,
-                alphaPrefixes = emptyList()
+                alphaPrefixes = emptyList(),
+                observedGender = observedGender
             )
         } ?: initial
     }
@@ -2398,7 +2415,7 @@ object ShowcaseEngine {
             if (cleanedToken.length < 4 || cleanedToken.length > 14 || cleanedToken in uiStopWords) continue
 
             for (sp in catalog) {
-                if (sp.name.contains("(")) continue
+                if (sp.name.contains("(") && !sp.form.equals("MALE", ignoreCase = true) && !sp.form.equals("FEMALE", ignoreCase = true)) continue
                 val target = sp.baseSpeciesName.replace(Regex("[^A-Za-zÀ-ÖØ-öø-ÿ]"), "").lowercase(Locale.US)
                 val maxDist = if (target.length >= 7 && cleanedToken.length >= 6) 2 else 1
                 if (abs(target.length - cleanedToken.length) > maxDist) continue
@@ -2623,12 +2640,14 @@ class TwoStepScanLinker {
                 } else {
                     active.nickname
                 }
+                val mergedGender = mergeGender(active.gender, parsed.gender)
                 val updated = active.copy(
                     cp = active.cp ?: parsed.cp,
                     nickname = refreshedNick,
                     isShadow = mergedShadow,
                     isPurified = mergedPurified,
                     isLucky = mergedLucky,
+                    gender = mergedGender,
                     dualMoved = mergedDualMoved,
                     legacyMove = mergedLegacyMove,
                     detectedMoves = mergedMoves,
@@ -2706,6 +2725,7 @@ class TwoStepScanLinker {
                     isShadow = mergedShadow,
                     isPurified = mergedPurified
                 )
+                val mergedGender = mergeGender(existing.gender, parsed.gender)
                 val updated = existing.copy(
                     cp = existing.cp ?: parsed.cp,
                     sizeClass = upgradedSizeClass,
@@ -2716,6 +2736,7 @@ class TwoStepScanLinker {
                     isShadow = mergedShadow,
                     isPurified = mergedPurified,
                     isLucky = mergedLucky,
+                    gender = mergedGender,
                     detectedMoves = mergedMoves,
                     confirmedSingleMoved = mergedConfirmedSingle
                 )
@@ -2813,6 +2834,7 @@ class TwoStepScanLinker {
             isShadow = !parsed.isPurified && parsed.isShadow,
             isPurified = parsed.isPurified,
             isLucky = parsed.isLucky,
+            gender = parsed.gender,
             detectedMoves = parsed.detectedMoves
         )
         currentActive = waitingForHeight
@@ -2972,6 +2994,7 @@ class TwoStepScanLinker {
         val resolvedPurified = summary.isPurified || (appraisal?.isPurified == true)
         val resolvedShadow = !resolvedPurified && (summary.isShadow || (appraisal?.isShadow == true))
         val resolvedLucky = summary.isLucky || (appraisal?.isLucky == true)
+        val resolvedGender = mergeGender(summary.gender, appraisal?.gender)
 
         val nick = ShowcaseEngine.formatShowcaseNickname(
             speciesName = speciesName,
@@ -3009,8 +3032,15 @@ class TwoStepScanLinker {
             isShadow = resolvedShadow,
             isPurified = resolvedPurified,
             isLucky = resolvedLucky,
+            gender = resolvedGender,
             detectedMoves = resolvedMoves,
             confirmedSingleMoved = resolvedConfirmedSingle
         )
+    }
+
+    private fun mergeGender(primary: PokemonGender, secondary: PokemonGender?): PokemonGender {
+        if (primary != PokemonGender.UNKNOWN) return primary
+        if (secondary != null && secondary != PokemonGender.UNKNOWN) return secondary
+        return PokemonGender.UNKNOWN
     }
 }

@@ -25,6 +25,7 @@ import {
 import {
   BLACK_CIRCLED_IVS,
   DEFAULT_NAMING_CONFIG,
+  DEFAULT_PVP_NAMING_CONFIG,
   PERFECT_IV_SYMBOL_PRESETS,
   SHADOW_PURIFIED_PREFIX_PRESETS,
   WHITE_CIRCLED_IVS,
@@ -66,8 +67,11 @@ import {
   evaluatePurifiedPvpStages,
   evaluatePvpStages,
   formatPvpNickname,
+  formatPvpStageLabel,
+  getReachableEvolutionStages,
   hasLegacyMoveForSpecies,
   inferDualMovedFromMoves,
+  isGenderSensitivePvpSpecies,
   resolveFinalEvolutionStage,
 } from './pvpRanking';
 import {
@@ -796,7 +800,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.3.9"'));
+  assert.ok(appGradle.includes('versionName = "1.4.0"'));
   assert.ok(appGradle.includes('compileSdk = 36'));
   assert.ok(appGradle.includes('targetSdk = 36'));
   assert.ok(appGradle.includes('create("github")'));
@@ -917,12 +921,12 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.3.9'));
+  assert.ok(workflow.includes('v1.4.0'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-36'));
   assert.ok(workflow.includes('speciesSeed.json'));
   assert.ok(workflow.includes('mapping.txt'));
-  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.3.9-b'));
+  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.4.0-b'));
 
   const playManifestXml = fs.readFileSync(
     path.join(root, 'android/app/src/play/AndroidManifest.xml'),
@@ -5453,6 +5457,324 @@ test('Android Tasker automation intents, transparent trampoline Activity, Broadc
   assert.ok(mainActivityKt.includes('fun buildTaskerAutomationCard'));
   assert.ok(mainActivityKt.includes('PokeScaleOverlayService.stopRunningOverlay'));
   assert.ok(mainActivityKt.includes('PokeScaleOverlayService.performHapticTick'));
+});
+
+test('Gender-branched PvP evolutions & dimorphic stats (Lechonk/Oinkologne, Ralts/Kirlia, Snorunt, Burmy, Combee, Salandit, Indeedee, Basculin) match Web and Android', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const lechonk = POKEMON_SPECIES.find((s) => s.dexNumber === 915)!;
+  const oinkMale = POKEMON_SPECIES.find((s) => s.dexNumber === 916 && s.form === 'MALE')!;
+  const oinkFemale = POKEMON_SPECIES.find((s) => s.dexNumber === 916 && s.form === 'FEMALE')!;
+  assert.ok(lechonk);
+  assert.equal(oinkMale.name, 'Oinkologne (Male)');
+  assert.equal(oinkMale.baseAttack, 186);
+  assert.equal(oinkMale.baseDefense, 153);
+  assert.equal(oinkMale.baseStamina, 242);
+  assert.equal(oinkFemale.name, 'Oinkologne (Female)');
+  assert.equal(oinkFemale.baseAttack, 169);
+  assert.equal(oinkFemale.baseDefense, 162);
+  assert.equal(oinkFemale.baseStamina, 251);
+
+  assert.equal(formatPvpStageLabel('Oinkologne (Male)'), 'Oinkologne ♂');
+  assert.equal(formatPvpStageLabel('Oinkologne (Female)'), 'Oinkologne ♀');
+  assert.equal(isGenderSensitivePvpSpecies(lechonk, POKEMON_SPECIES), true);
+
+  // 1. Lechonk gender-branched PvP stages & distinct Male vs Female GL/UL ranks
+  const lechonkMaleStages = getReachableEvolutionStages(lechonk, POKEMON_SPECIES, 'male');
+  assert.deepEqual(
+    lechonkMaleStages.map((s) => s.name),
+    ['Oinkologne (Male)', 'Lechonk']
+  );
+  const lechonkFemaleStages = getReachableEvolutionStages(lechonk, POKEMON_SPECIES, 'female');
+  assert.deepEqual(
+    lechonkFemaleStages.map((s) => s.name),
+    ['Oinkologne (Female)', 'Lechonk']
+  );
+  const lechonkAllStages = getReachableEvolutionStages(lechonk, POKEMON_SPECIES, 'unknown');
+  assert.deepEqual(
+    lechonkAllStages.map((s) => s.name).sort(),
+    ['Lechonk', 'Oinkologne (Female)', 'Oinkologne (Male)']
+  );
+
+  const maleEval = evaluatePvpStages(lechonk, 0, 15, 14, POKEMON_SPECIES, null, 'male');
+  const femaleEval = evaluatePvpStages(lechonk, 0, 15, 14, POKEMON_SPECIES, null, 'female');
+  const maleGl = maleEval.stages[0].leagues.find((l) => l.league === 'G')!;
+  const femaleGl = femaleEval.stages[0].leagues.find((l) => l.league === 'G')!;
+  assert.notEqual(maleGl.rank, femaleGl.rank);
+  assert.notEqual(maleGl.targetCp, femaleGl.targetCp);
+
+  // 2. Direct OCR + gender disambiguation on Oinkologne & Indeedee
+  const oinkSummaryText = `CP 1480
+Oinkologne
+88.4kg   NORMAL   0.98m
+120   LECHONK CANDY`;
+  assert.equal(
+    parsePokemonScreenshotText(oinkSummaryText, POKEMON_SPECIES, undefined, 'female').speciesName,
+    'Oinkologne (Female)'
+  );
+  assert.equal(
+    parsePokemonScreenshotText(oinkSummaryText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Oinkologne (Male)'
+  );
+
+  const indeedeeSummaryText = `CP 1950
+Indeedee
+27.5kg   PSYCHIC / NORMAL   0.90m
+40   INDEEDEE CANDY`;
+  assert.equal(
+    parsePokemonScreenshotText(indeedeeSummaryText, POKEMON_SPECIES, undefined, 'female').speciesName,
+    'Indeedee (Female)'
+  );
+  assert.equal(
+    parsePokemonScreenshotText(indeedeeSummaryText, POKEMON_SPECIES, undefined, 'male').speciesName,
+    'Indeedee (Male)'
+  );
+
+  // 3. Ralts & Kirlia: Female excludes Gallade; Male keeps both Gardevoir and Gallade
+  const ralts = POKEMON_SPECIES.find((s) => s.dexNumber === 280)!;
+  const kirlia = POKEMON_SPECIES.find((s) => s.dexNumber === 281)!;
+  assert.deepEqual(
+    getReachableEvolutionStages(ralts, POKEMON_SPECIES, 'female').map((s) => s.name),
+    ['Gardevoir', 'Kirlia', 'Ralts']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(ralts, POKEMON_SPECIES, 'male')
+      .map((s) => s.name)
+      .sort(),
+    ['Gallade', 'Gardevoir', 'Kirlia', 'Ralts']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(kirlia, POKEMON_SPECIES, 'female').map((s) => s.name),
+    ['Gardevoir', 'Kirlia']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(kirlia, POKEMON_SPECIES, 'male')
+      .map((s) => s.name)
+      .sort(),
+    ['Gallade', 'Gardevoir', 'Kirlia']
+  );
+
+  // 4. Snorunt: Male excludes Froslass; Female keeps Glalie and Froslass
+  const snorunt = POKEMON_SPECIES.find((s) => s.dexNumber === 361)!;
+  assert.deepEqual(
+    getReachableEvolutionStages(snorunt, POKEMON_SPECIES, 'male').map((s) => s.name),
+    ['Glalie', 'Snorunt']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(snorunt, POKEMON_SPECIES, 'female')
+      .map((s) => s.name)
+      .sort(),
+    ['Froslass', 'Glalie', 'Snorunt']
+  );
+
+  // 5. Combee & Salandit: Male cannot evolve!
+  const combee = POKEMON_SPECIES.find((s) => s.dexNumber === 415)!;
+  const salandit = POKEMON_SPECIES.find((s) => s.dexNumber === 757)!;
+  assert.deepEqual(
+    getReachableEvolutionStages(combee, POKEMON_SPECIES, 'male').map((s) => s.name),
+    ['Combee']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(combee, POKEMON_SPECIES, 'female').map((s) => s.name),
+    ['Vespiquen', 'Combee']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(salandit, POKEMON_SPECIES, 'male').map((s) => s.name),
+    ['Salandit']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(salandit, POKEMON_SPECIES, 'female').map((s) => s.name),
+    ['Salazzle', 'Salandit']
+  );
+
+  // 6. Burmy cloak lock + gender branch (Male -> Mothim; Female -> matching-cloak Wormadam)
+  const burmyTrash = POKEMON_SPECIES.find((s) => s.dexNumber === 412 && s.form === 'TRASH')!;
+  assert.deepEqual(
+    getReachableEvolutionStages(burmyTrash, POKEMON_SPECIES, 'male').map((s) => s.name),
+    ['Mothim', 'Burmy (Trash)']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(burmyTrash, POKEMON_SPECIES, 'female').map((s) => s.name),
+    ['Wormadam (Trash)', 'Burmy (Trash)']
+  );
+
+  // 7. Basculin White-Striped -> Basculegion Male/Female
+  const basculinWs = POKEMON_SPECIES.find((s) => s.id === '0550-basculin-white_striped')!;
+  assert.deepEqual(
+    getReachableEvolutionStages(basculinWs, POKEMON_SPECIES, 'male').map((s) => s.name),
+    ['Basculegion (Male)', 'Basculin (White-Striped)']
+  );
+  assert.deepEqual(
+    getReachableEvolutionStages(basculinWs, POKEMON_SPECIES, 'female').map((s) => s.name),
+    ['Basculegion (Female)', 'Basculin (White-Striped)']
+  );
+
+  // 8. 2-step linker propagates gender from Summary to Appraisal-linked ScanInput
+  const lechonkSummary = parsePokemonScreenshotText(
+    `CP 310
+Lechonk
+10.5kg   NORMAL   0.52m
+120   LECHONK CANDY`,
+    POKEMON_SPECIES,
+    undefined,
+    'female'
+  );
+  assert.equal(lechonkSummary.gender, 'female');
+  const step1 = applyScannedFrameToLinker(
+    INITIAL_LINKED_SCAN_STATE,
+    {
+      speciesName: 'Lechonk',
+      baseHeight: 0.5,
+      baseWeight: 10.2,
+      height: 0.52,
+      weight: 10.5,
+      sizeClass: 'Normal',
+      ivAttack: 10,
+      ivDefense: 10,
+      ivHp: 10,
+    },
+    lechonkSummary,
+    POKEMON_SPECIES,
+    { now: 1000 }
+  );
+  const lechonkAppraisal = parsePokemonScreenshotText(
+    `CP 310
+Lechonk
+10.5kg
+This Lechonk was caught on 12/16/2026.`,
+    POKEMON_SPECIES,
+    { detected: true, ivAttack: 0, ivDefense: 15, ivHp: 14 },
+    'unknown'
+  );
+  const step2 = applyScannedFrameToLinker(
+    step1.nextLinkState,
+    step1.nextInput,
+    lechonkAppraisal,
+    POKEMON_SPECIES,
+    { now: 2500 }
+  );
+  assert.equal(step2.completedFullPokemon, true);
+  assert.equal(step2.nextInput.gender, 'female');
+
+  // 9. Byte-identical Web and Android speciesSeed.json
+  const webSeed = fs.readFileSync(path.join(root, 'src/data/speciesSeed.json'), 'utf8');
+  const androidSeed = fs.readFileSync(
+    path.join(root, 'android/app/src/main/assets/speciesSeed.json'),
+    'utf8'
+  );
+  assert.equal(webSeed, androidSeed);
+});
+
+test('XXL & XXS size-before-PvP combo defaults ON for both Web & Android and migrates cleanly', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  // 1. Default ON for both XXL and XXS PvP combos
+  assert.equal(DEFAULT_PVP_NAMING_CONFIG.defaultXxlCombo, true);
+  assert.equal(DEFAULT_PVP_NAMING_CONFIG.defaultXxsCombo, true);
+
+  // 2. XXL Shadow Tentacool -> ▲1026U●585Te (size prefix before PvP rank)
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Tentacruel',
+      league: 'U',
+      rank: 585,
+      isShadow: true,
+      shadowPrefix: '●',
+      xxlScore: 1026,
+      xxlSymbol: '▲',
+      scoreDigits: 4,
+      maxLength: 12,
+    }),
+    '▲1026U●585Te'
+  );
+
+  // 3. XXS Bulbasaur -> x240G10Bul2+ (XXS size prefix before PvP rank)
+  assert.equal(
+    formatPvpNickname({
+      speciesName: 'Bulbasaur',
+      league: 'G',
+      rank: 10,
+      dualMoved: true,
+      legacyMove: true,
+      xxlScore: 240,
+      xxlSymbol: 'x',
+      scoreDigits: 3,
+      maxLength: 12,
+    }),
+    'x240G10Bul2+'
+  );
+
+  // 4. Legacy config migration: missing defaultXxsCombo upgrades both to true; explicit false stays false
+  const legacyRemote: Partial<NamingConfig> = {
+    maxLength: 12,
+    order: 'symbol-score-name',
+    pvpNaming: {
+      greatPrefix: 'G',
+      ultraPrefix: 'U',
+      dualMoveSymbol: '2',
+      legacyMoveSymbol: '+',
+      shadowPrefix: 'Ⓢ',
+      purifiedPrefix: 'Ⓟ',
+      rankDigits: 0,
+      defaultXxlCombo: false,
+    },
+  };
+  const migrated = mergeNamingConfigLww(DEFAULT_NAMING_CONFIG, 0, legacyRemote, 5000);
+  assert.equal(migrated.config.pvpNaming?.defaultXxlCombo, true);
+  assert.equal(migrated.config.pvpNaming?.defaultXxsCombo, true);
+
+  const explicitOffRemote: Partial<NamingConfig> = {
+    maxLength: 12,
+    order: 'symbol-score-name',
+    pvpNaming: {
+      greatPrefix: 'G',
+      ultraPrefix: 'U',
+      dualMoveSymbol: '2',
+      legacyMoveSymbol: '+',
+      shadowPrefix: 'Ⓢ',
+      purifiedPrefix: 'Ⓟ',
+      rankDigits: 0,
+      defaultXxlCombo: false,
+      defaultXxsCombo: false,
+    },
+  };
+  const keptOff = mergeNamingConfigLww(DEFAULT_NAMING_CONFIG, 0, explicitOffRemote, 6000);
+  assert.equal(keptOff.config.pvpNaming?.defaultXxlCombo, false);
+  assert.equal(keptOff.config.pvpNaming?.defaultXxsCombo, false);
+
+  // 5. Android Kotlin parity contracts
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const pvpEngineKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt'),
+    'utf8'
+  );
+  const overlayKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/overlay/PokeScaleOverlayService.kt'),
+    'utf8'
+  );
+  const mainActivityKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/MainActivity.kt'),
+    'utf8'
+  );
+
+  assert.ok(showcaseKt.includes('pvpDefaultXxsCombo'));
+  assert.ok(showcaseKt.includes('defaultXxsCombo'));
+  assert.ok(showcaseKt.includes('val gender: PokemonGender = PokemonGender.UNKNOWN'));
+  assert.ok(pvpEngineKt.includes('fun isGenderSensitivePvpSpecies'));
+  assert.ok(pvpEngineKt.includes('fun formatPvpStageLabel'));
+  assert.ok(pvpEngineKt.includes('gender: PokemonGender = PokemonGender.UNKNOWN'));
+  assert.ok(overlayKt.includes('includeXxsComboInPvp'));
+  assert.ok(overlayKt.includes('resolvePvpSizeCombo'));
+  assert.ok(overlayKt.includes('btnToggleGender'));
+  assert.ok(mainActivityKt.includes('switchPvpDefaultXxsCombo'));
+  assert.ok(mainActivityKt.includes('manualGenderChipViews'));
 });
 
 

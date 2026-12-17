@@ -55,6 +55,7 @@ import app.pokescale.scanner.engine.ActivePokemonScan
 import app.pokescale.scanner.engine.AppraisalBarScanner
 import app.pokescale.scanner.engine.NamingPreferences
 import app.pokescale.scanner.engine.OcrLineBox
+import app.pokescale.scanner.engine.PokemonGender
 import app.pokescale.scanner.engine.PokemonSpeciesEntry
 import app.pokescale.scanner.engine.PvpRankingEngine
 import app.pokescale.scanner.engine.ShowcaseEngine
@@ -224,7 +225,9 @@ class PokeScaleOverlayService : Service() {
             val svc = activeService ?: return
             svc.mainHandler.post {
                 svc.forceNextScan = true
-                svc.includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(svc).pvpDefaultXxlCombo
+                val prefs = ShowcaseEngine.loadNamingPreferences(svc)
+                svc.includeXxlComboInPvp = prefs.pvpDefaultXxlCombo
+                svc.includeXxsComboInPvp = prefs.pvpDefaultXxsCombo
                 svc.hudPrefs = loadHudPrefs(svc)
                 svc.applyHudOpacity()
                 svc.currentActiveScan?.let { svc.updateFloatingHudUi(it) }
@@ -283,6 +286,7 @@ class PokeScaleOverlayService : Service() {
     private var btnToggleShadow: TextView? = null
     private var btnTogglePurified: TextView? = null
     private var btnToggleLucky: TextView? = null
+    private var btnToggleGender: TextView? = null
     private var pvpStatsRowsContainer: LinearLayout? = null
     private var tvPvpSkippedNote: TextView? = null
     private var btnCopyNow: TextView? = null
@@ -294,7 +298,9 @@ class PokeScaleOverlayService : Service() {
     private var manualShadowOverride: Boolean? = null
     private var manualPurifiedOverride: Boolean? = null
     private var manualLuckyOverride: Boolean? = null
-    private var includeXxlComboInPvp: Boolean = false
+    private var manualGenderOverride: PokemonGender? = null
+    private var includeXxlComboInPvp: Boolean = true
+    private var includeXxsComboInPvp: Boolean = true
     private var selectedHudOption: SelectedHudOption = SelectedHudOption.DefaultSize
 
     private val readerLock = Any()
@@ -337,7 +343,9 @@ class PokeScaleOverlayService : Service() {
         super.onCreate()
         activeService = this
         speciesCatalog = ShowcaseEngine.loadSpeciesCatalog(this)
-        includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(this).pvpDefaultXxlCombo
+        val initialNaming = ShowcaseEngine.loadNamingPreferences(this)
+        includeXxlComboInPvp = initialNaming.pvpDefaultXxlCombo
+        includeXxsComboInPvp = initialNaming.pvpDefaultXxsCombo
         hudPrefs = loadHudPrefs(this)
         createNotificationChannel()
     }
@@ -547,7 +555,10 @@ class PokeScaleOverlayService : Service() {
                     manualShadowOverride = null
                     manualPurifiedOverride = null
                     manualLuckyOverride = null
-                    includeXxlComboInPvp = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService).pvpDefaultXxlCombo
+                    manualGenderOverride = null
+                    val resetNaming = ShowcaseEngine.loadNamingPreferences(this@PokeScaleOverlayService)
+                    includeXxlComboInPvp = resetNaming.pvpDefaultXxlCombo
+                    includeXxsComboInPvp = resetNaming.pvpDefaultXxsCombo
                     if (resolvedScan == null) {
                         // New weight caught mid-swipe before height settled: clear stale HUD & rescan immediately
                         currentActiveScan = null
@@ -808,6 +819,7 @@ class PokeScaleOverlayService : Service() {
                 if (matchedSp == null) {
                     formatDefaultSizeNickname(scan, namingPrefs)
                 } else {
+                    val effGender = effectiveGender(scan, matchedSp)
                     val eval = if (opt.asPurified && effShadow) {
                         PvpRankingEngine.evaluatePurifiedPvpStages(
                             species = matchedSp,
@@ -815,7 +827,8 @@ class PokeScaleOverlayService : Service() {
                             shadowIvDefense = scan.ivDefense,
                             shadowIvHp = scan.ivHp,
                             catalog = speciesCatalog,
-                            observedShadowCp = scan.cp
+                            observedShadowCp = scan.cp,
+                            gender = effGender
                         ).evaluation
                     } else {
                         PvpRankingEngine.evaluatePvpStages(
@@ -824,7 +837,8 @@ class PokeScaleOverlayService : Service() {
                             ivDefense = scan.ivDefense,
                             ivHp = scan.ivHp,
                             catalog = speciesCatalog,
-                            observedCp = scan.cp
+                            observedCp = scan.cp,
+                            gender = effGender
                         )
                     }
                     val targetStage = eval.stages.firstOrNull {
@@ -834,7 +848,11 @@ class PokeScaleOverlayService : Service() {
                         it.league.equals(opt.league, ignoreCase = true)
                     }
                     if (targetStage != null && targetEntry != null) {
-                        val isXxl = hasSummaryHeight && scan.sizeClass == "XXL" && scan.score.totalScore > 0
+                        val (comboScore, comboSymbol, comboDigits) = resolvePvpSizeCombo(
+                            scan = scan,
+                            namingPrefs = namingPrefs,
+                            hasSummaryHeight = hasSummaryHeight
+                        )
                         PvpRankingEngine.formatPvpNickname(
                             speciesName = targetStage.species.name,
                             league = targetEntry.league,
@@ -845,9 +863,9 @@ class PokeScaleOverlayService : Service() {
                             isPurified = if (opt.asPurified) true else effPurified,
                             shadowPrefix = namingPrefs.pvpShadowPrefix,
                             purifiedPrefix = namingPrefs.pvpPurifiedPrefix,
-                            xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
-                            xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
-                            scoreDigits = namingPrefs.scoreDigits,
+                            xxlScore = comboScore,
+                            xxlSymbol = comboSymbol,
+                            scoreDigits = comboDigits,
                             maxLength = namingPrefs.maxLength,
                             greatPrefix = namingPrefs.pvpGreatPrefix,
                             ultraPrefix = namingPrefs.pvpUltraPrefix,
@@ -961,6 +979,7 @@ class PokeScaleOverlayService : Service() {
                     val matchedSp = findMatchedSpeciesForScan(scan)
                     if (matchedSp != null) {
                         val effShadow = effectiveShadow(scan)
+                        val effGender = effectiveGender(scan, matchedSp)
                         val asPur = option.asPurified && effShadow
                         val purEval = if (asPur) {
                             PvpRankingEngine.evaluatePurifiedPvpStages(
@@ -969,7 +988,8 @@ class PokeScaleOverlayService : Service() {
                                 shadowIvDefense = scan.ivDefense,
                                 shadowIvHp = scan.ivHp,
                                 catalog = speciesCatalog,
-                                observedShadowCp = scan.cp
+                                observedShadowCp = scan.cp,
+                                gender = effGender
                             )
                         } else {
                             null
@@ -980,7 +1000,8 @@ class PokeScaleOverlayService : Service() {
                             ivDefense = scan.ivDefense,
                             ivHp = scan.ivHp,
                             catalog = speciesCatalog,
-                            observedCp = scan.cp
+                            observedCp = scan.cp,
+                            gender = effGender
                         )
                         val stage = eval.stages.firstOrNull { it.species.name.equals(option.stageSpeciesName, ignoreCase = true) }
                         val entry = stage?.leagues?.firstOrNull { it.league.equals(option.league, ignoreCase = true) }
@@ -1028,7 +1049,8 @@ class PokeScaleOverlayService : Service() {
                             shadowIvDefense = scan.ivDefense,
                             shadowIvHp = scan.ivHp,
                             catalog = speciesCatalog,
-                            observedShadowCp = scan.cp
+                            observedShadowCp = scan.cp,
+                            gender = effectiveGender(scan, matchedSp)
                         )
                         if (PvpCandidateStore.isMasterLeagueEligibleIv(purEval.purifiedAtk, purEval.purifiedDef, purEval.purifiedHp)) {
                             val purScan = scan.copy(
@@ -1429,13 +1451,18 @@ class PokeScaleOverlayService : Service() {
             }
         }
         val xxlComboBtn = TextView(this).apply {
-            text = "XXL+PvP: OFF"
+            text = "XXL+PvP: ON"
             visibility = View.GONE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(7), dp(4), dp(7), dp(4))
             setOnClickListener {
-                includeXxlComboInPvp = !includeXxlComboInPvp
+                val isXxs = currentActiveScan?.sizeClass?.equals("XXS", ignoreCase = true) == true
+                if (isXxs) {
+                    includeXxsComboInPvp = !includeXxsComboInPvp
+                } else {
+                    includeXxlComboInPvp = !includeXxlComboInPvp
+                }
                 currentActiveScan?.let { onPokemonScanned(it) }
             }
         }
@@ -1490,14 +1517,56 @@ class PokeScaleOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(7), dp(4), dp(7), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
             setOnClickListener {
                 manualLuckyOverride = !effectiveLucky(currentActiveScan)
                 currentActiveScan?.let { onPokemonScanned(it) }
             }
         }
+        val genderBtn = TextView(this).apply {
+            text = "Gender: Auto"
+            visibility = View.GONE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setOnClickListener {
+                val scan = currentActiveScan ?: return@setOnClickListener
+                val matchedSp = findMatchedSpeciesForScan(scan)
+                val cur = effectiveGender(scan, matchedSp)
+                val next = when (cur) {
+                    PokemonGender.UNKNOWN -> PokemonGender.MALE
+                    PokemonGender.MALE -> PokemonGender.FEMALE
+                    PokemonGender.FEMALE -> PokemonGender.UNKNOWN
+                }
+                manualGenderOverride = next
+                if (matchedSp != null && next != PokemonGender.UNKNOWN) {
+                    val targetSibling = speciesCatalog.firstOrNull {
+                        it.dexNumber == matchedSp.dexNumber &&
+                            it.form.equals(next.name, ignoreCase = true)
+                    }
+                    if (targetSibling != null) {
+                        onPokemonScanned(
+                            scan.copy(
+                                speciesName = targetSibling.name,
+                                baseHeight = targetSibling.baseHeight,
+                                baseWeight = targetSibling.baseWeight,
+                                xxlMaxRatio = targetSibling.xxlMaxRatio,
+                                gender = next
+                            )
+                        )
+                        return@setOnClickListener
+                    }
+                }
+                onPokemonScanned(scan)
+            }
+        }
         specialFlagsRow.addView(shadowBtn)
         specialFlagsRow.addView(purifiedBtn)
         specialFlagsRow.addView(luckyBtn)
+        specialFlagsRow.addView(genderBtn)
 
         val statsRows = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1627,6 +1696,7 @@ class PokeScaleOverlayService : Service() {
         btnToggleShadow = shadowBtn
         btnTogglePurified = purifiedBtn
         btnToggleLucky = luckyBtn
+        btnToggleGender = genderBtn
         pvpStatsRowsContainer = statsRows
         tvPvpSkippedNote = skippedNote
         btnCopyNow = copyNowBtn
@@ -1664,6 +1734,38 @@ class PokeScaleOverlayService : Service() {
 
     private fun effectiveLucky(scan: ActivePokemonScan?): Boolean =
         manualLuckyOverride ?: (scan?.isLucky == true)
+
+    private fun effectiveGender(
+        scan: ActivePokemonScan?,
+        matchedSp: PokemonSpeciesEntry?
+    ): PokemonGender {
+        manualGenderOverride?.let { return it }
+        val scanGender = scan?.gender ?: PokemonGender.UNKNOWN
+        if (scanGender != PokemonGender.UNKNOWN) return scanGender
+        if (matchedSp != null) {
+            val req = ShowcaseEngine.requiredGenderForSpecies(matchedSp)
+            if (req != PokemonGender.UNKNOWN) return req
+        }
+        return PokemonGender.UNKNOWN
+    }
+
+    private fun resolvePvpSizeCombo(
+        scan: ActivePokemonScan,
+        namingPrefs: NamingPreferences,
+        hasSummaryHeight: Boolean
+    ): Triple<Int?, String, Int> {
+        if (!hasSummaryHeight || scan.score.totalScore <= 0) {
+            return Triple(null, namingPrefs.xxlSymbol.ifEmpty { "X" }, namingPrefs.scoreDigits)
+        }
+        return when {
+            scan.sizeClass.equals("XXL", ignoreCase = true) && includeXxlComboInPvp ->
+                Triple(scan.score.totalScore, namingPrefs.xxlSymbol.ifEmpty { "X" }, namingPrefs.scoreDigits)
+            scan.sizeClass.equals("XXS", ignoreCase = true) && includeXxsComboInPvp ->
+                Triple(scan.score.totalScore, namingPrefs.xxsSymbol.ifEmpty { "x" }, namingPrefs.xxsScoreDigits)
+            else ->
+                Triple(null, namingPrefs.xxlSymbol.ifEmpty { "X" }, namingPrefs.scoreDigits)
+        }
+    }
 
     private fun styleFlagChip(view: TextView?, active: Boolean, activeBgHex: String, activeStrokeHex: String) {
         view ?: return
@@ -1758,8 +1860,16 @@ class PokeScaleOverlayService : Service() {
         val isPurified = effectivePurified(scan)
         val isLucky = effectiveLucky(scan)
         val isXxl = hasSummaryHeight && scan.sizeClass.equals("XXL", ignoreCase = true) && scan.score.totalScore > 0
-        val isXxs = hasSummaryHeight && scan.sizeClass.equals("XXS", ignoreCase = true)
+        val isXxs = hasSummaryHeight && scan.sizeClass.equals("XXS", ignoreCase = true) && scan.score.totalScore > 0
         val isXl = hasSummaryHeight && scan.sizeClass.equals("XL", ignoreCase = true)
+        val effGender = effectiveGender(scan, matchedSp)
+        val isGenderSensitive = matchedSp != null &&
+            PvpRankingEngine.isGenderSensitivePvpSpecies(matchedSp, speciesCatalog)
+        val (comboScore, comboSymbol, comboDigits) = resolvePvpSizeCombo(
+            scan = scan,
+            namingPrefs = namingPrefs,
+            hasSummaryHeight = hasSummaryHeight
+        )
 
         val dualSym = namingPrefs.pvpDualMoveSymbol.ifEmpty { "2" }
         val legacySym = namingPrefs.pvpLegacyMoveSymbol.ifEmpty { "+" }
@@ -1770,9 +1880,10 @@ class PokeScaleOverlayService : Service() {
         btnToggleLegacyMove?.text = "Legacy ($legacySym): ${if (legacyMove) "ON" else "OFF"}"
         styleFlagChip(btnToggleLegacyMove, legacyMove, "#B30284C7", "#CC38BDF8")
 
-        btnToggleXxlCombo?.visibility = if (isXxl) View.VISIBLE else View.GONE
-        btnToggleXxlCombo?.text = "XXL+PvP: ${if (includeXxlComboInPvp) "ON" else "OFF"}"
-        styleFlagChip(btnToggleXxlCombo, includeXxlComboInPvp, "#CCD97706", "#EEFBBF24")
+        btnToggleXxlCombo?.visibility = if (isXxl || isXxs) View.VISIBLE else View.GONE
+        val comboActive = if (isXxs) includeXxsComboInPvp else includeXxlComboInPvp
+        btnToggleXxlCombo?.text = "${if (isXxs) "XXS" else "XXL"}+PvP: ${if (comboActive) "ON" else "OFF"}"
+        styleFlagChip(btnToggleXxlCombo, comboActive, "#CCD97706", "#EEFBBF24")
 
         btnToggleShadow?.text = "Shadow ✦${if (isShadow) " ✓" else ""}"
         styleFlagChip(btnToggleShadow, isShadow, "#B36D28D9", "#CCA78BFA")
@@ -1782,6 +1893,19 @@ class PokeScaleOverlayService : Service() {
 
         btnToggleLucky?.text = "Lucky ✦${if (isLucky) " ✓" else ""}"
         styleFlagChip(btnToggleLucky, isLucky, "#B3D97706", "#EEFBBF24")
+
+        btnToggleGender?.visibility = if (isGenderSensitive) View.VISIBLE else View.GONE
+        btnToggleGender?.text = when (effGender) {
+            PokemonGender.MALE -> "Gender: ♂"
+            PokemonGender.FEMALE -> "Gender: ♀"
+            PokemonGender.UNKNOWN -> "Gender: Auto"
+        }
+        styleFlagChip(
+            btnToggleGender,
+            effGender != PokemonGender.UNKNOWN,
+            if (effGender == PokemonGender.FEMALE) "#B3DB2777" else "#B30284C7",
+            if (effGender == PokemonGender.FEMALE) "#CCF472B6" else "#CC38BDF8"
+        )
 
         // Column Headers: Great | Ultra | IVs
         greatCol.addView(buildHudColumnHeader("Great", "#7DD3FC"))
@@ -1822,7 +1946,8 @@ class PokeScaleOverlayService : Service() {
                 shadowIvDefense = scan.ivDefense,
                 shadowIvHp = scan.ivHp,
                 catalog = speciesCatalog,
-                observedShadowCp = scan.cp
+                observedShadowCp = scan.cp,
+                gender = effGender
             )
         } else {
             null
@@ -1941,12 +2066,13 @@ class PokeScaleOverlayService : Service() {
                 ivDefense = scan.ivDefense,
                 ivHp = scan.ivHp,
                 catalog = speciesCatalog,
-                observedCp = scan.cp
+                observedCp = scan.cp,
+                gender = effGender
             )
 
             for (stage in eval.stages) {
                 skippedMessages.addAll(stage.skippedNotes)
-                val shortName = stage.species.baseSpeciesName
+                val shortName = PvpRankingEngine.formatPvpStageLabel(stage.species.name)
 
                 for (entry in stage.leagues) {
                     val formatted = PvpRankingEngine.formatPvpNickname(
@@ -1959,9 +2085,9 @@ class PokeScaleOverlayService : Service() {
                         isPurified = isPurified,
                         shadowPrefix = namingPrefs.pvpShadowPrefix,
                         purifiedPrefix = namingPrefs.pvpPurifiedPrefix,
-                        xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
-                        xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
-                        scoreDigits = namingPrefs.scoreDigits,
+                        xxlScore = comboScore,
+                        xxlSymbol = comboSymbol,
+                        scoreDigits = comboDigits,
                         maxLength = namingPrefs.maxLength,
                         greatPrefix = namingPrefs.pvpGreatPrefix,
                         ultraPrefix = namingPrefs.pvpUltraPrefix,
@@ -1994,7 +2120,7 @@ class PokeScaleOverlayService : Service() {
                         text = String.format(
                             Locale.US,
                             "%s · %s #%d (%.1f%%) · L%.1f %dCP · %d/%d/%d → %s",
-                            stage.species.baseSpeciesName,
+                            shortName,
                             entry.league,
                             entry.rank,
                             entry.statProductPct,
@@ -2022,7 +2148,7 @@ class PokeScaleOverlayService : Service() {
                 var addedPurGreatHeader = false
                 var addedPurUltraHeader = false
                 for (stage in purEval.evaluation.stages) {
-                    val shortName = stage.species.baseSpeciesName
+                    val shortName = PvpRankingEngine.formatPvpStageLabel(stage.species.name)
                     for (entry in stage.leagues) {
                         val isGreat = entry.league == "G"
                         val targetCol = if (isGreat) greatCol else ultraCol
@@ -2053,9 +2179,9 @@ class PokeScaleOverlayService : Service() {
                             isPurified = true,
                             shadowPrefix = namingPrefs.pvpShadowPrefix,
                             purifiedPrefix = namingPrefs.pvpPurifiedPrefix,
-                            xxlScore = if (includeXxlComboInPvp && isXxl) scan.score.totalScore else null,
-                            xxlSymbol = namingPrefs.xxlSymbol.ifEmpty { "X" },
-                            scoreDigits = namingPrefs.scoreDigits,
+                            xxlScore = comboScore,
+                            xxlSymbol = comboSymbol,
+                            scoreDigits = comboDigits,
                             maxLength = namingPrefs.maxLength,
                             greatPrefix = namingPrefs.pvpGreatPrefix,
                             ultraPrefix = namingPrefs.pvpUltraPrefix,
@@ -2086,7 +2212,7 @@ class PokeScaleOverlayService : Service() {
                             text = String.format(
                                 Locale.US,
                                 "%s Pur · %s #%d (%.1f%%) · L%.1f %dCP · %d/%d/%d → %s",
-                                stage.species.baseSpeciesName,
+                                shortName,
                                 entry.league,
                                 entry.rank,
                                 entry.statProductPct,
@@ -2235,11 +2361,17 @@ class PokeScaleOverlayService : Service() {
         } else {
             ""
         }
+        val genderGlyph = when (effectiveGender(scan, findMatchedSpeciesForScan(scan))) {
+            PokemonGender.MALE -> " ♂"
+            PokemonGender.FEMALE -> " ♀"
+            PokemonGender.UNKNOWN -> ""
+        }
         tvMeta?.text = String.format(
             Locale.US,
-            "%s%s (%s) · %.2fm · %.2fkg · %s",
+            "%s%s%s (%s) · %.2fm · %.2fkg · %s",
             statusPrefix,
             scan.speciesName,
+            genderGlyph,
             scan.sizeClass,
             scan.heightM,
             scan.weightKg,

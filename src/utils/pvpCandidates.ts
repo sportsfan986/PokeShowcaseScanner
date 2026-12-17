@@ -123,7 +123,7 @@ export function buildPvpCandidateFromTap(params: {
       return null;
     }
     const ml = baseSpecies
-      ? calculateMasterLeagueCandidate(baseSpecies, atkIv, defIv, staIv, catalog)
+      ? calculateMasterLeagueCandidate(baseSpecies, atkIv, defIv, staIv, catalog, input.gender ?? 'unknown')
       : null;
     const targetSpeciesName = ml?.targetSpecies.name ?? scannedSpeciesName;
     const targetLevel = ml?.rankEntry.targetLevel ?? 50.0;

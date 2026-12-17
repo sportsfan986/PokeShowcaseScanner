@@ -233,7 +233,7 @@ object PvpCandidateStore {
 
         val ivPct = (((atk + def + hp) / 45.0) * 1000.0).roundToInt() / 10.0
         val mlPair = baseSp?.let {
-            PvpRankingEngine.calculateMasterLeagueCandidate(it, atk, def, hp, catalog)
+            PvpRankingEngine.calculateMasterLeagueCandidate(it, atk, def, hp, catalog, scan.gender)
         }
         val targetSpeciesName = mlPair?.first?.name ?: scannedName
         val targetLevel = mlPair?.second?.targetLevel ?: 50.0

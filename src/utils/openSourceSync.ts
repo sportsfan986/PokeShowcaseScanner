@@ -120,6 +120,9 @@ const FORM_LABEL_MAP: Record<string, string> = {
   PIROUETTE: 'Pirouette',
   BLADE: 'Blade',
   SHIELD: 'Shield',
+  MALE: 'Male',
+  FEMALE: 'Female',
+  WHITE_STRIPED: 'White-Striped',
 };
 
 const IGNORED_FORM_PATTERNS = [
@@ -471,11 +474,26 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
     const h = Number(ps.pokedexHeightM!.toFixed(3));
     const w = Number(ps.pokedexWeightKg!.toFixed(3));
     const { xxlThresholdRatio, xxlMaxRatio } = computeSizeRatios(h, sizeSettings);
+    const evoMeta = extractEvolutionMeta(ps);
     const hasDifferentDimensions =
       h !== base.baseHeight || w !== base.baseWeight || xxlMaxRatio !== base.xxlMaxRatio;
+    const hasDifferentStats =
+      (ps.stats?.baseAttack != null && ps.stats.baseAttack !== base.baseAttack) ||
+      (ps.stats?.baseDefense != null && ps.stats.baseDefense !== base.baseDefense) ||
+      (ps.stats?.baseStamina != null && ps.stats.baseStamina !== base.baseStamina);
+    const hasDifferentEvolution =
+      (evoMeta.evolveCandyCost ?? null) !== (base.evolveCandyCost ?? null);
     const isKnownCanonicalForm = Boolean(FORM_LABEL_MAP[suffix]);
 
-    if (!isKnownCanonicalForm && (isLikelyCostumeSuffix(suffix) || !hasDifferentDimensions)) {
+    if (suffix === 'MALE' || suffix === 'FEMALE') {
+      if (!hasDifferentStats && !hasDifferentDimensions && !hasDifferentEvolution) {
+        continue;
+      }
+    } else if (
+      !isKnownCanonicalForm &&
+      (isLikelyCostumeSuffix(suffix) ||
+        (!hasDifferentDimensions && !hasDifferentStats && !hasDifferentEvolution))
+    ) {
       continue;
     }
 
@@ -523,7 +541,6 @@ export function parseGameMasterSpecies(entries: unknown[]): PokemonSpecies[] {
     );
     const familyId = ps.familyId || base.familyId || `FAMILY_${ps.pokemonId!}`;
     const candyName = extractCandyNameFromFamilyId(familyId, base.candyName || base.name);
-    const evoMeta = extractEvolutionMeta(ps);
 
     formsResult.push({
       id: `${String(dex).padStart(4, '0')}-${ps.pokemonId!.toLowerCase()}-${suffix.toLowerCase()}`,

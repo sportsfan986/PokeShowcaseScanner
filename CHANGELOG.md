@@ -2,6 +2,12 @@
 
 All notable changes to **PokeScale** (`app.pokescale.scanner`) are documented in this file.
 
+## [1.4.0] - 2026-12-16
+
+### Added
+- **Gender-Branched PvP Evolutions & Dimorphic Stats (Web & Android)**: Differentiates male and female PvP evolutions and stats across **Lechonk → Oinkologne (Male / Female)**, **Ralts / Kirlia → Gardevoir / Gallade**, **Snorunt → Glalie / Froslass**, **Burmy → Wormadam (cloak-locked) / Mothim**, **Combee** & **Salandit** (Male cannot evolve), **Indeedee (Male / Female)**, and **Basculin (White-Striped) → Basculegion (Male / Female)**, with `♂`/`♀` stage labels, 2-step linker gender propagation, and quick `All / ♂ / ♀` selectors on the Floating HUD, Android Manual tab, and Web PvP card.
+- **Default-ON XXL & XXS Size-Before-PvP Combo Naming**: Enables both `defaultXxlCombo` and `defaultXxsCombo` (`true` by default, with Settings toggles and legacy config migration) so XXL (`X####` / `▲####`) and XXS (`x###`) Showcase size prefixes automatically appear before PvP rank strings across the Android Floating HUD, Manual tab, and Web UI.
+
 ## [1.3.9] - 2026-12-14
 
 ### Added

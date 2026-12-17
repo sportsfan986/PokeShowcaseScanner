@@ -109,6 +109,7 @@ const PVP_PREVIEW_SAMPLES: Array<{
   isShadow?: boolean;
   isPurified?: boolean;
   xxlScore?: number;
+  xxsScore?: number;
   note: string;
 }> = [
   {
@@ -145,6 +146,15 @@ const PVP_PREVIEW_SAMPLES: Array<{
     legacyMove: true,
     xxlScore: 1080,
     note: 'XXL (1080) + Great #10 Combo · 2nd + Legacy',
+  },
+  {
+    species: 'Bulbasaur',
+    league: 'G',
+    rank: 10,
+    dualMoved: true,
+    legacyMove: true,
+    xxsScore: 240,
+    note: 'XXS (240) + Great #10 Combo · 2nd + Legacy',
   },
   {
     species: 'Mimikyu',
@@ -1023,21 +1033,39 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
               </div>
             </div>
 
-            <label className="flex items-start gap-2.5 cursor-pointer select-none pt-5">
-              <input
-                type="checkbox"
-                checked={pvpNaming.defaultXxlCombo}
-                onChange={(e) => updatePvpNaming({ defaultXxlCombo: e.target.checked })}
-                className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
-              />
-              <span className="text-xs text-slate-700 leading-relaxed">
-                <strong className="font-semibold text-slate-900">
-                  Default XXL + PvP Combo on XXL scans
-                </strong>{' '}
-                — automatically prefixes <span className="font-mono">X####</span> ahead of PvP rank
-                strings.
-              </span>
-            </label>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={pvpNaming.defaultXxlCombo}
+                  onChange={(e) => updatePvpNaming({ defaultXxlCombo: e.target.checked })}
+                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                />
+                <span className="text-xs text-slate-700 leading-relaxed">
+                  <strong className="font-semibold text-slate-900">
+                    Default XXL + PvP Combo on XXL scans
+                  </strong>{' '}
+                  — automatically prefixes <span className="font-mono">X####</span> ahead of PvP
+                  rank strings.
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={pvpNaming.defaultXxsCombo ?? true}
+                  onChange={(e) => updatePvpNaming({ defaultXxsCombo: e.target.checked })}
+                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                />
+                <span className="text-xs text-slate-700 leading-relaxed">
+                  <strong className="font-semibold text-slate-900">
+                    Default XXS + PvP Combo on XXS scans
+                  </strong>{' '}
+                  — automatically prefixes <span className="font-mono">x###</span> ahead of PvP
+                  rank strings.
+                </span>
+              </label>
+            </div>
           </div>
         </div>
       </section>
@@ -1072,9 +1100,13 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                 isPurified: Boolean(sample.isPurified),
                 shadowPrefix: pvpNaming.shadowPrefix,
                 purifiedPrefix: pvpNaming.purifiedPrefix,
-                xxlScore: sample.xxlScore ?? null,
-                xxlSymbol: config.symbols.XXL || 'X',
-                scoreDigits: config.scoreDigits,
+                xxlScore: sample.xxlScore ?? sample.xxsScore ?? null,
+                xxlSymbol: sample.xxsScore
+                  ? config.symbols.XXS || 'x'
+                  : config.symbols.XXL || 'X',
+                scoreDigits: sample.xxsScore
+                  ? config.xxsScoreDigits ?? 3
+                  : config.scoreDigits,
                 maxLength: config.maxLength,
                 greatPrefix: pvpNaming.greatPrefix,
                 ultraPrefix: pvpNaming.ultraPrefix,
@@ -1087,9 +1119,10 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                 : sample.isPurified
                 ? '-pur'
                 : '';
+              const sizeTag = sample.xxlScore ? 'xxl' : sample.xxsScore ? 'xxs' : 'std';
               return (
                 <div
-                  key={`${sample.species}-${sample.league}-${sample.rank}-${sample.xxlScore ?? 'std'}${statusTag}`}
+                  key={`${sample.species}-${sample.league}-${sample.rank}-${sizeTag}${statusTag}`}
                   className="py-2.5 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
@@ -1103,7 +1136,7 @@ export function NamingConfigPanel({ config, onChange }: NamingConfigPanelProps) 
                   </div>
                   <div className="text-right shrink-0">
                     <code
-                      data-testid={`pvp-preview-${sample.species.toLowerCase()}-${sample.league}-${sample.xxlScore ? 'xxl' : 'std'}${statusTag}`}
+                      data-testid={`pvp-preview-${sample.species.toLowerCase()}-${sample.league}-${sizeTag}${statusTag}`}
                       className="block font-mono text-sm font-bold text-blue-900"
                     >
                       {formatted}

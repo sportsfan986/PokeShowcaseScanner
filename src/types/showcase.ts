@@ -1,5 +1,7 @@
 export type SizeClass = 'XXS' | 'XS' | 'Normal' | 'XL' | 'XXL';
 
+export type PokemonGender = 'male' | 'female' | 'unknown';
+
 export type NamingOrder = 'symbol-score-name' | 'score-symbol-name' | 'name-symbol-score';
 
 export type NameCaseMode = 'title' | 'upper' | 'lower';
@@ -159,6 +161,7 @@ export interface ScanInput {
   isShadow?: boolean;
   isPurified?: boolean;
   isLucky?: boolean;
+  gender?: PokemonGender;
   detectedMoves?: string[];
   comparisonMode?: ShowcaseComparisonMode;
   baselineSpeciesName?: string;
@@ -193,7 +196,8 @@ export interface PvpNamingConfig {
   shadowPrefix: string; // Default "Ⓢ" (supports "", "●", "S", etc.)
   purifiedPrefix: string; // Default "Ⓟ" (supports "", "○", "P", etc.)
   rankDigits: 0 | 2 | 3; // Default 0 (unpadded e.g. G10Bulbasa2+); 3 -> G010Bulbas2+
-  defaultXxlCombo: boolean; // Default false; true auto-enables X####G###Name2+ on XXL Pokémon
+  defaultXxlCombo: boolean; // Default true; auto-enables X####G###Name2+ on XXL Pokémon
+  defaultXxsCombo?: boolean; // Default true; auto-enables x###G###Name2+ on XXS Pokémon
 }
 
 export interface NamingConfig {
@@ -261,6 +265,7 @@ export interface LocalScanResult {
   isShadow: boolean;
   isPurified: boolean;
   isLucky: boolean;
+  gender?: PokemonGender;
   moveDetection?: MoveDetectionResult;
   confidence: 'high' | 'medium' | 'low';
   rawOcrText: string;
