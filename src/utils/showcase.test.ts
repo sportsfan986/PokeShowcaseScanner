@@ -5777,6 +5777,37 @@ test('XXL & XXS size-before-PvP combo defaults ON for both Web & Android and mig
   assert.ok(mainActivityKt.includes('manualGenderChipViews'));
 });
 
+test('Android Closed Beta banner uses exact zero-PII Google Group & Play Store testing URLs and is wired into Web/PWA', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const bannerTsx = fs.readFileSync(
+    path.join(root, 'src/components/AndroidClosedBetaBanner.tsx'),
+    'utf8'
+  );
+  const appTsx = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const apkPanelTsx = fs.readFileSync(
+    path.join(root, 'src/components/AndroidApkPanel.tsx'),
+    'utf8'
+  );
+
+  assert.ok(bannerTsx.includes('https://groups.google.com/g/pokescale-testers'));
+  assert.ok(bannerTsx.includes('https://play.google.com/apps/testing/app.pokescale.scanner'));
+  assert.ok(bannerTsx.includes('Android Closed Beta (Google Play)'));
+  assert.ok(bannerTsx.includes('Member emails hidden'));
+  assert.ok(bannerTsx.includes('100% free, ad-free, and'));
+  assert.ok(bannerTsx.includes('same Gmail active in Google Play Store'));
+  assert.ok(bannerTsx.includes('pokescale.androidBetaBannerDismissed.v1'));
+  assert.ok(bannerTsx.includes('isIOS'));
+  assert.ok(bannerTsx.includes('rel="noopener noreferrer"'));
+  assert.ok(!bannerTsx.includes('Play Billing') && !bannerTsx.includes('AdMob'));
+  assert.ok(!bannerTsx.includes('mailto:') && !bannerTsx.includes('@gmail.com'));
+  assert.ok(appTsx.includes('<AndroidClosedBetaBanner variant="banner" />'));
+  assert.ok(apkPanelTsx.includes('<AndroidClosedBetaBanner variant="card" />'));
+  assert.ok(!apkPanelTsx.includes('Play Billing'));
+});
+
 
 
 

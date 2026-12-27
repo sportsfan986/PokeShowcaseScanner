@@ -35,6 +35,7 @@ import {
   formatShowcaseNickname,
   shouldShowShowcaseScore,
 } from '../utils/showcase';
+import { AndroidClosedBetaBanner } from './AndroidClosedBetaBanner';
 import { FormulaGuidePanel } from './FormulaGuidePanel';
 import { PvpLeagueCard, type SelectedNamingOptionMode } from './PvpLeagueCard';
 
@@ -530,6 +531,9 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
             </section>
           )}
 
+          {/* Featured 2-Step Google Play Closed Beta Card */}
+          <AndroidClosedBetaBanner variant="card" />
+
           {/* Top 2-Column Split: Left = Download & 90s Cloud APK Build | Right = Interactive Real-Time Overlay Simulator */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Download Native Kotlin Project + Build APK in 90s */}
@@ -617,9 +621,8 @@ export function AndroidApkPanel({ namingConfig, onLogPvpCandidate }: AndroidApkP
                     </li>
                     <li>
                       <strong>Google Play Store Edition (<code className="font-mono">.aab</code>):</strong>{' '}
-                      Targets Android 15 (API 35) with zero external self-updater code, a single
-                      bottom banner in the main app only (never on the floating Pokémon GO overlay),
-                      and an optional one-time Google Play Billing Pro unlock + Promo Code support.
+                      Targets Android 16 (API 36) with zero external self-updater code — 100% free,
+                      ad-free, and offline with zero ad, tracker, or billing SDKs.
                     </li>
                     <li>
                       <strong>Cloud CI &amp; Local Android Studio:</strong> GitHub Actions builds

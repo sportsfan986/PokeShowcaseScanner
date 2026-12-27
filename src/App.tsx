@@ -14,6 +14,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { AndroidApkPanel } from './components/AndroidApkPanel';
+import { AndroidClosedBetaBanner } from './components/AndroidClosedBetaBanner';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallControls';
 import { NamingConfigPanel } from './components/NamingConfigPanel';
 import { PvpScansPanel } from './components/PvpScansPanel';
@@ -949,6 +950,7 @@ export default function App() {
         {/* Active Workspace View */}
         {activeTab === 'scanner' && (
           <div className="flex flex-col gap-6">
+            <AndroidClosedBetaBanner variant="banner" />
             {/* Mobile-only instant above-the-fold rename readout */}
             <div className="lg:hidden bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
