@@ -50,7 +50,8 @@ data class MoveDetectionResult(
     val hasSecondMove: Boolean?,
     val hasLegacyMove: Boolean,
     val detectedLegacyMoves: List<String>,
-    val detectedMoveNames: List<String> = emptyList()
+    val detectedMoveNames: List<String> = emptyList(),
+    val moveOrderReliable: Boolean = false
 )
 
 /**
@@ -305,6 +306,27 @@ object PvpRankingEngine {
         }
         if (pool.isEmpty()) return false
         return moves.any { m -> pool.contains(m.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)) }
+    }
+
+    fun normalizeMoveOrder(moves: List<String>): List<String> {
+        if (moves.isEmpty()) return emptyList()
+        val fastMoves = ArrayList<String>(1)
+        val chargedMoves = ArrayList<String>(2)
+        val seenFast = HashSet<String>()
+        val seenCharged = HashSet<String>()
+        for (raw in moves) {
+            val clean = raw.replace(Regex("\\s+"), " ").trim()
+            if (clean.isEmpty()) continue
+            val key = clean.lowercase(Locale.US)
+            val isFast = isFastMoveName(clean)
+            val isCharged = isChargedMoveName(clean)
+            if (isFast && !isCharged) {
+                if (seenFast.add(key)) fastMoves.add(clean)
+            } else {
+                if (seenCharged.add(key)) chargedMoves.add(clean)
+            }
+        }
+        return fastMoves + chargedMoves
     }
 
     fun inferDualMovedFromMoves(moves: List<String>): Boolean {
@@ -993,7 +1015,8 @@ object PvpRankingEngine {
             val start: Int,
             val end: Int,
             val text: String,
-            val isCharged: Boolean
+            val isCharged: Boolean,
+            val isElite: Boolean = false
         )
         val spanCandidates = ArrayList<MoveSpanCandidate>()
         for (m in fastMoveRegex.findAll(moveSlice)) {
@@ -1002,33 +1025,73 @@ object PvpRankingEngine {
         for (m in chargedMoveRegex.findAll(moveSlice)) {
             spanCandidates.add(MoveSpanCandidate(m.range.first, m.range.last + 1, m.value, true))
         }
-        spanCandidates.sortWith(
-            compareByDescending<MoveSpanCandidate> { it.end - it.start }
-                .thenBy { it.start }
-        )
-
-        val acceptedSpans = ArrayList<Pair<Int, Int>>()
-        for (cand in spanCandidates) {
-            if (acceptedSpans.any { (aStart, aEnd) -> cand.start < aEnd && cand.end > aStart }) continue
-            acceptedSpans.add(cand.start to cand.end)
-            recordDetectedMove(cand.text, cand.isCharged)
-        }
 
         val baseKey = species?.baseSpeciesName?.lowercase(Locale.US).orEmpty()
         val elitePool = LinkedHashSet<String>()
         species?.eliteMoves?.forEach { elitePool.add(it) }
         speciesLegacyMoves[baseKey]?.forEach { elitePool.add(it) }
 
-        val detectedLegacy = ArrayList<String>()
+        val eliteLowerSet = elitePool.map {
+            it.replace(Regex("\\s+"), " ").trim().lowercase(Locale.US)
+        }.toSet()
+
         for (move in elitePool) {
             val escapedTokens = move.trim().split(Regex("\\s+")).joinToString("\\s+") { Regex.escape(it) }
             val pattern = Regex("\\b$escapedTokens\\b", RegexOption.IGNORE_CASE)
-            if (pattern.containsMatchIn(moveSlice)) {
-                detectedLegacy.add(move)
-                recordDetectedMove(move, !isFastMoveName(move))
+            for (m in pattern.findAll(moveSlice)) {
+                spanCandidates.add(
+                    MoveSpanCandidate(
+                        start = m.range.first,
+                        end = m.range.last + 1,
+                        text = move,
+                        isCharged = !isFastMoveName(move),
+                        isElite = true
+                    )
+                )
             }
         }
 
+        // Longest-first overlap resolution so "Weather Ball" or "Shadow Ball" wins over shorter substrings
+        spanCandidates.sortWith(
+            compareByDescending<MoveSpanCandidate> { it.end - it.start }
+                .thenBy { if (it.isElite) 0 else 1 }
+                .thenBy { it.start }
+        )
+
+        val acceptedCandidates = ArrayList<MoveSpanCandidate>()
+        for (cand in spanCandidates) {
+            if (acceptedCandidates.any { acc -> cand.start < acc.end && cand.end > acc.start }) continue
+            acceptedCandidates.add(cand)
+        }
+
+        // Sort accepted spans by screen order (top-to-bottom / left-to-right), then partition Fast first / Charged after
+        acceptedCandidates.sortBy { it.start }
+
+        val detectedLegacy = ArrayList<String>()
+        val seenLegacy = HashSet<String>()
+        val orderedFast = ArrayList<String>(1)
+        val orderedCharged = ArrayList<String>(2)
+
+        for (cand in acceptedCandidates) {
+            val clean = cand.text.replace(Regex("\\s+"), " ").trim()
+            if (clean.isEmpty()) continue
+            val key = clean.lowercase(Locale.US)
+            val beforeSize = detectedDisplayMoves.size
+            recordDetectedMove(clean, cand.isCharged)
+            if (detectedDisplayMoves.size > beforeSize) {
+                val formatted = detectedDisplayMoves.last()
+                if (cand.isCharged) {
+                    orderedCharged.add(formatted)
+                } else {
+                    orderedFast.add(formatted)
+                }
+            }
+            if ((cand.isElite || eliteLowerSet.contains(key)) && seenLegacy.add(key)) {
+                detectedLegacy.add(clean)
+            }
+        }
+
+        val orderedMoves = orderedFast + orderedCharged
         val movesVisible = hasMoveTabs || hasNewAttack || detectedLowerMoves.size >= 2 || detectedChargedLower.size >= 2
         val hasSecondMove = when {
             hasNewAttack -> false
@@ -1041,7 +1104,8 @@ object PvpRankingEngine {
             hasSecondMove = hasSecondMove,
             hasLegacyMove = detectedLegacy.isNotEmpty(),
             detectedLegacyMoves = detectedLegacy,
-            detectedMoveNames = detectedDisplayMoves.toList()
+            detectedMoveNames = orderedMoves,
+            moveOrderReliable = movesVisible && orderedCharged.size >= 2
         )
     }
 }

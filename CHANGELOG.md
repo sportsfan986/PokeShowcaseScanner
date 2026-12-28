@@ -2,6 +2,12 @@
 
 All notable changes to **PokeScale** (`app.pokescale.scanner`) are documented in this file.
 
+## [1.4.1] - 2026-12-28
+
+### Added
+- **Screen-Order Move Detection & `moveOrderReliable` Export Metadata (Web & Android)**: Unifies Elite/Legacy move matching into the main span-overlap pass, sorts accepted moves by top-to-bottom screen order with Fast-before-Charged normalization (`normalizeMoveOrder`), and persists/exports `moveOrderReliable` across 2-step linking, CSV imports, Drive sync, and SilphScope PvP handoffs so Charged Move 1 vs Charged Move 2 slot order is preserved accurately.
+- **Web/PWA Android Closed Beta Banner**: Adds a compact 2-step Google Play Closed Beta signup banner to the Web/PWA companion.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

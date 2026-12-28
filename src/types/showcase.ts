@@ -77,6 +77,7 @@ export interface MoveDetectionResult {
   hasLegacyMove: boolean;
   detectedLegacyMoves: string[];
   detectedMoveNames: string[];
+  moveOrderReliable?: boolean;
 }
 
 export type PvpSourceDevice =
@@ -111,6 +112,7 @@ export interface PvpCandidateRecord {
   dualMoved: boolean;
   legacyMove: boolean;
   detectedMoves: string[];
+  moveOrderReliable?: boolean;
   evolveCandyCost: number | null;
   pvpNickname: string;
   sentToSilphScopeAtMs?: number | null;
@@ -163,6 +165,7 @@ export interface ScanInput {
   isLucky?: boolean;
   gender?: PokemonGender;
   detectedMoves?: string[];
+  moveOrderReliable?: boolean;
   comparisonMode?: ShowcaseComparisonMode;
   baselineSpeciesName?: string;
   baselineHeight?: number;

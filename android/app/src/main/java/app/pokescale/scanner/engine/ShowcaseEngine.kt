@@ -103,7 +103,8 @@ data class ParsedFrameResult(
     val isPurified: Boolean = false,
     val isLucky: Boolean = false,
     val gender: PokemonGender = PokemonGender.UNKNOWN,
-    val detectedMoves: List<String> = emptyList()
+    val detectedMoves: List<String> = emptyList(),
+    val moveOrderReliable: Boolean = false
 )
 
 data class ActivePokemonScan(
@@ -130,7 +131,8 @@ data class ActivePokemonScan(
     val isLucky: Boolean = false,
     val gender: PokemonGender = PokemonGender.UNKNOWN,
     val detectedMoves: List<String> = emptyList(),
-    val confirmedSingleMoved: Boolean = false
+    val confirmedSingleMoved: Boolean = false,
+    val moveOrderReliable: Boolean = false
 )
 
 object ShowcaseEngine {
@@ -1534,7 +1536,8 @@ object ShowcaseEngine {
             isPurified = isPurified,
             isLucky = isLucky,
             gender = effectiveGender,
-            detectedMoves = moveDetection.detectedMoveNames
+            detectedMoves = moveDetection.detectedMoveNames,
+            moveOrderReliable = moveDetection.moveOrderReliable
         )
     }
 
@@ -2607,10 +2610,13 @@ class TwoStepScanLinker {
                 val mergedPurified = !parsed.isShadow && (active.isPurified || parsed.isPurified)
                 val mergedShadow = !mergedPurified && (active.isShadow || parsed.isShadow)
                 val mergedLucky = active.isLucky || parsed.isLucky
-                val mergedMoves = LinkedHashSet<String>().apply {
-                    addAll(active.detectedMoves)
-                    addAll(parsed.detectedMoves)
-                }.toList()
+                val mergedMoves = PvpRankingEngine.normalizeMoveOrder(
+                    LinkedHashSet<String>().apply {
+                        addAll(active.detectedMoves)
+                        addAll(parsed.detectedMoves)
+                    }.toList()
+                )
+                val mergedOrderReliable = active.moveOrderReliable || parsed.moveOrderReliable
                 val mergedConfirmedSingle = active.confirmedSingleMoved ||
                     parsed.dualMoved == false ||
                     pendingSummary?.dualMoved == false
@@ -2651,7 +2657,8 @@ class TwoStepScanLinker {
                     dualMoved = mergedDualMoved,
                     legacyMove = mergedLegacyMove,
                     detectedMoves = mergedMoves,
-                    confirmedSingleMoved = mergedConfirmedSingle
+                    confirmedSingleMoved = mergedConfirmedSingle,
+                    moveOrderReliable = mergedOrderReliable
                 )
                 currentActive = updated
                 pendingSummary = pendingSummary?.let { ps ->
@@ -2662,7 +2669,8 @@ class TwoStepScanLinker {
                         isLucky = mergedLucky,
                         dualMoved = if (mergedConfirmedSingle) false else if (mergedDualMoved) true else ps.dualMoved,
                         legacyMove = mergedLegacyMove,
-                        detectedMoves = mergedMoves
+                        detectedMoves = mergedMoves,
+                        moveOrderReliable = mergedOrderReliable
                     )
                 }
                 return updated
@@ -2676,10 +2684,13 @@ class TwoStepScanLinker {
                 val mergedPurified = !parsed.isShadow && (existing.isPurified || parsed.isPurified)
                 val mergedShadow = !mergedPurified && (existing.isShadow || parsed.isShadow)
                 val mergedLucky = existing.isLucky || parsed.isLucky
-                val mergedMoves = LinkedHashSet<String>().apply {
-                    addAll(existing.detectedMoves)
-                    addAll(parsed.detectedMoves)
-                }.toList()
+                val mergedMoves = PvpRankingEngine.normalizeMoveOrder(
+                    LinkedHashSet<String>().apply {
+                        addAll(existing.detectedMoves)
+                        addAll(parsed.detectedMoves)
+                    }.toList()
+                )
+                val mergedOrderReliable = existing.moveOrderReliable || parsed.moveOrderReliable
                 val mergedConfirmedSingle = existing.confirmedSingleMoved ||
                     parsed.dualMoved == false ||
                     pendingSummary?.dualMoved == false
@@ -2738,7 +2749,8 @@ class TwoStepScanLinker {
                     isLucky = mergedLucky,
                     gender = mergedGender,
                     detectedMoves = mergedMoves,
-                    confirmedSingleMoved = mergedConfirmedSingle
+                    confirmedSingleMoved = mergedConfirmedSingle,
+                    moveOrderReliable = mergedOrderReliable
                 )
                 currentActive = updated
                 pendingSummary = pendingSummary?.let { ps ->
@@ -2750,7 +2762,8 @@ class TwoStepScanLinker {
                         isLucky = mergedLucky,
                         dualMoved = if (mergedConfirmedSingle) false else if (mergedDualMoved) true else ps.dualMoved,
                         legacyMove = mergedLegacyMove,
-                        detectedMoves = mergedMoves
+                        detectedMoves = mergedMoves,
+                        moveOrderReliable = mergedOrderReliable
                     )
                 }
                 return updated
@@ -2835,7 +2848,8 @@ class TwoStepScanLinker {
             isPurified = parsed.isPurified,
             isLucky = parsed.isLucky,
             gender = parsed.gender,
-            detectedMoves = parsed.detectedMoves
+            detectedMoves = PvpRankingEngine.normalizeMoveOrder(parsed.detectedMoves),
+            moveOrderReliable = parsed.moveOrderReliable
         )
         currentActive = waitingForHeight
         return waitingForHeight
@@ -2978,10 +2992,13 @@ class TwoStepScanLinker {
             ivDefense = def,
             ivHp = hp
         )
-        val resolvedMoves = LinkedHashSet<String>().apply {
-            addAll(summary.detectedMoves)
-            appraisal?.detectedMoves?.let { addAll(it) }
-        }.toList()
+        val resolvedMoves = PvpRankingEngine.normalizeMoveOrder(
+            LinkedHashSet<String>().apply {
+                addAll(summary.detectedMoves)
+                appraisal?.detectedMoves?.let { addAll(it) }
+            }.toList()
+        )
+        val resolvedOrderReliable = summary.moveOrderReliable || (appraisal?.moveOrderReliable == true)
         val resolvedConfirmedSingle = summary.dualMoved == false || appraisal?.dualMoved == false
         val resolvedDualMoved = when {
             resolvedConfirmedSingle -> false
@@ -3034,7 +3051,8 @@ class TwoStepScanLinker {
             isLucky = resolvedLucky,
             gender = resolvedGender,
             detectedMoves = resolvedMoves,
-            confirmedSingleMoved = resolvedConfirmedSingle
+            confirmedSingleMoved = resolvedConfirmedSingle,
+            moveOrderReliable = resolvedOrderReliable
         )
     }
 

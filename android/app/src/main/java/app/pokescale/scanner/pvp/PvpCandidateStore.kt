@@ -51,6 +51,7 @@ data class PvpCandidateRecord(
     val dualMoved: Boolean = false,
     val legacyMove: Boolean = false,
     val detectedMoves: List<String> = emptyList(),
+    val moveOrderReliable: Boolean = false,
     val evolveCandyCost: Int? = null,
     val pvpNickname: String,
     val sentToSilphScopeAtMs: Long? = null,
@@ -199,7 +200,8 @@ object PvpCandidateStore {
             isLucky = isLucky,
             dualMoved = dualMoved,
             legacyMove = legacyMove,
-            detectedMoves = scan.detectedMoves.distinct(),
+            detectedMoves = PvpRankingEngine.normalizeMoveOrder(scan.detectedMoves),
+            moveOrderReliable = scan.moveOrderReliable,
             evolveCandyCost = candyCost,
             pvpNickname = ShowcaseEngine.takeCodePoints(pvpNickname, namingPrefs.maxLength),
             sentToSilphScopeAtMs = null,
@@ -283,7 +285,8 @@ object PvpCandidateStore {
             isLucky = isLucky,
             dualMoved = dualMoved,
             legacyMove = legacyMove,
-            detectedMoves = scan.detectedMoves.distinct(),
+            detectedMoves = PvpRankingEngine.normalizeMoveOrder(scan.detectedMoves),
+            moveOrderReliable = scan.moveOrderReliable,
             evolveCandyCost = candyCost,
             pvpNickname = ShowcaseEngine.takeCodePoints(ivsOnlyNickname, namingPrefs.maxLength),
             sentToSilphScopeAtMs = null,
@@ -348,6 +351,7 @@ object PvpCandidateStore {
                     updatedAtMs = maxOf(existing.updatedAtMs, incoming.updatedAtMs),
                     deletedAtMs = null,
                     detectedMoves = incoming.detectedMoves.ifEmpty { existing.detectedMoves },
+                    moveOrderReliable = if (incoming.detectedMoves.isNotEmpty()) incoming.moveOrderReliable else existing.moveOrderReliable,
                     sentToSilphScopeAtMs = incoming.sentToSilphScopeAtMs ?: existing.sentToSilphScopeAtMs
                 )
             }
@@ -372,6 +376,7 @@ object PvpCandidateStore {
                         updatedAtMs = maxOf(existing.updatedAtMs, item.updatedAtMs),
                         deletedAtMs = null,
                         detectedMoves = item.detectedMoves.ifEmpty { existing.detectedMoves },
+                        moveOrderReliable = if (item.detectedMoves.isNotEmpty()) item.moveOrderReliable else existing.moveOrderReliable,
                         sentToSilphScopeAtMs = item.sentToSilphScopeAtMs ?: existing.sentToSilphScopeAtMs
                     )
                 }
@@ -550,6 +555,7 @@ object PvpCandidateStore {
                 if (c.dualMoved) put("dualMoved", true)
                 if (c.legacyMove) put("legacyMove", true)
                 if (c.detectedMoves.isNotEmpty()) put("detectedMoves", JSONArray(c.detectedMoves))
+                if (c.moveOrderReliable) put("moveOrderReliable", true)
                 if (c.evolveCandyCost != null) put("evolveCandyCost", c.evolveCandyCost)
                 put("pvpNickname", c.pvpNickname)
                 put("sourceDevice", c.sourceDevice)
@@ -937,6 +943,7 @@ object PvpCandidateStore {
                                 dualMoved = dualMoved,
                                 legacyMove = false,
                                 detectedMoves = moves,
+                                moveOrderReliable = true,
                                 evolveCandyCost = if (stage.species.name.equals(sp.name, true)) null else resolveEffectiveEvolveCandyCost(sp, isPurified),
                                 pvpNickname = nick,
                                 sentToSilphScopeAtMs = null,
@@ -1001,6 +1008,7 @@ object PvpCandidateStore {
                             dualMoved = dualMoved,
                             legacyMove = false,
                             detectedMoves = moves,
+                            moveOrderReliable = true,
                             evolveCandyCost = if (targetSp.name.equals(sp.name, true)) null else resolveEffectiveEvolveCandyCost(sp, isPurified),
                             pvpNickname = mlNick,
                             sentToSilphScopeAtMs = null,
@@ -1091,6 +1099,7 @@ object PvpCandidateStore {
                         dualMoved = o.optBoolean("dualMoved", false),
                         legacyMove = o.optBoolean("legacyMove", false),
                         detectedMoves = moves,
+                        moveOrderReliable = o.optBoolean("moveOrderReliable", false),
                         evolveCandyCost = if (o.isNull("evolveCandyCost") || !o.has("evolveCandyCost")) null else o.optInt("evolveCandyCost"),
                         pvpNickname = o.optString("pvpNickname", ""),
                         sentToSilphScopeAtMs = if (o.isNull("sentToSilphScopeAtMs") || !o.has("sentToSilphScopeAtMs")) null else o.optLong("sentToSilphScopeAtMs"),
@@ -1132,6 +1141,7 @@ object PvpCandidateStore {
                 put("dualMoved", c.dualMoved)
                 put("legacyMove", c.legacyMove)
                 put("detectedMoves", JSONArray(c.detectedMoves))
+                put("moveOrderReliable", c.moveOrderReliable)
                 put("evolveCandyCost", c.evolveCandyCost ?: JSONObject.NULL)
                 put("pvpNickname", c.pvpNickname)
                 put("sentToSilphScopeAtMs", c.sentToSilphScopeAtMs ?: JSONObject.NULL)

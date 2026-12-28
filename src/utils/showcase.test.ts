@@ -800,7 +800,7 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(appGradle.includes('signingConfigs'));
   assert.ok(appGradle.includes('checkReleaseBuilds = false'));
   assert.ok(appGradle.includes('versionCode = autoVersionCode'));
-  assert.ok(appGradle.includes('versionName = "1.4.0"'));
+  assert.ok(appGradle.includes('versionName = "1.4.1"'));
   assert.ok(appGradle.includes('compileSdk = 36'));
   assert.ok(appGradle.includes('targetSdk = 36'));
   assert.ok(appGradle.includes('create("github")'));
@@ -921,12 +921,12 @@ test('buildZipArchive produces valid PKZIP v2.0 archive and native Android Kotli
   assert.ok(workflow.includes('SIGNING_SEED'));
   assert.ok(workflow.includes('PokeScale.apk'));
   assert.ok(workflow.includes('PokeScale-PlayStore-AAB'));
-  assert.ok(workflow.includes('v1.4.0'));
+  assert.ok(workflow.includes('v1.4.1'));
   assert.ok(workflow.includes('actions/setup-java@v5'));
   assert.ok(workflow.includes('platforms;android-36'));
   assert.ok(workflow.includes('speciesSeed.json'));
   assert.ok(workflow.includes('mapping.txt'));
-  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.4.0-b'));
+  assert.ok(workflow.includes('PokeScale-PlayStore-mapping-v1.4.1-b'));
 
   const playManifestXml = fs.readFileSync(
     path.join(root, 'android/app/src/play/AndroidManifest.xml'),
@@ -5806,6 +5806,106 @@ test('Android Closed Beta banner uses exact zero-PII Google Group & Play Store t
   assert.ok(appTsx.includes('<AndroidClosedBetaBanner variant="banner" />'));
   assert.ok(apkPanelTsx.includes('<AndroidClosedBetaBanner variant="card" />'));
   assert.ok(!apkPanelTsx.includes('Play Billing'));
+});
+
+test('Screen-order move detection, normalizeMoveOrder, and moveOrderReliable export parity across Web & Android', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { detectMovesFromOcrText, normalizeMoveOrder } = await import('./pvpRanking');
+  const { buildSilphScopeWebExport } = await import('./pvpCandidates');
+
+  const charizard = findSpeciesByName('Charizard', POKEMON_SPECIES);
+  assert.ok(charizard);
+
+  // Charged 1 is an Elite/Legacy move (Blast Burn) placed above normal Charged 2 (Dragon Claw)
+  const dualMoveOcr = `
+    POWER UP
+    GYMS & RAIDS
+    TRAINER BATTLES
+    Wing Attack 10
+    Blast Burn 110
+    Dragon Claw 50
+  `;
+  const dualRes = detectMovesFromOcrText(dualMoveOcr, charizard);
+  assert.deepEqual(dualRes.detectedMoveNames, ['Wing Attack', 'Blast Burn', 'Dragon Claw']);
+  assert.equal(dualRes.hasLegacyMove, true);
+  assert.equal(dualRes.hasSecondMove, true);
+  assert.equal(dualRes.moveOrderReliable, true);
+
+  // Single charged move -> moveOrderReliable must be false
+  const singleMoveOcr = `
+    GYMS & RAIDS
+    Wing Attack 10
+    Blast Burn 110
+    NEW ATTACK
+  `;
+  const singleRes = detectMovesFromOcrText(singleMoveOcr, charizard);
+  assert.equal(singleRes.hasSecondMove, false);
+  assert.equal(singleRes.moveOrderReliable, false);
+
+  // normalizeMoveOrder puts Fast before Charged while preserving Charged 1 -> Charged 2 order
+  assert.deepEqual(
+    normalizeMoveOrder(['Blast Burn', 'Dragon Claw', 'Wing Attack', 'Blast Burn']),
+    ['Wing Attack', 'Blast Burn', 'Dragon Claw']
+  );
+
+  // buildSilphScopeWebExport includes moveOrderReliable when true and omits when false
+  const exportJsonReliable = buildSilphScopeWebExport([
+    {
+      id: 'charizard|1498|0/15/14|charizard|G',
+      loggedAtMs: 1000,
+      updatedAtMs: 1000,
+      scannedSpecies: 'Charizard',
+      targetSpecies: 'Charizard',
+      league: 'G',
+      cpCap: 1500,
+      currentCp: 1498,
+      currentLevel: 19,
+      targetLevel: 19,
+      targetCp: 1498,
+      atkIv: 0,
+      defIv: 15,
+      staIv: 14,
+      ivPercent: 64.4,
+      rank: 2,
+      statProductPct: 99.8,
+      isShadow: false,
+      isPurified: false,
+      isLucky: false,
+      dualMoved: true,
+      legacyMove: true,
+      detectedMoves: ['Wing Attack', 'Blast Burn', 'Dragon Claw'],
+      moveOrderReliable: true,
+      evolveCandyCost: null,
+      pvpNickname: 'G2Charizar2+',
+      sourceDevice: 'web',
+    },
+  ]);
+  const decodedReliable = JSON.parse(
+    Buffer.from(exportJsonReliable.url.split('#import=')[1], 'base64url').toString('utf8')
+  );
+  assert.equal(decodedReliable.candidates[0].moveOrderReliable, true);
+
+  // Static Kotlin parity checks
+  const root = process.cwd();
+  const pvpKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/PvpRankingEngine.kt'),
+    'utf8'
+  );
+  const showcaseKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/engine/ShowcaseEngine.kt'),
+    'utf8'
+  );
+  const storeKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/app/pokescale/scanner/pvp/PvpCandidateStore.kt'),
+    'utf8'
+  );
+  assert.ok(pvpKt.includes('fun normalizeMoveOrder'));
+  assert.ok(pvpKt.includes('val moveOrderReliable: Boolean'));
+  assert.ok(showcaseKt.includes('PvpRankingEngine.normalizeMoveOrder'));
+  assert.ok(showcaseKt.includes('moveOrderReliable'));
+  assert.ok(storeKt.includes('PvpRankingEngine.normalizeMoveOrder'));
+  assert.ok(storeKt.includes('put("moveOrderReliable", true)'));
 });
 
 

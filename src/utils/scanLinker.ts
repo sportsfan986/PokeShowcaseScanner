@@ -8,7 +8,11 @@ import type {
   SizeClass,
 } from '../types/showcase';
 import { calculateShowcaseScore, inferSizeClassFromRatio } from './showcase';
-import { hasLegacyMoveForSpecies, inferDualMovedFromMoves } from './pvpRanking';
+import {
+  hasLegacyMoveForSpecies,
+  inferDualMovedFromMoves,
+  normalizeMoveOrder,
+} from './pvpRanking';
 
 export interface ScanStepCapture {
   timestamp: number;
@@ -29,6 +33,7 @@ export interface ScanStepCapture {
   isLucky?: boolean;
   gender?: PokemonGender;
   detectedMoves?: string[];
+  moveOrderReliable?: boolean;
   previewUrl?: string;
 }
 
@@ -183,6 +188,7 @@ export function applyScannedFrameToLinker(
     isLucky: Boolean(scanned.isLucky),
     gender: scanned.gender ?? 'unknown',
     detectedMoves: scanned.moveDetection?.detectedMoveNames ?? [],
+    moveOrderReliable: scanned.moveDetection?.moveOrderReliable ?? false,
     previewUrl: options?.previewUrl,
   };
 
@@ -259,7 +265,8 @@ export function applyScannedFrameToLinker(
         : 'Normal';
 
     const nextSpeciesName = sp?.name || capture.speciesName || currentInput.speciesName;
-    const nextMoves = capture.detectedMoves ?? [];
+    const nextMoves = normalizeMoveOrder(capture.detectedMoves ?? []);
+    const nextOrderReliable = Boolean(capture.moveOrderReliable);
     const nextInput: ScanInput = {
       ...currentInput,
       speciesName: nextSpeciesName,
@@ -283,6 +290,7 @@ export function applyScannedFrameToLinker(
       isLucky: Boolean(capture.isLucky),
       gender: capture.gender ?? 'unknown',
       detectedMoves: nextMoves,
+      moveOrderReliable: nextOrderReliable,
     };
 
     return {
@@ -325,9 +333,13 @@ export function applyScannedFrameToLinker(
       const mergedShadow =
         !mergedPurified && Boolean(currentInput.isShadow || capture.isShadow);
       const mergedLucky = Boolean(currentInput.isLucky || capture.isLucky);
-      const mergedMoves = [
-        ...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
-      ];
+      const mergedMoves = normalizeMoveOrder([
+        ...(currentInput.detectedMoves ?? []),
+        ...(capture.detectedMoves ?? []),
+      ]);
+      const mergedOrderReliable = Boolean(
+        currentInput.moveOrderReliable || capture.moveOrderReliable
+      );
       const mergedConfirmedSingle = Boolean(
         currentInput.confirmedSingleMoved ||
           existingSummary.dualMoved === false ||
@@ -362,6 +374,7 @@ export function applyScannedFrameToLinker(
         isLucky: mergedLucky,
         gender: mergedGender,
         detectedMoves: mergedMoves,
+        moveOrderReliable: mergedOrderReliable,
       };
       const nextInput: ScanInput = {
         ...currentInput,
@@ -375,6 +388,7 @@ export function applyScannedFrameToLinker(
         isLucky: mergedLucky,
         gender: mergeGender(currentInput.gender, capture.gender),
         detectedMoves: mergedMoves,
+        moveOrderReliable: mergedOrderReliable,
       };
       return {
         nextLinkState: {
@@ -438,9 +452,13 @@ export function applyScannedFrameToLinker(
     };
 
     if (canLinkWithPriorAppraisal && waitingAppraisal) {
-      const linkedMoves = [
-        ...new Set([...(capture.detectedMoves ?? []), ...(waitingAppraisal.detectedMoves ?? [])]),
-      ];
+      const linkedMoves = normalizeMoveOrder([
+        ...(capture.detectedMoves ?? []),
+        ...(waitingAppraisal.detectedMoves ?? []),
+      ]);
+      const linkedOrderReliable = Boolean(
+        capture.moveOrderReliable || waitingAppraisal.moveOrderReliable
+      );
       const linkedConfirmedSingle =
         capture.dualMoved === false || waitingAppraisal.dualMoved === false;
       const linkedDualMoved = linkedConfirmedSingle
@@ -478,6 +496,7 @@ export function applyScannedFrameToLinker(
         isLucky: Boolean(capture.isLucky || waitingAppraisal.isLucky),
         gender: mergeGender(capture.gender, waitingAppraisal.gender),
         detectedMoves: linkedMoves,
+        moveOrderReliable: linkedOrderReliable,
       };
       const appraisalFirstLinkVia = priorAppraisalWeightMatches
         ? `${capture.weight.toFixed(2)} kg weight`
@@ -505,7 +524,7 @@ export function applyScannedFrameToLinker(
     }
 
     // Store Step 1 (Summary) and wait for Step 2 (Appraisal) — default IVs to 10/10/10 until linked
-    const step1Moves = capture.detectedMoves ?? [];
+    const step1Moves = normalizeMoveOrder(capture.detectedMoves ?? []);
     const nextInput: ScanInput = {
       ...currentInput,
       speciesName: enrichedSummary.speciesName,
@@ -529,6 +548,7 @@ export function applyScannedFrameToLinker(
       isLucky: Boolean(capture.isLucky),
       gender: capture.gender ?? 'unknown',
       detectedMoves: step1Moves,
+      moveOrderReliable: Boolean(capture.moveOrderReliable),
     };
 
     return {
@@ -611,9 +631,13 @@ export function applyScannedFrameToLinker(
           ? 'XXS'
           : waitingSummary.sizeClass;
 
-      const linkedMoves = [
-        ...new Set([...(waitingSummary.detectedMoves ?? []), ...(capture.detectedMoves ?? [])]),
-      ];
+      const linkedMoves = normalizeMoveOrder([
+        ...(waitingSummary.detectedMoves ?? []),
+        ...(capture.detectedMoves ?? []),
+      ]);
+      const linkedOrderReliable = Boolean(
+        waitingSummary.moveOrderReliable || capture.moveOrderReliable
+      );
       const linkedConfirmedSingle =
         waitingSummary.dualMoved === false || capture.dualMoved === false;
       const linkedDualMoved = linkedConfirmedSingle
@@ -648,6 +672,7 @@ export function applyScannedFrameToLinker(
         isLucky: Boolean(waitingSummary.isLucky || capture.isLucky),
         gender: mergeGender(waitingSummary.gender, capture.gender),
         detectedMoves: linkedMoves,
+        moveOrderReliable: linkedOrderReliable,
       };
 
       const linkNote = weightMatches
@@ -693,7 +718,7 @@ export function applyScannedFrameToLinker(
       : '';
 
     const step2SpeciesName = sp?.name || capture.speciesName || currentInput.speciesName;
-    const step2Moves = capture.detectedMoves ?? [];
+    const step2Moves = normalizeMoveOrder(capture.detectedMoves ?? []);
     const nextInput: ScanInput = {
       ...currentInput,
       speciesName: step2SpeciesName,
@@ -717,6 +742,7 @@ export function applyScannedFrameToLinker(
       isLucky: Boolean(capture.isLucky),
       gender: capture.gender ?? 'unknown',
       detectedMoves: step2Moves,
+      moveOrderReliable: Boolean(capture.moveOrderReliable),
     };
 
     return {
@@ -762,7 +788,8 @@ export function applyScannedFrameToLinker(
         isPurified: Boolean(capture.isPurified),
         isLucky: Boolean(capture.isLucky),
         gender: capture.gender ?? 'unknown',
-        detectedMoves: capture.detectedMoves ?? [],
+        detectedMoves: normalizeMoveOrder(capture.detectedMoves ?? []),
+        moveOrderReliable: Boolean(capture.moveOrderReliable),
       },
       completedFullPokemon: false,
       didResetForNewWeight: true,
@@ -785,8 +812,11 @@ export function applyScannedFrameToLinker(
     ? Boolean(currentInput.isLucky || capture.isLucky)
     : Boolean(currentInput.isLucky);
   const mergedMoves = canMergeScrolledFlags
-    ? [...new Set([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])])]
+    ? normalizeMoveOrder([...(currentInput.detectedMoves ?? []), ...(capture.detectedMoves ?? [])])
     : currentInput.detectedMoves ?? [];
+  const mergedOrderReliable = canMergeScrolledFlags
+    ? Boolean(currentInput.moveOrderReliable || capture.moveOrderReliable)
+    : Boolean(currentInput.moveOrderReliable);
   const mergedConfirmedSingle = canMergeScrolledFlags
     ? Boolean(
         currentInput.confirmedSingleMoved ||
@@ -826,6 +856,7 @@ export function applyScannedFrameToLinker(
                 : activePrevState.summaryStep.dualMoved,
               legacyMove: mergedLegacyMove,
               detectedMoves: mergedMoves,
+              moveOrderReliable: mergedOrderReliable,
             }
           : activePrevState.summaryStep,
       lastSeenWeightKg: nextSeenWeight,
@@ -849,6 +880,7 @@ export function applyScannedFrameToLinker(
       confirmedSingleMoved: mergedConfirmedSingle,
       legacyMove: mergedLegacyMove,
       detectedMoves: mergedMoves,
+      moveOrderReliable: mergedOrderReliable,
     },
     completedFullPokemon: activePrevState.isLinked,
     didResetForNewWeight: false,

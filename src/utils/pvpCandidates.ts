@@ -17,6 +17,7 @@ import {
   evaluatePvpStages,
   formatPvpNickname,
   inferPokemonLevelFromCp,
+  normalizeMoveOrder,
 } from './pvpRanking';
 import { DEFAULT_PVP_NAMING_CONFIG } from './showcase';
 
@@ -116,7 +117,8 @@ export function buildPvpCandidateFromTap(params: {
       ? inferPokemonLevelFromCp(baseSpecies, atkIv, defIv, staIv, currentCp)
       : null;
   const evolveCandyCost = resolveEffectiveEvolveCandyCost(baseSpecies, isPurified);
-  const detectedMoves = [...new Set(input.detectedMoves ?? [])];
+  const detectedMoves = normalizeMoveOrder(input.detectedMoves ?? []);
+  const moveOrderReliable = Boolean(input.moveOrderReliable);
 
   if (tap.kind === 'ivs-only') {
     if (!isMasterLeagueEligibleIv(atkIv, defIv, staIv)) {
@@ -164,6 +166,7 @@ export function buildPvpCandidateFromTap(params: {
       dualMoved,
       legacyMove,
       detectedMoves,
+      moveOrderReliable,
       evolveCandyCost:
         targetSpeciesName.toLowerCase() === scannedSpeciesName.toLowerCase()
           ? null
@@ -212,6 +215,7 @@ export function buildPvpCandidateFromTap(params: {
     dualMoved,
     legacyMove,
     detectedMoves,
+    moveOrderReliable,
     evolveCandyCost:
       targetSpeciesName.toLowerCase() === scannedSpeciesName.toLowerCase()
         ? null
@@ -238,6 +242,10 @@ export function upsertPvpCandidate(
     deletedAtMs: null,
     detectedMoves:
       incoming.detectedMoves.length > 0 ? incoming.detectedMoves : existing.detectedMoves,
+    moveOrderReliable:
+      incoming.detectedMoves.length > 0
+        ? Boolean(incoming.moveOrderReliable)
+        : Boolean(existing.moveOrderReliable),
     sentToSilphScopeAtMs:
       incoming.sentToSilphScopeAtMs ?? existing.sentToSilphScopeAtMs ?? null,
   };
@@ -326,6 +334,7 @@ export function mergePvpCandidateLists(
       dualMoved: Boolean(item.dualMoved),
       legacyMove: Boolean(item.legacyMove),
       detectedMoves: Array.isArray(item.detectedMoves) ? item.detectedMoves : [],
+      moveOrderReliable: Boolean(item.moveOrderReliable),
     };
     const prev = map.get(normalized.id);
     if (!prev) {
@@ -444,6 +453,7 @@ export function buildSilphScopeWebExport(selected: PvpCandidateRecord[]): {
         sourceDevice: c.sourceDevice,
       };
       if (c.detectedMoves.length > 0) stripped.detectedMoves = c.detectedMoves;
+      if (c.moveOrderReliable) stripped.moveOrderReliable = true;
       if (c.evolveCandyCost != null) stripped.evolveCandyCost = c.evolveCandyCost;
       return stripped;
     }),
@@ -799,6 +809,7 @@ export function parseImportedPvpCsv(
       isPurified,
       isLucky,
       detectedMoves,
+      moveOrderReliable: true,
     };
 
     const evalRes = evaluatePvpStages(matchedSp, atk, def, sta, catalog, cp);

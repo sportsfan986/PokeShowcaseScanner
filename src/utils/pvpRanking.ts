@@ -339,6 +339,35 @@ export function hasLegacyMoveForSpecies(
 }
 
 /**
+ * Normalizes a move list so Fast-only moves appear first, followed by Charged/other moves,
+ * deduplicating case-insensitively while preserving original order within each group.
+ */
+export function normalizeMoveOrder(moves: readonly string[]): string[] {
+  if (moves.length === 0) return [];
+  const fastMoves: string[] = [];
+  const chargedMoves: string[] = [];
+  const seenFast = new Set<string>();
+  const seenCharged = new Set<string>();
+  for (const raw of moves) {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    const isFast = isFastMoveName(clean);
+    const isCharged = isChargedMoveName(clean);
+    if (isFast && !isCharged) {
+      if (!seenFast.has(key)) {
+        seenFast.add(key);
+        fastMoves.push(clean);
+      }
+    } else if (!seenCharged.has(key)) {
+      seenCharged.add(key);
+      chargedMoves.push(clean);
+    }
+  }
+  return [...fastMoves, ...chargedMoves];
+}
+
+/**
  * Determines whether a combined list of distinct move names proves the Pokémon has a 2nd Charged Move
  * (3+ total moves OR 2+ distinct Charged Moves).
  */
@@ -1173,9 +1202,16 @@ export function detectMovesFromOcrText(
     }
   };
 
-  // Span-overlap deduplication (longest match wins) so substrings like HEADBUTT inside
-  // "Zen Headbutt" or PECK inside "Drill Peck" are never double-counted as separate moves.
-  const spanCandidates: Array<{ start: number; end: number; text: string; isCharged: boolean }> = [];
+  // Span-overlap deduplication (longest match wins, elite tie-break) so substrings like HEADBUTT inside
+  // "Zen Headbutt" or PECK inside "Drill Peck" are never double-counted as separate moves, AND elite/legacy
+  // moves keep their true top-to-bottom screen order relative to normal moves.
+  const spanCandidates: Array<{
+    start: number;
+    end: number;
+    text: string;
+    isCharged: boolean;
+    isElite?: boolean;
+  }> = [];
   for (const m of moveSlice.matchAll(FAST_MOVE_PATTERN)) {
     const start = m.index ?? 0;
     spanCandidates.push({ start, end: start + m[0].length, text: m[0], isCharged: false });
@@ -1184,32 +1220,77 @@ export function detectMovesFromOcrText(
     const start = m.index ?? 0;
     spanCandidates.push({ start, end: start + m[0].length, text: m[0], isCharged: true });
   }
-  spanCandidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
 
-  const acceptedSpans: Array<{ start: number; end: number }> = [];
-  for (const cand of spanCandidates) {
-    if (acceptedSpans.some((a) => cand.start < a.end && cand.end > a.start)) continue;
-    acceptedSpans.push({ start: cand.start, end: cand.end });
-    recordMove(cand.text, cand.isCharged);
-  }
-
-  // Check species-specific legacy/elite moves
+  // Include species-specific legacy/elite moves in the unified span resolution pass
   const baseKey = (species?.name ?? '').split(' (')[0].trim().toLowerCase();
   const eliteCandidates = new Set<string>([
     ...(species?.eliteMoves ?? []),
     ...(SPECIES_LEGACY_MOVES[baseKey] ?? []),
   ]);
+  const eliteLowerSet = new Set<string>(
+    [...eliteCandidates].map((m) => m.replace(/\s+/g, ' ').trim().toLowerCase())
+  );
 
-  const detectedLegacyMoves: string[] = [];
   for (const move of eliteCandidates) {
-    const escaped = move.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    if (new RegExp(`\\b${escaped}\\b`, 'i').test(moveSlice)) {
-      detectedLegacyMoves.push(move);
-      recordMove(move, !isFastMoveName(move));
+    const escaped = move
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '\\s+');
+    const pattern = new RegExp(`\\b${escaped}\\b`, 'gi');
+    for (const m of moveSlice.matchAll(pattern)) {
+      const start = m.index ?? 0;
+      spanCandidates.push({
+        start,
+        end: start + m[0].length,
+        text: move,
+        isCharged: !isFastMoveName(move),
+        isElite: true,
+      });
     }
   }
 
-  const detectedMoveNames = [...detectedMovesMap.values()];
+  spanCandidates.sort(
+    (a, b) =>
+      b.end - b.start - (a.end - a.start) ||
+      (a.isElite ? 0 : 1) - (b.isElite ? 0 : 1) ||
+      a.start - b.start
+  );
+
+  const acceptedCandidates: typeof spanCandidates = [];
+  for (const cand of spanCandidates) {
+    if (acceptedCandidates.some((a) => cand.start < a.end && cand.end > a.start)) continue;
+    acceptedCandidates.push(cand);
+  }
+
+  // Sort accepted spans by screen order (top-to-bottom / left-to-right), then partition Fast first / Charged after
+  acceptedCandidates.sort((a, b) => a.start - b.start);
+
+  const detectedLegacyMoves: string[] = [];
+  const seenLegacy = new Set<string>();
+  const orderedFast: string[] = [];
+  const orderedCharged: string[] = [];
+
+  for (const cand of acceptedCandidates) {
+    const clean = cand.text.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    const beforeSize = detectedMovesMap.size;
+    recordMove(clean, cand.isCharged);
+    if (detectedMovesMap.size > beforeSize) {
+      const formatted = detectedMovesMap.get(key) ?? formatMoveDisplayName(clean);
+      if (cand.isCharged) {
+        orderedCharged.push(formatted);
+      } else {
+        orderedFast.push(formatted);
+      }
+    }
+    if ((cand.isElite || eliteLowerSet.has(key)) && !seenLegacy.has(key)) {
+      seenLegacy.add(key);
+      detectedLegacyMoves.push(clean);
+    }
+  }
+
+  const detectedMoveNames = [...orderedFast, ...orderedCharged];
   const movesSectionVisible =
     hasMoveTabs ||
     hasNewAttack ||
@@ -1232,5 +1313,6 @@ export function detectMovesFromOcrText(
     hasLegacyMove: detectedLegacyMoves.length > 0,
     detectedLegacyMoves,
     detectedMoveNames,
+    moveOrderReliable: movesSectionVisible && orderedCharged.length >= 2,
   };
 }
